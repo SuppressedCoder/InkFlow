@@ -15,6 +15,8 @@ interface Values {
 	'ai.on': boolean;
 	/** Most dollars to spend on Claude in a month, or `none`. */
 	'ai.cap': number | 'none';
+	/** Turns math into LaTeX as it is typed. */
+	'text.math': boolean;
 	'page.last': string | null;
 	'page.template': Template;
 }
@@ -37,6 +39,7 @@ const DEFAULTS: Values = {
 	'ui.claudeWidth': 380,
 	'ai.on': true,
 	'ai.cap': 5,
+	'text.math': true,
 	'page.last': null,
 	'page.template': 'blank'
 };
