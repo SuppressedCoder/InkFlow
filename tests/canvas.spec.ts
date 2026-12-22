@@ -133,3 +133,26 @@ test('the pen test reports how fast ink is drawn', async ({ app }) => {
 	for (let i = 0; i < 4; i++) await app.pen(line(500, 200 + i * 40, 400, 30, 40));
 	await expect(app.page.getByText('Typical delay')).toBeVisible();
 });
+
+test('undo goes on after typing, and an emptied text box comes back', async ({ app }) => {
+	const { page } = app;
+	const box = page.locator('[data-object]');
+	await page.mouse.click(400, 300);
+	await page.keyboard.type('Osmosis');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('p');
+	await app.pen([[600, 500], [650, 510], [700, 500]]);
+	await expect.poll(() => app.inkIn(590, 480, 120, 40)).toBeGreaterThan(50);
+	await page.keyboard.press('Control+z');
+	await expect.poll(() => app.inkIn(590, 480, 120, 40)).toBe(0);
+	await expect(box).toHaveText('Osmosis');
+
+	await page.keyboard.press('t');
+	await page.mouse.click(420, 300);
+	await page.keyboard.press('Control+a');
+	await page.keyboard.press('Backspace');
+	await page.keyboard.press('Escape');
+	await expect(box).toHaveCount(0);
+	await page.keyboard.press('Control+z');
+	await expect(box).toHaveText('Osmosis');
+});
