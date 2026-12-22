@@ -336,6 +336,7 @@ export const hasClaudeKey = () => claude<boolean>('has_key', {});
 /** Mirrors `Make` in `crates/inkflow-ai/src/make.rs`. */
 export interface Make extends Pick<Ask, 'page_id' | 'title' | 'items' | 'image' | 'selection' | 'month_start'> {
 	existing: string[];
+	tier?: Ask['tier'];
 }
 export interface CardDraft {
 	front: string;
@@ -344,6 +345,14 @@ export interface CardDraft {
 }
 export const makeCards = (make: Make) => claude<CardDraft[]>('make_cards', { make });
 export const makeQuiz = (make: Make) => claude<QuizDraft>('make_quiz', { make });
+export interface HandMath {
+	/** LaTeX for each line, without dollar signs. */
+	equations: string[];
+	/** What Claude could not read for certain, or empty. */
+	unsure: string;
+}
+/** Reads the handwriting in `image` as LaTeX. */
+export const readMath = (make: Make) => claude<HandMath>('read_math', { make });
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
 

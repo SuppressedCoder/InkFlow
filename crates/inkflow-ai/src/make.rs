@@ -30,6 +30,9 @@ pub struct Make {
     #[serde(default)]
     pub existing: Vec<String>,
     pub month_start: i64,
+    /// Which model reads or writes. Study material always comes from the everyday one.
+    #[serde(default)]
+    pub tier: Tier,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,6 +59,15 @@ pub struct Question {
 pub struct QuizDraft {
     pub title: String,
     pub questions: Vec<Question>,
+}
+
+/// Handwritten math as LaTeX, for the student to check.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandMath {
+    /// One for each line, without dollar signs.
+    pub equations: Vec<String>,
+    /// What could not be read for certain, or empty.
+    pub unsure: String,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +124,35 @@ fn quiz_schema() -> Value {
     })
 }
 
+fn math_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["equations", "unsure"],
+        "properties": {
+            "equations": { "type": "array", "items": { "type": "string" } },
+            "unsure": { "type": "string" }
+        }
+    })
+}
+
+/// What Claude is told and what it has to return.
+struct Job {
+    system: &'static str,
+    request: String,
+    schema: Value,
+    tier: Tier,
+}
+
+fn study_job(request: String, schema: Value) -> Job {
+    Job {
+        system: prompt::MAKER,
+        request,
+        schema,
+        tier: Tier::Everyday,
+    }
+}
+
 impl Make {
     /// The whole id of the object Claude cites, because the UI knows no short ones.
     fn source(&self, short: &str) -> String {
@@ -131,7 +172,7 @@ impl Ai {
                 request.push_str(&format!("- {front}\n"));
             }
         }
-        let made: Cards = self.make(&make, request, cards_schema()).await?;
+        let made: Cards = self.make(&make, study_job(request, cards_schema())).await?;
         let mut cards = made.cards;
         cards.retain(|c| !c.front.trim().is_empty() && !c.back.trim().is_empty());
         for card in &mut cards {
@@ -151,7 +192,7 @@ impl Ai {
     /// Writes a quiz. Nothing is stored.
     pub async fn make_quiz(self: &std::sync::Arc<Self>, make: Make) -> Result<QuizDraft> {
         let mut quiz: QuizDraft = self
-            .make(&make, prompt::MAKE_QUIZ.into(), quiz_schema())
+            .make(&make, study_job(prompt::MAKE_QUIZ.into(), quiz_schema()))
             .await?;
         quiz.title = latex::mend(&quiz.title);
         for question in &mut quiz.questions {
@@ -181,11 +222,32 @@ impl Ai {
         Ok(quiz)
     }
 
+    /// Reads the handwriting in the image. Nothing is stored.
+    pub async fn read_math(self: &std::sync::Arc<Self>, make: Make) -> Result<HandMath> {
+        let job = Job {
+            system: prompt::READER,
+            request: prompt::READ_MATH.into(),
+            schema: math_schema(),
+            tier: make.tier,
+        };
+        let mut math: HandMath = self.make(&make, job).await?;
+        for tex in &mut math.equations {
+            *tex = latex::mend(tex).trim().trim_matches('$').trim().into();
+        }
+        math.equations.retain(|tex| !tex.is_empty());
+        if math.equations.is_empty() {
+            return Err(Error::new(
+                "ai_empty",
+                "Claude found no math in this handwriting.",
+            ));
+        }
+        Ok(math)
+    }
+
     async fn make<T: serde::de::DeserializeOwned>(
         self: &std::sync::Arc<Self>,
         make: &Make,
-        request: String,
-        schema: Value,
+        job: Job,
     ) -> Result<T> {
         let client = self.ready_client(make.month_start).await?;
         let page = context::page_context(
@@ -208,18 +270,18 @@ impl Ai {
                  selection.\n<selection>\n{selection}\n</selection>"
             )));
         }
-        content.push(BetaContentBlockParam::text(request));
-        let tier = Tier::Everyday;
+        content.push(BetaContentBlockParam::text(job.request));
+        let tier = job.tier;
         let params =
             MessageCreateParams::new(tier.model(), [BetaMessageParam::user(content)], MAX_TOKENS)
                 .system([
-                    BetaTextBlockParam::new(prompt::MAKER),
+                    BetaTextBlockParam::new(job.system),
                     BetaTextBlockParam::new(page).cache_control(BetaCacheControl::ephemeral()),
                 ])
                 .output_config(
                     BetaOutputConfig::new()
                         .effort(BetaEffortLevel::Medium)
-                        .format(BetaJsonOutputFormat::new(schema)),
+                        .format(BetaJsonOutputFormat::new(job.schema)),
                 );
         // Streamed only so that a long answer can't time out.
         let mut stream = client
@@ -235,7 +297,7 @@ impl Ai {
             Some(BetaStopReason::Refusal) => {
                 return Err(Error::new(
                     "ai_refused",
-                    "Claude declined to make study material from this page.",
+                    "Claude declined to work with this page.",
                 ))
             }
             Some(BetaStopReason::MaxTokens) => {

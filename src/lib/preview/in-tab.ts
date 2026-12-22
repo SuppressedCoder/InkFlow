@@ -109,6 +109,8 @@ async function askClaude(core: Preview, name: string, body: unknown): Promise<Re
 			return Response.json(await claude.makeCards(core, body as Make));
 		case 'make_quiz':
 			return Response.json(await claude.makeQuiz(core, body as Make));
+		case 'read_math':
+			return Response.json(await claude.readMath(core, body as Make));
 		case 'ask':
 			return new Response(
 				new ReadableStream<Uint8Array>({

@@ -910,6 +910,26 @@ export class PageController {
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
 
+	/** Puts equations under the selected handwriting, or in its place. One undo takes both back. */
+	insertMath(equations: string[], replace: boolean): void {
+		const box = this.selectionBox;
+		if (!box) return;
+		const content = {
+			type: 'doc',
+			content: equations.map((tex) => ({
+				type: 'paragraph',
+				content: [{ type: 'text', text: `$$${tex}$$` }]
+			}))
+		};
+		const y = replace ? box.y : box.y + box.h + 12;
+		const copy = { t: 'text' as const, z: 0, x: box.x, y, w: null, content };
+		const ink = [...this.selection].filter((id) => this.scene.get(id)?.t === 'ink');
+		this.page.step(() => {
+			if (replace) this.page.remove(ink);
+			this.insertCopies([copy], { x: 0, y: 0 });
+		});
+	}
+
 	/** Every page of the PDF that the selected page came from. */
 	selectWholePdf(): void {
 		const first = [...this.selection][0];

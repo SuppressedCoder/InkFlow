@@ -84,11 +84,12 @@ impl Preview {
         latex::mend(text)
     }
 
-    /// What Claude is told when it answers questions, makes cards, or makes a quiz.
+    /// What Claude is told when it answers questions, makes cards or a quiz, or reads math.
     pub fn prompt(kind: &str) -> String {
         match kind {
             "cards" => format!("{}\n\n{}", prompt::MAKER, prompt::MAKE_CARDS),
             "quiz" => format!("{}\n\n{}", prompt::MAKER, prompt::MAKE_QUIZ),
+            "math" => format!("{}\n\n{}", prompt::READER, prompt::READ_MATH),
             _ => prompt::SYSTEM.into(),
         }
     }

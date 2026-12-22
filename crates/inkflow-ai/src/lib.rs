@@ -24,7 +24,7 @@ use tokio::sync::Notify;
 pub use error::Error;
 pub use inkflow_core::context::Item;
 pub use inkflow_core::KeyStore;
-pub use make::{CardDraft, Make, Question, QuizDraft};
+pub use make::{CardDraft, HandMath, Make, Question, QuizDraft};
 pub use models::Tier;
 
 type Result<T> = std::result::Result<T, Error>;

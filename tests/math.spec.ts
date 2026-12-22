@@ -93,3 +93,42 @@ test('search shows equations typeset', async ({ app }) => {
 	await page.getByRole('combobox').fill('energy');
 	await expect(page.getByRole('option').locator('.katex')).toBeVisible();
 });
+
+test('handwritten math is read, checked, and put on the page', async ({ app, claude }) => {
+	const { page } = app;
+	await app.call('setting_set', { key: 'ai.on', value: true });
+	await page.keyboard.press('Control+j');
+	await page.getByLabel('Claude API key').fill('sk-good');
+	await page.getByRole('button', { name: 'Save key' }).click();
+	await expect(page.getByLabel('Question')).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	await page.getByLabel('Pen 1').click();
+	await app.pen([[300, 300], [350, 330], [400, 300]]);
+	await page.keyboard.press('l');
+	await app.drag([[260, 260], [440, 260], [440, 370], [260, 370], [260, 262]]);
+	claude.replies.push(
+		{ text: [JSON.stringify({ equations: ['z^2 = 4'], unsure: 'z could be 2' })] },
+		{ text: [JSON.stringify({ equations: ['x^2 = 4', 'x = \\pm 2'], unsure: '' })] }
+	);
+	await page.getByRole('button', { name: 'Equation' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Handwriting to equation' });
+	await expect(dialog.getByAltText('Your handwriting')).toBeVisible();
+	await expect(dialog).toContainText('z could be 2');
+	await dialog.getByRole('button', { name: 'smarter model' }).click();
+	await expect(dialog.getByRole('group', { name: 'Result' }).locator('.katex-display')).toHaveCount(2);
+	expect(claude.requests.map((r) => r.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-6']);
+	expect(claude.requests[0].messages[0].content[0].type).toBe('image');
+
+	// LaTeX with a mistake in it can't be used.
+	const field = dialog.getByRole('textbox');
+	await field.fill('\\frac{1');
+	await expect(dialog.getByRole('button', { name: 'Add below' })).toBeDisabled();
+	await field.fill('x^2 = 9');
+	await dialog.getByRole('button', { name: 'Replace handwriting' }).click();
+	await expect(page.locator('[data-object] .equation')).toHaveAttribute('aria-label', 'x^2 = 9');
+	await expect.poll(() => app.inkIn(290, 290, 8, 60)).toBe(0);
+	await page.keyboard.press('Control+z');
+	await expect(page.locator('[data-object]')).toHaveCount(0);
+	await expect.poll(() => app.inkIn(290, 290, 130, 60)).toBeGreaterThan(100);
+});

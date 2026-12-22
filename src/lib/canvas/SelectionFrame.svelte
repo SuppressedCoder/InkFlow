@@ -2,6 +2,7 @@
 	import Crop from '@lucide/svelte/icons/crop';
 	import Copy from '@lucide/svelte/icons/copy';
 	import Files from '@lucide/svelte/icons/files';
+	import Sigma from '@lucide/svelte/icons/sigma';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { INK_COLORS } from '#lib/tools.svelte.ts';
@@ -21,6 +22,7 @@
 	const kinds = $derived(
 		new Set([...controller.selection].map((id) => controller.scene.get(id)?.t))
 	);
+	let readingMath = $state(false);
 	let barWidth = $state(0);
 	const barLeft = $derived.by(() => {
 		const middle = (frame?.x ?? 0) + (frame?.w ?? 0) / 2 - barWidth / 2;
@@ -70,6 +72,14 @@
 					></button>
 				{/each}
 				<span class="rule"></span>
+				{#if settings.get('ai.on')}
+					<button
+						title="Turn handwritten math into an equation"
+						onclick={() => (readingMath = true)}
+					>
+						<Sigma size={17} /> Equation
+					</button>
+				{/if}
 			{/if}
 			{#if kinds.has('pdf') && controller.selection.size === 1}
 				<button title="Select every page of this PDF" onclick={() => controller.selectWholePdf()}>
@@ -92,6 +102,13 @@
 			</button>
 		</div>
 	{/if}
+{/if}
+{#if readingMath}
+	<div data-ui>
+		{#await import('#lib/claude/HandMath.svelte') then { default: HandMath }}
+			<HandMath {controller} onclose={() => (readingMath = false)} />
+		{/await}
+	</div>
 {/if}
 
 <style>
