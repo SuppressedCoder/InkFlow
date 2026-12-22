@@ -1,6 +1,6 @@
 import { settings, type PenPreset } from './settings.svelte.ts';
 
-export type ToolName = 'select' | 'text' | 'ink' | 'curve' | 'eraser' | 'lasso' | 'pan';
+export type ToolName = 'select' | 'text' | 'ink' | 'curve' | 'path' | 'eraser' | 'lasso' | 'pan';
 
 const STARTER_PENS: PenPreset[] = [
 	{ tool: 'pen', color: '#1c2230', width: 2.4 },
@@ -33,6 +33,8 @@ export const INK_WIDTHS: Record<PenPreset['tool'], number[]> = {
 class Tools {
 	current = $state<ToolName>('text');
 	penIndex = $state(0);
+	/** The tool that the Curve button takes up: the automatic curve or the Pen tool. */
+	line = $state<'curve' | 'path'>('curve');
 
 	get pens(): PenPreset[] {
 		return settings.get('ink.pens') ?? STARTER_PENS;
@@ -40,6 +42,11 @@ class Tools {
 
 	get pen(): PenPreset {
 		return this.pens[this.penIndex] ?? this.pens[0] ?? STARTER_PENS[0]!;
+	}
+
+	pickLine(line: 'curve' | 'path'): void {
+		this.line = line;
+		this.current = line;
 	}
 
 	pickPen(index: number): void {

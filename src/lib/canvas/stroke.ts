@@ -20,7 +20,12 @@ export interface Ink {
 	clean?: boolean;
 	/** The points someone placed with the Curve tool, relative to `x` and `y` like `p`. */
 	knots?: [x: number, y: number][];
-	/** Whether the curve through `knots` ends where it starts. */
+	/**
+	 * The points someone placed with the Pen tool, relative to `x` and `y`, each followed by
+	 * its two handles, relative to the point.
+	 */
+	anchors?: [x: number, y: number, inX: number, inY: number, outX: number, outY: number][];
+	/** Whether the line through `knots` or `anchors` ends where it starts. */
 	closed?: boolean;
 	/** Scale applied to the points and the width when a stroke has been resized. */
 	s: number;

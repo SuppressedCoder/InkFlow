@@ -3,6 +3,7 @@
 	import Copy from '@lucide/svelte/icons/copy';
 	import Files from '@lucide/svelte/icons/files';
 	import Sigma from '@lucide/svelte/icons/sigma';
+	import Spline from '@lucide/svelte/icons/spline-pointer';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { INK_COLORS } from '#lib/tools.svelte.ts';
@@ -92,6 +93,14 @@
 					onclick={() => controller.selectedImage && controller.startCrop(controller.selectedImage)}
 				>
 					<Crop size={17} /> Crop
+				</button>
+			{/if}
+			{#if controller.selectedLine}
+				<button
+					title="Change the points of this line (Enter)"
+					onclick={() => controller.selectedLine && controller.editPoints(controller.selectedLine)}
+				>
+					<Spline size={17} /> Points
 				</button>
 			{/if}
 			<button title="Duplicate" aria-label="Duplicate" onclick={() => controller.duplicate()}>
