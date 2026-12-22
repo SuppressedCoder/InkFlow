@@ -1,5 +1,5 @@
 import type { Camera } from './camera.ts';
-import { OPACITY, strokePath, type InkPoint, type InkTool } from './stroke.ts';
+import { cleanPath, OPACITY, strokePath, type InkPoint, type InkTool } from './stroke.ts';
 
 export interface PenStyle {
 	tool: InkTool;
@@ -17,6 +17,7 @@ export class WetInk {
 	private dirty: [number, number, number, number] | null = null;
 	private style: PenStyle = { tool: 'pen', color: '#000000', width: 2 };
 	private simulated = false;
+	private clean = false;
 	private camera: Camera = { x: 0, y: 0, z: 1 };
 	private dpr = 1;
 
@@ -27,6 +28,7 @@ export class WetInk {
 	begin(style: PenStyle, simulated: boolean, camera: Camera, dpr: number): void {
 		this.style = style;
 		this.simulated = simulated;
+		this.clean = false;
 		this.camera = camera;
 		this.dpr = dpr;
 		this.points = [];
@@ -40,6 +42,17 @@ export class WetInk {
 		}
 	}
 
+	get path(): readonly InkPoint[] {
+		return this.points;
+	}
+
+	/** Shows clean points in place of the ones that were drawn. */
+	replace(points: InkPoint[]): void {
+		this.points = points;
+		this.clean = true;
+		this.paint();
+	}
+
 	/** Paints the stroke so far. `predicted` points are shown but never kept. */
 	paint(predicted: readonly InkPoint[] = []): void {
 		this.wipe();
@@ -50,7 +63,10 @@ export class WetInk {
 		context.setTransform(scale, 0, 0, scale, -camera.x * scale, -camera.y * scale);
 		context.globalAlpha = OPACITY[this.style.tool];
 		context.fillStyle = this.style.color;
-		context.fill(strokePath(points, this.style.tool, this.style.width, this.simulated, false));
+		const { tool, width } = this.style;
+		context.fill(
+			this.clean ? cleanPath(points, width) : strokePath(points, tool, width, this.simulated, false)
+		);
 		this.markDirty(points, scale);
 	}
 

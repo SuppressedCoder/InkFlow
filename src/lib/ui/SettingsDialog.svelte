@@ -74,6 +74,18 @@
 			Draw with a finger
 		</label>
 		<p>When this is off, one finger moves the page and a resting palm leaves no marks.</p>
+		<label>
+			<input
+				type="checkbox"
+				checked={settings.get('ink.snap')}
+				onchange={(e) => settings.set('ink.snap', e.currentTarget.checked)}
+			/>
+			Hold still to straighten shapes
+		</label>
+		<p>
+			Draw a line, arrow, circle, triangle, or box and rest the pen at the end. Keep dragging to
+			resize it.
+		</p>
 		<button class="plain" onclick={onpentest}>Test how fast your pen is</button>
 	</section>
 	<section>
