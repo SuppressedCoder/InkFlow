@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Editor } from '@tiptap/core';
 	import Collaboration from '@tiptap/extension-collaboration';
-	import type { PageController, Shift } from '#lib/canvas/controller.svelte.ts';
+	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import { shifted, STILL, type Shift } from '#lib/canvas/shift.ts';
 	import type { TextObject } from '#lib/canvas/page-doc.ts';
 	import { openLink } from '#lib/open-link.ts';
 	import { tools } from '#lib/tools.svelte.ts';
@@ -19,11 +20,10 @@
 
 	const editing = $derived(controller.editing === id);
 	const style = $derived.by(() => {
-		const s = shift ?? { dx: 0, dy: 0, scale: 1, origin: { x: 0, y: 0 } };
-		const x = s.origin.x + (object.x - s.origin.x) * s.scale + s.dx;
-		const y = s.origin.y + (object.y - s.origin.y) * s.scale + s.dy;
-		const base = object.w ?? (s.scale === 1 ? null : (controller.scene.bounds(id)?.w ?? null));
-		const width = base === null ? '' : `width:${Math.max(60, base * s.scale)}px;`;
+		const s = shift ?? STILL;
+		const { x, y } = shifted(s, object);
+		const base = object.w ?? (s.sx === 1 ? null : (controller.scene.bounds(id)?.w ?? null));
+		const width = base === null ? '' : `width:${Math.max(60, base * s.sx)}px;`;
 		return `${width}transform:translate(${x}px,${y}px)`;
 	});
 
@@ -93,7 +93,7 @@
 
 	/** Columns follow the corner of the selection while it is dragged. */
 	$effect(() => {
-		const scale = shift?.scale ?? 1;
+		const scale = shift?.sx ?? 1;
 		if (scale === 1) return;
 		const sized = [...box.querySelectorAll<HTMLElement>('table, col')].filter((e) => e.style.width);
 		const before = sized.map((e) => e.style.width);

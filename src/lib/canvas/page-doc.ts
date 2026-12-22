@@ -44,6 +44,7 @@ export type ObjectPatch = Partial<{
 	h: number;
 	s: number;
 	z: number;
+	width: number;
 	color: string;
 	crop: Rect | null;
 }>;

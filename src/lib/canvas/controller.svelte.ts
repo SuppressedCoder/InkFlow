@@ -11,13 +11,14 @@ import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
 import { grow, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
-import type { PageDoc } from './page-doc.ts';
+import type { PageDoc, PageObject } from './page-doc.ts';
 import { Scene, type Placed } from './scene.ts';
 import { corner, flatten } from './bezier.ts';
 import { anchorsThrough, segmentAt, smooth } from './curve.ts';
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
+import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
-import { cleanPath, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
+import { asInk, cleanPath, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
 import { WetInk, type PenStyle } from './wet-ink.ts';
 
@@ -28,12 +29,10 @@ export interface Canvases {
 	wet: HTMLCanvasElement;
 }
 
-/** A move or resize that has been started but not saved yet. */
-export interface Shift {
-	dx: number;
-	dy: number;
-	scale: number;
-	origin: Point;
+/** The side or corner of the selection that is pulled: -1 for left and top, 1 for right and bottom. */
+export interface Side {
+	x: -1 | 0 | 1;
+	y: -1 | 0 | 1;
 }
 
 /** A curve being placed or changed with the Curve tool. Its knots are in page coordinates. */
@@ -57,12 +56,14 @@ type Gesture =
 	| { kind: 'lasso' }
 	| { kind: 'move'; from: Point; moved: boolean }
 	| { kind: 'marquee'; from: Point }
-	| { kind: 'resize'; from: Point; box: Rect }
+	| { kind: 'resize'; from: Point; box: Rect; side: Side }
 	| { kind: 'pan'; last: Point }
 	| { kind: 'click'; from: Point; start: PointerEvent };
 
 const HOME: Camera = { x: -72, y: -56, z: 1 };
 const ERASER_RADIUS = 9;
+/** Up to this many strokes keep their thickness on screen while a side is pulled. */
+const MOST_EXACT = 60;
 const TAP_DISTANCE = 5;
 /** How long a pen rests at the end of a rough shape before it becomes a clean one. */
 const HOLD_MS = 450;
@@ -89,6 +90,7 @@ export class PageController {
 	placed = $state.raw<{ id: string; object: Placed; box: Rect }[]>([]);
 	selection = $state.raw<ReadonlySet<string>>(new Set());
 	selectionBox = $state.raw<Rect | null>(null);
+	/** A move or resize that has been started but not saved yet. */
 	shift = $state.raw<Shift | null>(null);
 	lasso = $state.raw<Point[] | null>(null);
 	editing = $state<string | null>(null);
@@ -228,16 +230,20 @@ export class PageController {
 		if (this.curve) this.drawCurve(context, this.curve);
 		if (this.pen.path) this.drawPath(context, this.pen.path);
 		if (!this.shift) return;
-		const { dx, dy, scale, origin } = this.shift;
-		context.translate(origin.x + dx, origin.y + dy);
-		context.scale(scale, scale);
-		context.translate(-origin.x, -origin.y);
-		for (const id of this.selection) {
-			const object = this.scene.get(id);
-			if (object?.t !== 'ink') continue;
-			context.globalAlpha = OPACITY[object.tool];
-			context.fillStyle = this.scene.dark ? inkOnDark(object.color) : object.color;
-			context.fill(inkPath(object));
+		const { shift } = this;
+		const inks = this.selectedInks.map(([, ink]) => ink);
+		// Many strokes are stretched as pictures while they move, which is quicker.
+		const exact = shift.sx !== shift.sy && inks.length <= MOST_EXACT;
+		if (!exact) {
+			const { origin, dx, dy, sx, sy } = shift;
+			context.translate(origin.x + dx, origin.y + dy);
+			context.scale(sx, sy);
+			context.translate(-origin.x, -origin.y);
+		}
+		for (const ink of inks) {
+			context.globalAlpha = OPACITY[ink.tool];
+			context.fillStyle = this.scene.dark ? inkOnDark(ink.color) : ink.color;
+			context.fill(inkPath(exact ? shiftInk(ink, shift) : ink));
 		}
 	}
 
@@ -539,19 +545,25 @@ export class PageController {
 			case 'move':
 				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
 				if (!gesture.moved) break;
-				this.preview({
-					dx: at.x - gesture.from.x,
-					dy: at.y - gesture.from.y,
-					scale: 1,
-					origin: { x: 0, y: 0 }
-				});
+				this.preview({ ...STILL, dx: at.x - gesture.from.x, dy: at.y - gesture.from.y });
 				break;
 			case 'resize': {
-				const { box, from } = gesture;
-				const grownX = (box.w + at.x - from.x) / box.w;
-				const grownY = (box.h + at.y - from.y) / box.h;
-				const scale = Math.max(0.05, Math.max(grownX, grownY));
-				this.preview({ dx: 0, dy: 0, scale, origin: { x: box.x, y: box.y } });
+				const { box, from, side } = gesture;
+				const grownX = (box.w + (at.x - from.x) * side.x) / box.w;
+				const grownY = (box.h + (at.y - from.y) * side.y) / box.h;
+				const origin = {
+					x: side.x < 0 ? box.x + box.w : box.x,
+					y: side.y < 0 ? box.y + box.h : box.y
+				};
+				const least = 0.05;
+				if (side.x && side.y) {
+					const scale = Math.max(least, grownX, grownY);
+					this.preview({ ...STILL, sx: scale, sy: scale, origin });
+				} else {
+					const sx = side.x ? Math.max(least, grownX) : 1;
+					const sy = side.y ? Math.max(least, grownY) : 1;
+					this.preview({ ...STILL, sx, sy, origin });
+				}
 				break;
 			}
 			case 'pan': {
@@ -1142,12 +1154,15 @@ export class PageController {
 		this.selectionBox = union(boxes);
 	}
 
-	startResize(e: PointerEvent): void {
-		if (!this.selectionBox) return;
+	/** Pulls a corner, which keeps proportions, or a side, which stretches. */
+	startResize(e: PointerEvent, side: Side = { x: 1, y: 1 }): void {
+		// A side lands exactly under the pointer, so it leaves out the room around thick lines.
+		const box = side.x && side.y ? this.selectionBox : this.selectionSize;
+		if (!box) return;
 		e.preventDefault();
 		this.rect = this.canvases.root.getBoundingClientRect();
 		this.capture(e);
-		this.gesture = { kind: 'resize', from: this.at(e), box: this.selectionBox };
+		this.gesture = { kind: 'resize', from: this.at(e), box, side };
 	}
 
 	/** Moves one text box by its grip. */
@@ -1177,33 +1192,102 @@ export class PageController {
 	private commitShift(): void {
 		const shift = this.shift;
 		if (!shift) return;
-		const { dx, dy, scale, origin } = shift;
+		const { sx, sy, turn } = shift;
 		this.dropShift();
 		this.page.step(() => {
 			for (const id of this.selection) {
 				const object = this.scene.get(id);
 				if (!object) continue;
-				const x = origin.x + (object.x - origin.x) * scale + dx;
-				const y = origin.y + (object.y - origin.y) * scale + dy;
-				if (scale === 1) this.page.patch(id, { x, y });
-				else if (object.t === 'ink') this.page.patch(id, { x, y, s: object.s * scale });
+				const at = shifted(shift, object);
+				if (sx === 1 && sy === 1 && turn === 0) this.page.patch(id, at);
+				else if (object.t === 'ink') this.page.add(shiftInk(object, shift), id);
 				else if (object.t === 'text') {
-					scaleTables(object.body, scale);
+					scaleTables(object.body, sx);
 					// A box that fits its table keeps doing so.
-					if (object.w === null && hasTable(object.body)) this.page.patch(id, { x, y });
+					if (object.w === null && hasTable(object.body)) this.page.patch(id, at);
 					else {
-						const w = Math.max(60, (this.scene.bounds(id)?.w ?? 240) * scale);
-						this.page.patch(id, { x, y, w });
+						const w = Math.max(60, (this.scene.bounds(id)?.w ?? 240) * sx);
+						this.page.patch(id, { ...at, w });
 					}
-				} else this.page.patch(id, { x, y, w: object.w * scale, h: object.h * scale });
+				} else this.page.patch(id, { ...at, w: object.w * sx, h: object.h * sy });
 			}
 		});
 		this.redraw();
 	}
 
-	nudge(dx: number, dy: number): void {
-		this.shift = { dx, dy, scale: 1, origin: { x: 0, y: 0 } };
+	private apply(shift: Partial<Shift>): void {
+		this.shift = { ...STILL, ...shift };
 		this.commitShift();
+	}
+
+	nudge(dx: number, dy: number): void {
+		this.apply({ dx, dy });
+	}
+
+	// Exact sizes
+
+	private get selectedInks(): [id: string, ink: Ink][] {
+		return [...this.selection].flatMap((id) => {
+			const object = this.scene.get(id);
+			return object?.t === 'ink' ? [[id, object] as [string, Ink]] : [];
+		});
+	}
+
+	selectionHas(type: PageObject['t']): boolean {
+		return [...this.selection].some((id) => this.scene.get(id)?.t === type);
+	}
+
+	/** The box around the selection, measured along the middle of its lines. */
+	get selectionSize(): Rect | null {
+		// Read so that this is measured again whenever the selection changes.
+		if (!this.selectionBox) return null;
+		const boxes = [...this.selection]
+			.filter((id) => this.scene.get(id)?.t !== 'ink')
+			.map((id) => this.scene.bounds(id));
+		const inks = lineBox(this.selectedInks.map(([, ink]) => ink));
+		return union([...boxes, inks].filter((b) => !!b));
+	}
+
+	/** Whether the sides can be pulled. Text and PDF pages keep their proportions. */
+	get canStretch(): boolean {
+		return !this.selectionHas('text') && !this.selectionHas('pdf');
+	}
+
+	/** How thick the selected lines are, or null when something else is selected too. */
+	get selectionLine(): number | 'mixed' | null {
+		const inks = this.selectedInks;
+		if (!this.selectionBox || inks.length === 0 || inks.length < this.selection.size) return null;
+		const [first, ...others] = inks.map(([, ink]) => ink.width * ink.s);
+		return others.every((w) => Math.abs(w - first!) < 0.05) ? first! : 'mixed';
+	}
+
+	/** Gives the selection this width or height, measured from its top left corner. */
+	setSize(side: 'w' | 'h', to: number, together: boolean): void {
+		const box = this.selectionSize;
+		if (!box || box[side] === 0 || to < 1) return;
+		const scale = to / box[side];
+		const [sx, sy] = together ? [scale, scale] : side === 'w' ? [scale, 1] : [1, scale];
+		this.apply({ sx, sy, origin: { x: box.x, y: box.y }, keepLines: true });
+	}
+
+	setPlace(to: Partial<Point>): void {
+		const box = this.selectionSize;
+		if (box) this.apply({ dx: (to.x ?? box.x) - box.x, dy: (to.y ?? box.y) - box.y });
+	}
+
+	/** Turns the selected ink clockwise around its middle. */
+	turnSelection(degrees: number): void {
+		const box = this.selectionSize;
+		if (!box || this.selectionLine === null || degrees % 360 === 0) return;
+		const origin = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+		this.apply({ turn: (degrees * Math.PI) / 180, origin });
+	}
+
+	setLineWidth(width: number): void {
+		const wanted = Math.max(0.2, Math.min(200, width));
+		this.page.step(() => {
+			for (const [id, ink] of this.selectedInks) this.page.patch(id, { width: wanted / ink.s });
+		});
 	}
 
 	deleteSelection(): void {
@@ -1396,17 +1480,13 @@ export class PageController {
 	get selectionOnScreen(): Rect | null {
 		const box = this.selectionBox;
 		if (!box) return null;
-		const s = this.shift ?? { dx: 0, dy: 0, scale: 1, origin: { x: 0, y: 0 } };
-		const p = toScreen(this.camera, {
-			x: s.origin.x + (box.x - s.origin.x) * s.scale + s.dx,
-			y: s.origin.y + (box.y - s.origin.y) * s.scale + s.dy
-		});
-		const k = s.scale * this.camera.z;
-		return { x: p.x, y: p.y, w: box.w * k, h: box.h * k };
+		const s = this.shift ?? STILL;
+		const p = toScreen(this.camera, shifted(s, box));
+		const { z } = this.camera;
+		return { x: p.x, y: p.y, w: box.w * s.sx * z, h: box.h * s.sy * z };
 	}
 }
 
-const asInk = (line: Point[]): InkPoint[] => line.map(({ x, y }) => [x, y, 0.5]);
 const cleanInk = (shape: Shape): InkPoint[] => asInk(outline(shape));
 
 function coalesced(e: PointerEvent): PointerEvent[] {

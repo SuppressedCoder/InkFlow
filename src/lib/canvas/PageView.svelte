@@ -47,7 +47,8 @@
 	import PdfPage from '#lib/pdf/PdfPage.svelte';
 	import { readUnreadText } from '#lib/pdf/text.ts';
 	import type { Rect } from './geometry.ts';
-	import { PageController, type Shift } from './controller.svelte.ts';
+	import { PageController } from './controller.svelte.ts';
+	import { shifted, STILL, type Shift } from './shift.ts';
 	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
 	import { WHOLE } from './crop.ts';
@@ -165,10 +166,9 @@
 	const shiftOf = (id: string) => (controller?.selection.has(id) ? controller.shift : null);
 
 	function frameOf(object: ImageObject | PdfObject, shift: Shift | null): string {
-		const s = shift ?? { dx: 0, dy: 0, scale: 1, origin: { x: 0, y: 0 } };
-		const x = s.origin.x + (object.x - s.origin.x) * s.scale + s.dx;
-		const y = s.origin.y + (object.y - s.origin.y) * s.scale + s.dy;
-		const size = `width:${object.w * s.scale}px;height:${object.h * s.scale}px`;
+		const s = shift ?? STILL;
+		const { x, y } = shifted(s, object);
+		const size = `width:${object.w * s.sx}px;height:${object.h * s.sy}px`;
 		return `${size};transform:translate(${x}px,${y}px)`;
 	}
 

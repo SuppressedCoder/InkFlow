@@ -34,6 +34,9 @@ export interface Ink {
 /** x, y, pressure (0 to 1). */
 export type InkPoint = [number, number, number];
 
+/** Points of a clean line, which has no pressure. */
+export const asInk = (line: readonly Point[]): InkPoint[] => line.map(({ x, y }) => [x, y, 0.5]);
+
 const UNIT = 64;
 const MAX_STEP = 32767;
 const BYTES = 5;
@@ -87,7 +90,7 @@ export function unpackPoints(ink: Ink): InkPoint[] {
 }
 
 /** The widest a stroke can get, so nothing outside `inkBounds` needs repainting. */
-function reach(ink: Pick<Ink, 'width' | 's'>): number {
+export function reach(ink: Pick<Ink, 'width' | 's'>): number {
 	return ink.width * ink.s + 1;
 }
 
