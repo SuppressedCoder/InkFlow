@@ -16,6 +16,8 @@ export interface Ink {
 	sim: boolean;
 	x: number;
 	y: number;
+	/** True for lines that are exactly where their points say, all in one width. */
+	clean?: boolean;
 	/** Scale applied to the points and the width when a stroke has been resized. */
 	s: number;
 }
@@ -126,7 +128,30 @@ export function strokePath(
 	return path;
 }
 
+/** A line of one width through every point, with round corners and ends. */
+export function cleanPath(points: readonly InkPoint[], size: number): Path2D {
+	const path = new Path2D();
+	const r = size / 2;
+	for (const [i, [x, y]] of points.entries()) {
+		// The pieces overlap and all turn the same way, so they fill as one shape.
+		path.moveTo(x + r, y);
+		path.arc(x, y, r, 0, 2 * Math.PI, true);
+		const next = points[i + 1];
+		const length = next ? Math.hypot(next[0] - x, next[1] - y) : 0;
+		if (!next || length === 0) continue;
+		const nx = (-(next[1] - y) / length) * r;
+		const ny = ((next[0] - x) / length) * r;
+		path.moveTo(x + nx, y + ny);
+		path.lineTo(next[0] + nx, next[1] + ny);
+		path.lineTo(next[0] - nx, next[1] - ny);
+		path.lineTo(x - nx, y - ny);
+		path.closePath();
+	}
+	return path;
+}
+
 export function inkPath(ink: Ink): Path2D {
+	if (ink.clean) return cleanPath(unpackPoints(ink), ink.width * ink.s);
 	return strokePath(unpackPoints(ink), ink.tool, ink.width * ink.s, ink.sim, true);
 }
 

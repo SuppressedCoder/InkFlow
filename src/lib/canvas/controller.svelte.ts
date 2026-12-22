@@ -11,6 +11,7 @@ import { grow, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import type { PageDoc } from './page-doc.ts';
 import { Scene, type Placed } from './scene.ts';
+import { follow, outline, recognize, type Shape } from './shapes.ts';
 import { inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
 import { WetInk } from './wet-ink.ts';
@@ -43,6 +44,12 @@ type Gesture =
 const HOME: Camera = { x: -72, y: -56, z: 1 };
 const ERASER_RADIUS = 9;
 const TAP_DISTANCE = 5;
+/** How long a pen rests at the end of a rough shape before it becomes a clean one. */
+const HOLD_MS = 450;
+/** A resting hand still moves this much. */
+const HOLD_DISTANCE = 4;
+/** Smaller drawings, such as letters, never turn into shapes. */
+const LEAST_SHAPE = 36;
 /** Below this width a page opens zoomed out, so a line of text fits. */
 const NARROW = 760;
 const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
@@ -361,7 +368,7 @@ export class PageController {
 		}
 		if (e.cancelable) e.preventDefault();
 		window.getSelection()?.removeAllRanges();
-		this.hold(e);
+		this.capture(e);
 
 		if (this.grab(e, tool, at)) return;
 		if (this.selection.size > 0 && !(tool === 'select' && e.shiftKey)) this.select([]);
@@ -417,7 +424,7 @@ export class PageController {
 		return true;
 	}
 
-	private hold(e: PointerEvent): void {
+	private capture(e: PointerEvent): void {
 		this.pointer = e.pointerId;
 		this.pointerType = e.pointerType;
 		this.lastAt = this.local(e);
@@ -592,6 +599,7 @@ export class PageController {
 		this.lasso = null;
 		this.eraser = null;
 		if (gesture?.kind === 'ink') {
+			this.letGo();
 			this.wet.finish();
 			this.wet.wipe();
 		} else if (gesture?.kind === 'erase') for (const id of gesture.ids) this.unhide(id);
@@ -653,6 +661,7 @@ export class PageController {
 		const color = this.scene.dark ? inkOnDark(pen.color) : pen.color;
 		this.gesture = { kind: 'ink' };
 		this.simulated = e.pointerType !== 'pen';
+		this.letGo();
 		this.wet.begin({ ...pen, color }, this.simulated, this.camera, this.dpr);
 		latency.strokeStarted(e.timeStamp);
 		this.extendInk(e, true);
@@ -672,12 +681,20 @@ export class PageController {
 
 	private extendInk(e: PointerEvent, keep: boolean): void {
 		const started = performance.now();
+		if (this.snapped) {
+			const { shape, held } = this.snapped;
+			// The hand that was resting may still shake a little.
+			if (distance(this.local(e), held) < HOLD_DISTANCE) return;
+			this.wet.replace(cleanInk(follow(shape, toPage(this.camera, held), this.at(e))));
+			return;
+		}
 		if (keep) {
 			const events = coalesced(e);
 			this.wet.add(events.map((c) => this.inkPoint(c)));
 			this.lastAt = this.local(e);
 			this.wet.paint();
 			latency.record(e.timeStamp, started, performance.now(), events.length);
+			this.watchForHold();
 		}
 		if (e.type === 'pointermove') {
 			const ahead = e.getPredictedEvents?.().slice(0, 2) ?? [];
@@ -685,7 +702,35 @@ export class PageController {
 		}
 	}
 
+	private hold: { at: Point; timer: ReturnType<typeof setTimeout> } | null = null;
+	/** The clean shape in place of what was drawn, and where the pointer was when it appeared. */
+	private snapped: { shape: Shape; held: Point } | null = null;
+
+	private watchForHold(): void {
+		if (this.hold && distance(this.hold.at, this.lastAt) < HOLD_DISTANCE) return;
+		clearTimeout(this.hold?.timer);
+		if (!settings.get('ink.snap')) return;
+		this.hold = { at: this.lastAt, timer: setTimeout(() => this.snap(), HOLD_MS) };
+	}
+
+	private snap(): void {
+		if (this.gesture?.kind !== 'ink') return;
+		const drawn = this.wet.path.map(([x, y]) => ({ x, y }));
+		const shape = recognize(drawn, LEAST_SHAPE / this.camera.z);
+		if (!shape) return;
+		this.snapped = { shape, held: this.lastAt };
+		this.wet.replace(cleanInk(shape));
+	}
+
+	private letGo(): void {
+		clearTimeout(this.hold?.timer);
+		this.hold = null;
+		this.snapped = null;
+	}
+
 	private finishInk(): void {
+		const clean = !!this.snapped;
+		this.letGo();
 		const points = this.wet.finish();
 		if (points.length > 0) {
 			const pen = tools.pen;
@@ -697,6 +742,7 @@ export class PageController {
 					color: pen.color,
 					width: pen.width,
 					sim: this.simulated,
+					...(clean && { clean }),
 					s: 1,
 					...packPoints(points)
 				})
@@ -777,7 +823,7 @@ export class PageController {
 		if (!this.selectionBox) return;
 		e.preventDefault();
 		this.rect = this.canvases.root.getBoundingClientRect();
-		this.hold(e);
+		this.capture(e);
 		this.gesture = { kind: 'resize', from: this.at(e), box: this.selectionBox };
 	}
 
@@ -786,7 +832,7 @@ export class PageController {
 		e.preventDefault();
 		this.rect = this.canvases.root.getBoundingClientRect();
 		this.select([id]);
-		this.hold(e);
+		this.capture(e);
 		this.gesture = { kind: 'move', from: this.at(e), moved: false };
 	}
 
@@ -980,6 +1026,8 @@ export class PageController {
 		return { x: p.x, y: p.y, w: box.w * k, h: box.h * k };
 	}
 }
+
+const cleanInk = (shape: Shape): InkPoint[] => outline(shape).map(({ x, y }) => [x, y, 0.5]);
 
 function coalesced(e: PointerEvent): PointerEvent[] {
 	const events = e.getCoalescedEvents?.() ?? [];

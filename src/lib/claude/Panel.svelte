@@ -14,6 +14,7 @@
 	import { BEST_MODEL, chatFor, MODEL_NAMES } from './chat.svelte.ts';
 	import ClaudeApp from './ClaudeApp.svelte';
 	import KeyForm from './KeyForm.svelte';
+	import MathText from '#lib/math/MathText.svelte';
 	import { renderAnswer } from './markdown.ts';
 
 	let {
@@ -147,7 +148,7 @@
 		>
 			{#each chat.messages as message, i (message.id)}
 				{#if message.role === 'user'}
-					<p class="question">{message.content}</p>
+					<p class="question"><MathText text={message.content} /></p>
 				{:else}
 					<article>
 						<Answer text={message.content} {cite} oncite={show} ondiagram={addDiagram} />

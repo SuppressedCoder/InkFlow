@@ -5,6 +5,8 @@ interface Values {
 	theme: 'system' | 'light' | 'dark';
 	/** Lets a finger draw. Off by default, so a finger pans and a resting palm does nothing. */
 	'ink.touch': boolean;
+	/** Turns a rough shape into a clean one when the pen rests at its end. */
+	'ink.snap': boolean;
 	'ink.pens': PenPreset[] | null;
 	'ui.rail': boolean;
 	'ui.railWidth': number;
@@ -15,6 +17,8 @@ interface Values {
 	'ai.on': boolean;
 	/** Most dollars to spend on Claude in a month, or `none`. */
 	'ai.cap': number | 'none';
+	/** Turns math into LaTeX as it is typed. */
+	'text.math': boolean;
 	'page.last': string | null;
 	'page.template': Template;
 }
@@ -30,6 +34,7 @@ export interface PenPreset {
 const DEFAULTS: Values = {
 	theme: 'system',
 	'ink.touch': false,
+	'ink.snap': true,
 	'ink.pens': null,
 	'ui.rail': true,
 	'ui.railWidth': 264,
@@ -37,6 +42,7 @@ const DEFAULTS: Values = {
 	'ui.claudeWidth': 380,
 	'ai.on': true,
 	'ai.cap': 5,
+	'text.math': true,
 	'page.last': null,
 	'page.template': 'blank'
 };

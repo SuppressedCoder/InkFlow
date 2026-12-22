@@ -5,6 +5,7 @@
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import Answer from '#lib/claude/Answer.svelte';
+	import { findEquations } from '#lib/math/equations.ts';
 	import { pageForClaude } from '#lib/claude/page.ts';
 	import { call, makeCards, type Card, type CoreError, type Page } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
@@ -162,6 +163,9 @@
 							></textarea>
 							<textarea rows="1" aria-label="Back of card {i + 1}" bind:value={draft.back}
 							></textarea>
+							{#each [draft.front, draft.back] as side, n (n)}
+								{#if findEquations(side).length > 0}<Answer text={side} />{/if}
+							{/each}
 						</div>
 					</div>
 				{/each}

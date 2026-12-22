@@ -15,6 +15,8 @@
 	import Search from '@lucide/svelte/icons/search';
 	import Star from '@lucide/svelte/icons/star';
 	import Type from '@lucide/svelte/icons/type';
+	import { splitEquations } from '#lib/math/equations.ts';
+	import MathText from '#lib/math/MathText.svelte';
 	import { call, type Page, type SearchHit } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { attempt } from './toast.svelte.ts';
@@ -150,9 +152,8 @@
 	}
 
 	/** Splits a snippet into plain and matching parts. */
-	const parts = (snippet: string) =>
-		snippet
-			.replace(/\s+/g, ' ')
+	const marks = (text: string) =>
+		text
 			.split('\u0002')
 			.flatMap((piece, i) => {
 				if (i === 0) return [{ text: piece, match: false }];
@@ -162,6 +163,16 @@
 					{ text: rest, match: false }
 				];
 			});
+
+	/** The same, with equations whole. One that has a match in it counts as matching. */
+	const parts = (snippet: string) =>
+		splitEquations(snippet.replace(/\s+/g, ' ')).flatMap(
+			(part): { text: string; match: boolean; math?: boolean }[] => {
+				if (typeof part === 'string') return marks(part);
+				const tex = part.tex.replace(/[\u0002\u0003]/g, '');
+				return [{ text: `$${tex}$`, match: tex !== part.tex, math: true }];
+			}
+		);
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -205,8 +216,8 @@
 						<span class="title">{item.title}</span>
 						{#if item.snippet}
 							<span class="snippet">
-								{#each parts(item.snippet) as part, i (i)}{#if part.match}<mark>{part.text}</mark
-										>{:else}{part.text}{/if}{/each}
+								{#each parts(item.snippet) as part, i (i)}{#if part.match}<mark><MathText text={part.text} /></mark
+										>{:else if part.math}<MathText text={part.text} />{:else}{part.text}{/if}{/each}
 							</span>
 						{/if}
 					</span>

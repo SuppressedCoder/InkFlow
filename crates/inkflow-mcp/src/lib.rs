@@ -61,8 +61,9 @@ pub struct OnePage {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct NewCard {
     /// A question, or the text around a gap, that has one clear answer.
+    /// Write math as LaTeX in $...$.
     front: String,
-    /// The answer, as short as it can be.
+    /// The answer, as short as it can be. Write math as LaTeX in $...$.
     back: String,
 }
 
@@ -79,8 +80,8 @@ pub struct CreatePage {
     /// Id of the section the page goes in, from list_notebooks.
     section_id: String,
     title: String,
-    /// The page in Markdown: headings, lists, bold, italic, links, and code. LaTeX isn't
-    /// drawn on pages, so write formulas in plain characters such as x² or √2.
+    /// The page in Markdown: headings, lists, bold, italic, links, and code. Write
+    /// math as LaTeX, $...$ inline and $$...$$ in a paragraph of its own.
     markdown: String,
 }
 

@@ -41,6 +41,7 @@ jobs:
       # The plan's limit is 150 MB. This is the figure Task Manager shows, added up over
       # the app and its web view, with a new library open and no graphics card.
       - name: Measure memory
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $app = Start-Process target/release/InkFlow.exe -PassThru
@@ -50,7 +51,7 @@ jobs:
           $ids = @($app.Id)
           do {
             $before = $ids.Count
-            $ids += ($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids }).ProcessId
+            $ids += @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | ForEach-Object ProcessId)
           } while ($ids.Count -gt $before)
           $rows = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -in $ids }
           $out = @('| Process | Private MB |', '| --- | --- |')
