@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { fromClipboard, toClipboard } from '#lib/canvas/clipboard.ts';
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
 import { tools } from '#lib/tools.svelte.ts';
@@ -87,10 +88,16 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		else if (key === 'arrowright') controller.nudge(step, 0);
 		else if (key === 'arrowup') controller.nudge(0, -step);
 		else if (key === 'arrowdown') controller.nudge(0, step);
-		else return toolKey(key, e.repeat);
+		else return toolKey(key, e.repeat) || tableKey(e, controller);
 		return true;
 	}
-	return toolKey(key, e.repeat);
+	return toolKey(key, e.repeat) || tableKey(e, controller);
+}
+
+function tableKey(e: KeyboardEvent, controller: PageController): boolean {
+	if (e.key.toLowerCase() !== 'b' || e.repeat) return false;
+	controller.insertTable(3, 3);
+	return true;
 }
 
 /** The keys that change tools, as Settings lists them. Pressing one again takes the next in its group. */
@@ -103,6 +110,7 @@ export const TOOL_KEYS: [keys: string[], what: string][] = [
 	[['C'], 'Curve'],
 	[['H'], 'Highlighter'],
 	[['E'], 'Eraser'],
+	[['B'], 'Add a table'],
 	[['1', '–', '9'], 'A pen by its place in the toolbar'],
 	[['[', ']'], 'Thinner or thicker line'],
 	[['Space'], 'Hold and drag to move the page'],
@@ -144,5 +152,14 @@ export function pasteObjects(data: DataTransfer, controller: PageController): bo
 	const { copies, box } = found;
 	const { x, y } = controller.center;
 	controller.insertCopies(copies, { x: x - box.x - box.w / 2, y: y - box.y - box.h / 2 });
+	return true;
+}
+
+/** Pastes text with a table in it, such as cells from Excel. Returns false for anything else. */
+export function pasteTable(html: string, controller: PageController): boolean {
+	const holder = document.createElement('div');
+	holder.innerHTML = DOMPurify.sanitize(html);
+	if (holder.querySelectorAll('table :is(td, th)').length < 2) return false;
+	controller.insertHtml(holder.innerHTML, null);
 	return true;
 }

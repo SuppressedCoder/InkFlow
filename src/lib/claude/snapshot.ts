@@ -37,6 +37,11 @@ export function snapshot(controller: PageController, area: Rect): string | null 
 		if (object.t === 'text') {
 			context.fillStyle = '#1c2230';
 			context.textBaseline = 'middle';
+			context.strokeStyle = '#a4a7af';
+			for (const cell of element.querySelectorAll('td, th')) {
+				const { x, y, width, height } = cell.getBoundingClientRect();
+				context.strokeRect(toPageX(x), toPageY(y), width / camera.z, height / camera.z);
+			}
 			for (const { text, rect, font } of textRuns(element)) {
 				context.font = font;
 				context.fillText(text, toPageX(rect.x), toPageY(rect.y + rect.height / 2), rect.width / camera.z + 2);

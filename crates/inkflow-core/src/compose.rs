@@ -69,6 +69,7 @@ fn parse(markdown: &str) -> Vec<Node> {
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_MATH;
     let mut open = vec![("", None, Vec::new())];
     let mut marks: Vec<(&'static str, Any)> = Vec::new();
+    let mut cell = "tableCell";
     for event in Parser::new_ext(&one_line_math(markdown), options) {
         match event {
             Event::Start(tag) => match tag {
@@ -89,7 +90,21 @@ fn parse(markdown: &str) -> Vec<Node> {
                 }
                 Tag::List(None) => start_block(&mut open, "bulletList", None),
                 Tag::Item => start(&mut open, "listItem", None),
-                Tag::TableHead | Tag::TableRow => start_block(&mut open, "paragraph", None),
+                Tag::Table(_) => {
+                    start_block(&mut open, "table", None);
+                }
+                Tag::TableHead => {
+                    cell = "tableHeader";
+                    start(&mut open, "tableRow", None);
+                }
+                Tag::TableRow => {
+                    cell = "tableCell";
+                    start(&mut open, "tableRow", None);
+                }
+                Tag::TableCell => {
+                    start(&mut open, cell, None);
+                    start(&mut open, "paragraph", None);
+                }
                 Tag::Strong => marks.push(("bold", empty())),
                 Tag::Emphasis => marks.push(("italic", empty())),
                 Tag::Strikethrough => marks.push(("strike", empty())),
@@ -108,6 +123,7 @@ fn parse(markdown: &str) -> Vec<Node> {
                 | TagEnd::BlockQuote(_)
                 | TagEnd::CodeBlock
                 | TagEnd::List(_)
+                | TagEnd::Table
                 | TagEnd::TableHead
                 | TagEnd::TableRow => end(&mut open),
                 TagEnd::Item => {
@@ -115,7 +131,10 @@ fn parse(markdown: &str) -> Vec<Node> {
                     end(&mut open);
                 }
                 TagEnd::HtmlBlock => end_loose_text(&mut open),
-                TagEnd::TableCell => push_text(&mut open, "   ", &[]),
+                TagEnd::TableCell => {
+                    end(&mut open);
+                    end(&mut open);
+                }
                 TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough | TagEnd::Link => {
                     marks.pop();
                 }
@@ -283,12 +302,27 @@ fn plain(nodes: &[Node], lines: &mut Vec<String>) {
             Node::Block {
                 name: "hardBreak", ..
             } => line.push('\n'),
+            Node::Block {
+                name: "tableRow",
+                children,
+                ..
+            } => lines.push(row_text(children)),
             Node::Block { children, .. } => plain(children, lines),
         }
     }
     if !line.trim().is_empty() {
         lines.push(line);
     }
+}
+
+/// One line for a row of a table, with tabs between the cells.
+fn row_text(cells: &[Node]) -> String {
+    let texts = cells.iter().map(|cell| {
+        let mut lines = Vec::new();
+        plain(std::slice::from_ref(cell), &mut lines);
+        lines.join(" ")
+    });
+    texts.collect::<Vec<_>>().join("\t")
 }
 
 /// How many pen strokes and pictures a page has. Neither can be read as text.
@@ -395,6 +429,21 @@ mod tests {
         ] {
             assert_eq!(outline(&parse(markdown)), expected);
         }
+    }
+
+    #[test]
+    fn a_table_is_saved_for_search_row_by_row() {
+        let mut lines = Vec::new();
+        let table = "Before\n\n| Stage | ATP |\n| --- | --- |\n| **Glycolysis** | 2 |\n| Fermentation | |\n\nAfter";
+        plain(&parse(table), &mut lines);
+        let rows = [
+            "Before",
+            "Stage\tATP",
+            "Glycolysis\t2",
+            "Fermentation\t",
+            "After",
+        ];
+        assert_eq!(lines, rows);
     }
 
     #[test]

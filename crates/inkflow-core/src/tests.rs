@@ -383,7 +383,7 @@ fn a_page_written_in_markdown_lands_last_and_can_be_searched() {
     let text = search::page_text(&lib.core.conn(), &id).unwrap();
     let body = &text.iter().find(|(_, kind, _)| kind == "text").unwrap().2;
     assert!(body.starts_with(
-        "Energy\nThe mitochondrion makes ATP.\nGlycolysis\nKrebs\nin the matrix\na   b"
+        "Energy\nThe mitochondrion makes ATP.\nGlycolysis\nKrebs\nin the matrix\na\tb"
     ));
     let pages = lib.ok("tree_load", json!({}))["page"].clone();
     let key = |id: &str| {

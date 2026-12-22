@@ -6,6 +6,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Redo from '@lucide/svelte/icons/redo-2';
 	import Spline from '@lucide/svelte/icons/spline';
+	import Table from '@lucide/svelte/icons/table';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import Type from '@lucide/svelte/icons/type';
 	import Undo from '@lucide/svelte/icons/undo-2';
@@ -13,10 +14,12 @@
 	import { inkOnDark } from '#lib/canvas/color.ts';
 	import { settings, type PenPreset } from '#lib/settings.svelte.ts';
 	import { INK_COLORS, INK_WIDTHS, tools } from '#lib/tools.svelte.ts';
+	import TablePicker from './TablePicker.svelte';
 
 	let { controller, oninsert }: { controller: PageController | null; oninsert: () => void } =
 		$props();
 
+	let pickingTable = $state(false);
 	let editingPen = $state<number | null>(null);
 	const KEYS = { pen: 'P', pencil: 'N', highlighter: 'H' };
 	const NAMES = { pen: 'Pen', pencil: 'Pencil', highlighter: 'Highlighter' };
@@ -31,8 +34,13 @@
 </script>
 
 <svelte:window
+	onkeydown={(e) => {
+		if (e.key === 'Escape') pickingTable = false;
+	}}
 	onpointerdown={(e) => {
-		if (!(e.target as Element).closest('.toolbar')) editingPen = null;
+		const { target } = e;
+		if (!(target as Element).closest('.toolbar')) editingPen = null;
+		if (!(target as Element).closest('.table')) pickingTable = false;
 	}}
 />
 
@@ -117,6 +125,26 @@
 	>
 		<Lasso size={19} />
 	</button>
+	<div class="table">
+		<button
+			class="tool"
+			title="Add a table (B for 3 by 3)"
+			aria-label="Add a table"
+			aria-expanded={pickingTable}
+			disabled={!controller}
+			onclick={() => (pickingTable = !pickingTable)}
+		>
+			<Table size={19} />
+		</button>
+		{#if pickingTable}
+			<TablePicker
+				onpick={(rows, columns) => {
+					pickingTable = false;
+					controller?.insertTable(rows, columns);
+				}}
+			/>
+		{/if}
+	</div>
 	<button
 		class="tool"
 		title="Add images or PDFs"
@@ -252,6 +280,13 @@
 	}
 	.tool:disabled {
 		opacity: 0.35;
+	}
+	.table {
+		position: relative;
+		min-width: 28px;
+	}
+	.table .tool {
+		max-width: 100%;
 	}
 	/* Pens stand in the bar like pens in a cup. The one in hand is raised. */
 	.pens {

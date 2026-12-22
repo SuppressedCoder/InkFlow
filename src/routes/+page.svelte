@@ -9,6 +9,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import CloudOff from '@lucide/svelte/icons/cloud-off';
+	import Table from '@lucide/svelte/icons/table';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { untrack } from 'svelte';
@@ -27,7 +28,7 @@
 	import Finder, { type Command } from '#lib/ui/Finder.svelte';
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
-	import { canvasKey, copySelection, pasteObjects, typing } from '#lib/ui/shortcuts.ts';
+	import { canvasKey, copySelection, pasteObjects, pasteTable, typing } from '#lib/ui/shortcuts.ts';
 	import { sync } from '#lib/sync.svelte.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
@@ -101,6 +102,7 @@
 			: []),
 		{ label: 'Study', icon: Cards, run: () => (library.dashboard = true) },
 		{ label: 'Flashcards for this page', icon: Cards, keys: 'Ctrl+Shift+K', run: newCard },
+		{ label: 'Add a table', icon: Table, keys: 'B', run: () => controller?.insertTable(3, 3) },
 		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
 		{
 			label: rail ? 'Hide the sidebar' : 'Show the sidebar',
@@ -184,6 +186,7 @@
 		if (pasteObjects(e.clipboardData, controller)) e.preventDefault();
 		// Office apps put a picture of copied text next to the text, which is worth more.
 		else if (files.length > 0 && !text) add(files);
+		else if (text && pasteTable(e.clipboardData.getData('text/html'), controller)) e.preventDefault();
 		else if (text) controller.insertText(text);
 	}
 

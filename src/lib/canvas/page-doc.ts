@@ -303,6 +303,14 @@ function read(value: unknown): PageObject | undefined {
 	return object && ['ink', 'image', 'pdf'].includes(object.t) ? object : undefined;
 }
 
+/** One line for a row of a table, with tabs between the cells. */
+function rowText(row: Y.XmlElement): string {
+	return row
+		.toArray()
+		.map((cell) => (cell instanceof Y.XmlElement ? plainText(cell).replaceAll('\n', ' ') : ''))
+		.join('\t');
+}
+
 /** Text of a rich-text body with one line per block. */
 export function plainText(node: Y.XmlFragment | Y.XmlElement): string {
 	const lines: string[] = [];
@@ -317,7 +325,7 @@ export function plainText(node: Y.XmlFragment | Y.XmlElement): string {
 			else {
 				if (line) lines.push(line);
 				line = '';
-				lines.push(plainText(child));
+				lines.push(child.nodeName === 'tableRow' ? rowText(child) : plainText(child));
 			}
 		}
 	}
