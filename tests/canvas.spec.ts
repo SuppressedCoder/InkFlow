@@ -116,8 +116,8 @@ test('copied objects paste as objects', async ({ app, context }) => {
 });
 
 test('the pen test reports how fast ink is drawn', async ({ app }) => {
-	await app.page.getByLabel('Show the sidebar').click();
-	await app.page.getByRole('button', { name: 'Pen test' }).click();
+	await app.page.keyboard.press('Control+,');
+	await app.page.getByRole('button', { name: 'Test how fast your pen is' }).click();
 	await app.page.getByLabel('Pen 1').click();
 	for (let i = 0; i < 4; i++) await app.pen(line(500, 200 + i * 40, 400, 30, 40));
 	await expect(app.page.getByText('Typical delay')).toBeVisible();

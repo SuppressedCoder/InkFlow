@@ -124,7 +124,14 @@
 						current: colored.item.color,
 						pick: (color) => attempt(library.patch(colored.table, row.id, { color }))
 					}
-				: undefined
+				: undefined,
+			paper:
+				row.table === 'page'
+					? {
+							current: row.item.template,
+							pick: (template) => attempt(library.patch('page', row.id, { template }))
+						}
+					: undefined
 		};
 	}
 

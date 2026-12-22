@@ -1,10 +1,14 @@
 <script lang="ts">
 	import PanelLeft from '@lucide/svelte/icons/panel-left-open';
 	import FilePlus from '@lucide/svelte/icons/file-plus-2';
-	import Gauge from '@lucide/svelte/icons/gauge';
+	import ImagePlus from '@lucide/svelte/icons/image-plus';
+	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 	import Moon from '@lucide/svelte/icons/moon';
+	import Search from '@lucide/svelte/icons/search';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
+	import { untrack } from 'svelte';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
 	import { library } from '#lib/library.svelte.ts';
@@ -12,6 +16,8 @@
 	import Rail from '#lib/rail/Rail.svelte';
 	import { settings } from '#lib/settings.svelte.ts';
 	import PenTest from '#lib/ui/PenTest.svelte';
+	import Finder, { type Command } from '#lib/ui/Finder.svelte';
+	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import { canvasKey, copySelection, pasteObjects, typing } from '#lib/ui/shortcuts.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import Toasts from '#lib/ui/Toasts.svelte';
@@ -23,7 +29,38 @@
 	let fresh = $state<string | null>(null);
 	let problem = $state<string | null>(null);
 	let testing = $state(false);
-	let trash = $state(false);
+	let dialog = $state<'trash' | 'settings' | 'finder' | null>(null);
+	const close = () => (dialog = null);
+	/** An object to show once its page is open. */
+	let goal = $state.raw<{ page: string; object: string } | null>(null);
+
+	$effect(() => {
+		if (!goal || controller?.pageId !== goal.page || controller.width === 0) return;
+		const { object } = goal;
+		const target = controller;
+		goal = null;
+		untrack(() => target.reveal(object, true));
+	});
+
+	const flipTheme = () => settings.set('theme', settings.dark ? 'light' : 'dark');
+	const commands = $derived<Command[]>([
+		{ label: 'New page', icon: FilePlus, keys: 'Ctrl+N', run: () => attempt(newPage()) },
+		{ label: 'New notebook', icon: NotebookPen, run: () => attempt(library.addNotebook('New notebook', 'slate')) },
+		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
+		{
+			label: settings.get('ui.rail') ? 'Hide the sidebar' : 'Show the sidebar',
+			icon: PanelLeft,
+			keys: 'Ctrl+\\',
+			run: () => settings.set('ui.rail', !settings.get('ui.rail'))
+		},
+		{
+			label: settings.dark ? 'Switch to light' : 'Switch to dark',
+			icon: settings.dark ? Sun : Moon,
+			run: flipTheme
+		},
+		{ label: 'Settings', icon: SettingsIcon, keys: 'Ctrl+,', run: () => (dialog = 'settings') },
+		{ label: 'Trash', icon: Trash, run: () => (dialog = 'trash') }
+	]);
 
 	const ready = settings.load().then(() => library.load());
 
@@ -35,10 +72,12 @@
 	}
 
 	function keydown(e: KeyboardEvent) {
-		if (document.querySelector('dialog[open]')) return;
+		if (dialog) return;
 		const mod = e.ctrlKey || e.metaKey;
 		const key = e.key.toLowerCase();
 		if (mod && key === 'n') attempt(newPage());
+		else if (mod && (key === 'k' || key === 'f')) dialog = 'finder';
+		else if (mod && key === ',') dialog = 'settings';
 		else if (mod && key === '\\') settings.set('ui.rail', !settings.get('ui.rail'));
 		else if (!(controller && onCanvas(e) && canvasKey(e, controller))) return;
 		e.preventDefault();
@@ -61,8 +100,8 @@
 	let dropping = $state(false);
 
 	function add(files: File[], at?: { clientX: number; clientY: number }) {
-		if (!controller || !library.pageId || files.length === 0) return;
-		attempt(importFiles(files, library.pageId, controller, at && controller.at(at)));
+		if (!controller || files.length === 0) return;
+		attempt(importFiles(files, controller, at && controller.at(at)));
 	}
 	const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
 </script>
@@ -86,25 +125,34 @@
 					<button class="new" onclick={() => attempt(newPage())} disabled={!library.sectionId}>
 						<FilePlus size={16} /> New page
 					</button>
+					<button
+						class="icon"
+						title="Search (Ctrl+K)"
+						aria-label="Search"
+						onclick={() => (dialog = 'finder')}><Search size={17} /></button
+					>
 				{/snippet}
 				{#snippet foot()}
-					<button class="icon" title="Trash" aria-label="Trash" onclick={() => (trash = true)}>
-						<Trash size={17} />
-					</button>
+					<button
+						class="icon"
+						title="Settings (Ctrl+,)"
+						aria-label="Settings"
+						onclick={() => (dialog = 'settings')}><SettingsIcon size={17} /></button
+					>
+					<button
+						class="icon"
+						title="Trash"
+						aria-label="Trash"
+						onclick={() => (dialog = 'trash')}><Trash size={17} /></button
+					>
 					<button
 						class="icon"
 						title={settings.dark ? 'Switch to light' : 'Switch to dark'}
 						aria-label={settings.dark ? 'Switch to light' : 'Switch to dark'}
-						onclick={() => settings.set('theme', settings.dark ? 'light' : 'dark')}
+						onclick={flipTheme}
 					>
 						{#if settings.dark}<Sun size={17} />{:else}<Moon size={17} />{/if}
 					</button>
-					<button
-						class="icon"
-						title="Pen test"
-						aria-label="Pen test"
-						onclick={() => (testing = !testing)}><Gauge size={17} /></button
-					>
 				{/snippet}
 			</Rail>
 		{/if}
@@ -173,7 +221,26 @@
 			e.currentTarget.value = '';
 		}}
 	/>
-	{#if trash}<TrashDialog onclose={() => (trash = false)} />{/if}
+	{#if dialog === 'trash'}
+		<TrashDialog onclose={close} />
+	{:else if dialog === 'settings'}
+		<SettingsDialog
+			onclose={close}
+			onpentest={() => {
+				close();
+				testing = true;
+			}}
+		/>
+	{:else if dialog === 'finder'}
+		<Finder
+			{commands}
+			onclose={close}
+			onopen={(page, object) => {
+				library.open(page);
+				if (object) goal = { page, object };
+			}}
+		/>
+	{/if}
 	<Toasts />
 {:catch error}
 	<p class="problem" role="alert">InkFlow couldn’t open your library. {error.message}</p>

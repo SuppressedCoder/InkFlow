@@ -44,6 +44,7 @@
 	import { tools } from '#lib/tools.svelte.ts';
 	import PdfPage from '#lib/pdf/PdfPage.svelte';
 	import { readUnreadText } from '#lib/pdf/text.ts';
+	import type { Rect } from './geometry.ts';
 	import { PageController, type Shift } from './controller.svelte.ts';
 	import SelectionFrame from './SelectionFrame.svelte';
 
@@ -80,7 +81,7 @@
 				doc.onsaveerror = (e) => {
 					onerror(e ? `Your latest changes aren’t saved yet. InkFlow will keep trying. ${e.message}` : null);
 				};
-				own = new PageController(doc);
+				own = new PageController(doc, id);
 				const view = views.get(id);
 				if (view) own.setCameraSilently(view);
 				controller = own;
@@ -149,6 +150,9 @@
 		return `${size};transform:translate(${x}px,${y}px)`;
 	}
 
+	const outline = ({ x, y, w, h }: Rect) =>
+		`width:${w + 12}px;height:${h + 12}px;transform:translate(${x - 6}px,${y - 6}px)`;
+
 	const cursor = $derived(controller ? controller.effectiveTool : 'text');
 	const created = $derived(
 		new Date(page.created_at).toLocaleDateString(undefined, {
@@ -196,6 +200,15 @@
 					</div>
 				{/if}
 			{/each}
+			{#if controller.pointedAt}
+				{#key controller.pointedAt}
+					<div
+						class="pointed"
+						style={outline(controller.pointedAt.box)}
+						onanimationend={() => controller && (controller.pointedAt = null)}
+					></div>
+				{/key}
+			{/if}
 			<div class={['heading', { reachable: tools.current === 'text' }]}>
 				<input
 					{@attach title}
@@ -278,6 +291,23 @@
 		width: 0;
 		height: 0;
 		transform-origin: 0 0;
+	}
+	.pointed {
+		position: absolute;
+		top: 0;
+		left: 0;
+		border: 2px solid var(--accent);
+		border-radius: 6px;
+		pointer-events: none;
+		animation: point 1.8s ease-out forwards;
+	}
+	@keyframes point {
+		60% {
+			opacity: 1;
+		}
+		100% {
+			opacity: 0;
+		}
 	}
 	.placed {
 		position: absolute;

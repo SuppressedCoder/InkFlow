@@ -76,7 +76,10 @@ export class PageController {
 	private placedStale = true;
 	private penSeenAt = -Infinity;
 
-	constructor(readonly page: PageDoc) {
+	constructor(
+		readonly page: PageDoc,
+		readonly pageId: string
+	) {
 		this.scene = new Scene(page);
 		this.scene.dark = settings.dark;
 		this.tiles = new TileCache(this.scene);
@@ -245,10 +248,14 @@ export class PageController {
 		this.setCamera(HOME);
 	}
 
-	/** Brings an object into view, for example from a search result. */
-	reveal(id: string): void {
+	/** An object that a search or a citation led to, outlined for a moment. */
+	pointedAt = $state.raw<{ id: string; box: Rect } | null>(null);
+
+	/** Brings an object into view, and points it out when `mark` is set. */
+	reveal(id: string, mark = false): void {
 		const box = this.scene.bounds(id);
 		if (!box) return;
+		if (mark) this.pointedAt = { id, box };
 		const z = Math.min(1, (this.width - 80) / Math.max(1, box.w));
 		const tall = box.h * z > this.height - 120;
 		this.setCamera({

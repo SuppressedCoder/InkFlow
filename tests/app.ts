@@ -78,6 +78,16 @@ export class App {
 		);
 	}
 
+	/** Makes a page with the keyboard and names it. */
+	async newPage(title: string): Promise<void> {
+		const field = this.page.getByLabel('Page title');
+		await field.evaluate((old) => ((old as HTMLElement).dataset.old = 'true'));
+		await this.page.keyboard.press('Control+n');
+		await expect(this.page.locator('[aria-label="Page title"]:not([data-old])')).toBeFocused();
+		await this.page.keyboard.type(title);
+		await this.page.keyboard.press('Enter');
+	}
+
 	/** Waits until every change is on disk. */
 	async saved(): Promise<void> {
 		await this.page.evaluate(() => window.dispatchEvent(new Event('blur')));

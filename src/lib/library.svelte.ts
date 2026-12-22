@@ -28,6 +28,8 @@ class Library {
 	private notebookById = $derived(new Map(this.rows.notebook.map((n) => [n.id, n])));
 	private pageById = $derived(new Map(this.rows.page.map((p) => [p.id, p])));
 
+	favorites = $derived(this.rows.page.filter((p) => p.favorite && this.reachable(p.id)));
+
 	page = $derived(this.pageId ? (this.pageById.get(this.pageId) ?? null) : null);
 	section = $derived(this.sectionId ? (this.sectionById.get(this.sectionId) ?? null) : null);
 	notebook = $derived(this.section ? (this.notebookById.get(this.section.notebook_id) ?? null) : null);
