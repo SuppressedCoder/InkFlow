@@ -1,6 +1,6 @@
 /** Asks Claude through claude.ai, on the plan of whoever has the preview open. */
 import { Preview } from 'web-preview';
-import type { Ask, AskEvent, CardDraft, ChatMessage, Make, QuizDraft } from '#lib/ipc.ts';
+import type { Ask, AskEvent, CardDraft, ChatMessage, HandMath, Make, QuizDraft } from '#lib/ipc.ts';
 
 interface Options {
 	modelTier?: 'default' | 'complex';
@@ -103,10 +103,11 @@ export async function ask(core: Preview, ask: Ask, emit: (event: AskEvent) => vo
 
 const SHAPES = {
 	cards: '{"cards": [{"front": string, "back": string, "source": string}]}',
+	math: '{"equations": string[], "unsure": string}',
 	quiz: '{"title": string, "questions": [{"question": string, "choices": string[], "answer": string, "why": string, "source": string}]}'
 };
 
-async function make<T>(core: Preview, kind: 'cards' | 'quiz', make: Make): Promise<T> {
+async function make<T>(core: Preview, kind: keyof typeof SHAPES, make: Make): Promise<T> {
 	const claude = await ready();
 	const context = JSON.parse(
 		core.context(make.page_id, make.title, JSON.stringify(make.items), make.selection ?? make.title)
@@ -116,7 +117,11 @@ async function make<T>(core: Preview, kind: 'cards' | 'quiz', make: Make): Promi
 		: '';
 	const prompt = `${Preview.prompt(kind)}${known}\n\n${context}\n\n${about(make.selection)}Answer only with JSON of this shape: ${SHAPES[kind]}`;
 	try {
-		return (await claude.json(prompt, { images: picture(make.image), cache: false })) as T;
+		return (await claude.json(prompt, {
+			modelTier: make.tier && make.tier !== 'everyday' ? 'complex' : 'default',
+			images: picture(make.image),
+			cache: false
+		})) as T;
 	} catch (e) {
 		throw explain(e);
 	}
@@ -153,4 +158,11 @@ export async function makeQuiz(core: Preview, from: Make): Promise<QuizDraft> {
 			source: source(from, q.source)
 		}))
 	};
+}
+
+export async function readMath(core: Preview, from: Make): Promise<HandMath> {
+	const { equations, unsure } = await make<HandMath>(core, 'math', from);
+	const good = equations.map((tex) => mend(tex).replace(/^[\s$]+|[\s$]+$/g, '')).filter(Boolean);
+	if (!good.length) throw { kind: 'ai_empty', message: 'Claude found no math in this handwriting.' };
+	return { equations: good, unsure };
 }

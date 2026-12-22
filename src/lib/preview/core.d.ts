@@ -12,7 +12,7 @@ declare module 'web-preview' {
 		chat_answer(chat: string, text: string, model: string): string;
 		chat_forget(message: string): string;
 		static mend_latex(text: string): string;
-		static prompt(kind: 'answer' | 'cards' | 'quiz'): string;
+		static prompt(kind: 'answer' | 'cards' | 'quiz' | 'math'): string;
 	}
 	export default function init(options: { module_or_path: string }): Promise<unknown>;
 }

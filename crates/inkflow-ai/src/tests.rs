@@ -292,6 +292,7 @@ async fn cards_and_quizzes_are_drafted_from_the_page() {
         selection: None,
         existing,
         month_start: 0,
+        tier: Tier::default(),
     };
     let reply = json!({ "cards": [
         { "front": "What stores energy?", "back": "ATP", "source": "abcde" },
@@ -336,4 +337,34 @@ async fn cards_and_quizzes_are_drafted_from_the_page() {
         "an unanswerable question is dropped"
     );
     assert_eq!(quiz.questions[0].source, "abcdefgh");
+}
+
+#[tokio::test]
+async fn handwriting_is_read_as_latex_by_the_model_asked_for() {
+    let lab = lab();
+    let make = |tier| Make {
+        page_id: lab.page.clone(),
+        title: "Algebra".into(),
+        items: vec![],
+        image: Some("aW5r".into()),
+        selection: None,
+        existing: vec![],
+        month_start: 0,
+        tier,
+    };
+    // One backslash instead of two makes `\f` a form feed, as models sometimes do.
+    lab.api.push_message_stream(BetaMessage::mock(
+        r#"{"equations":["$\frac{1}{2}$"," "],"unsure":"2 or z"}"#,
+    ));
+    let math = lab.ai.read_math(make(Tier::Hard)).await.unwrap();
+    assert_eq!(math.equations, ["\\frac{1}{2}"]);
+    assert_eq!(math.unsure, "2 or z");
+    let sent = lab.sent(0);
+    assert_eq!(sent["model"], Tier::Hard.model());
+    assert_eq!(sent["messages"][0]["content"][0]["type"], "image");
+
+    lab.api
+        .push_message_stream(BetaMessage::mock(r#"{"equations":[],"unsure":""}"#));
+    let nothing = lab.ai.read_math(make(Tier::Everyday)).await;
+    assert_eq!(nothing.unwrap_err().kind, "ai_empty");
 }

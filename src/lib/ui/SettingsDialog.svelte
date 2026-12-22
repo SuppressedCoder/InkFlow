@@ -129,8 +129,9 @@
 		</label>
 		{#if settings.get('ai.on')}
 			<p>
-				When you ask a question, the text of the open page and a picture of what is on screen are
-				sent to Claude. Nothing is sent at other times.
+				When you ask a question, make cards or a quiz, or turn handwriting into an equation, the text
+				of the open page and a picture of what is on screen or selected are sent to Claude. Nothing
+				is sent at other times.
 			</p>
 			{#if !preview}
 				<div class="line">
