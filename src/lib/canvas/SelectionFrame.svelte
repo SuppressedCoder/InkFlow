@@ -7,7 +7,7 @@
 	import Spline from '@lucide/svelte/icons/spline-pointer';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { settings } from '#lib/settings.svelte.ts';
-	import { INK_COLORS, tools } from '#lib/tools.svelte.ts';
+	import { INK_COLORS } from '#lib/tools.svelte.ts';
 	import { toScreen } from './camera.ts';
 	import { inkOnDark } from './color.ts';
 	import type { PageController, Side } from './controller.svelte.ts';
@@ -45,14 +45,13 @@
 	const SIDES: Side[] = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }];
 	const pulls = $derived.by(() => {
 		// With other tools a press here starts to draw.
-		if (tools.current !== 'select' && tools.current !== 'lasso') return [];
+		const tool = controller.effectiveTool;
+		if (tool !== 'select' && tool !== 'lasso') return [];
 		// The other corners would move text whose height isn't known until it is laid out.
 		if (!frame || kinds.has('text')) return [];
-		const size = controller.selectionSize;
-		if (!controller.canStretch || !size) return CORNERS;
-		// Small things have no room for handles on their sides.
-		const sides = SIDES.filter((s) => (s.x ? frame.h >= 44 && size.w > 0 : frame.w >= 44 && size.h > 0));
-		return [...CORNERS, ...sides];
+		if (!controller.canStretch) return CORNERS;
+		// On something small or thin, more handles would leave no place to take hold of it.
+		return Math.min(frame.w, frame.h) < 44 ? CORNERS : [...CORNERS, ...SIDES];
 	});
 	const cursorOf = ({ x, y }: Side) =>
 		x === 0 ? 'ns-resize' : y === 0 ? 'ew-resize' : x === y ? 'nwse-resize' : 'nesw-resize';
@@ -89,7 +88,7 @@
 		{#if measured}<output>{measured}</output>{/if}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
-			class="handle"
+			class={['handle', { idle: controller.effectiveTool === 'pan' }]}
 			data-ui
 			title="Drag to resize"
 			onpointerdown={(e) => controller.startResize(e)}
@@ -220,6 +219,11 @@
 		content: '';
 		position: absolute;
 		inset: -10px;
+	}
+	/* While the page is moved with Space, a press goes through to it. */
+	.idle,
+	.idle::after {
+		pointer-events: none;
 	}
 	.pull {
 		position: absolute;
