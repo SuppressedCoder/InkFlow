@@ -97,3 +97,16 @@ test('math works in a cell', async ({ app }) => {
 	await expect(page.locator('.box th').first().locator('.katex')).toBeVisible();
 	await expect(page.locator('.box th').nth(1)).toHaveText('Area');
 });
+
+test('a new table never lands on what is already there', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('b');
+	await page.keyboard.type('First');
+	for (let i = 0; i < 9; i++) await page.keyboard.press('Enter');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('b');
+	await expect(page.locator('.box')).toHaveCount(2);
+	const [a, b] = await page.locator('.box').evaluateAll((boxes) => boxes.map((e) => e.getBoundingClientRect().toJSON()));
+	expect(b.top).toBeGreaterThan(a.bottom);
+	expect(b.bottom).toBeLessThan(700);
+});

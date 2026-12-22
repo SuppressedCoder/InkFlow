@@ -1087,18 +1087,31 @@ export class PageController {
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
 
-	/** Adds an empty table at the middle of the view, ready to type in its first cell. */
+	/** Adds an empty table near the middle of the view, ready to type in its first cell. */
 	insertTable(rows: number, columns: number): void {
 		const { x, y } = this.center;
 		const content = emptyTable(rows, columns);
-		const at = { x: x - tableWidth(columns) / 2, y: y - rows * 17 };
+		const [w, h] = [tableWidth(columns), rows * 34];
+		const at = this.freeBelow({ x: x - w / 2, y: y - h / 2, w, h });
 		const copy = { t: 'text' as const, z: 0, ...at, w: null, content };
 		const id = this.page.step(() => pasteObject(this.page, copy, { x: 0, y: 0 }));
 		this.select([]);
 		tools.current = 'text';
 		this.caret = 'start';
+		if (at.y + h > this.camera.y + (this.height - 120) / this.camera.z) {
+			this.setCamera({ ...this.camera, y: at.y + h / 2 - this.height / 2 / this.camera.z });
+		}
 		this.draw();
 		this.startEditing(id);
+	}
+
+	/** The first place from here down that covers no text, picture, or ink. PDF pages can be covered. */
+	private freeBelow(area: Rect): Point {
+		const taken = (at: Rect) =>
+			!this.scene.isEmpty(at) || this.scene.placedIn(at).some((p) => p.object.t !== 'pdf');
+		let { y } = area;
+		while (taken(grow({ ...area, y }, 12))) y += 24;
+		return { x: area.x, y };
 	}
 
 	/** Adds formatted text in a new box beside what is in view. */
