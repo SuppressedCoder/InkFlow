@@ -13,12 +13,12 @@ import { grow, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import type { PageDoc, PageObject } from './page-doc.ts';
 import { Scene, type Placed } from './scene.ts';
-import { corner, flatten } from './bezier.ts';
+import { corner, flatten, length } from './bezier.ts';
 import { anchorsThrough, segmentAt, smooth } from './curve.ts';
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
-import { asInk, cleanPath, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
+import { anchorsOf, asInk, cleanPath, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
 import { WetInk, type PenStyle } from './wet-ink.ts';
 
@@ -33,6 +33,11 @@ export interface Canvases {
 export interface Side {
 	x: -1 | 0 | 1;
 	y: -1 | 0 | 1;
+}
+
+/** An anchor that the pointer has snapped to, and what a click there does. */
+export interface Snap extends Point {
+	does: 'anchor' | 'close' | 'finish';
 }
 
 /** A curve being placed or changed with the Curve tool. Its knots are in page coordinates. */
@@ -54,7 +59,7 @@ type Gesture =
 	| { kind: 'ink' }
 	| { kind: 'erase'; ids: Set<string>; last: Point }
 	| { kind: 'lasso' }
-	| { kind: 'move'; from: Point; moved: boolean; copy?: boolean }
+	| { kind: 'move'; from: Point; moved: boolean; copy?: boolean; anchor?: Point | null }
 	| { kind: 'marquee'; from: Point }
 	| { kind: 'resize'; from: Point; box: Rect; side: Side }
 	| { kind: 'pan'; last: Point }
@@ -65,6 +70,8 @@ const ERASER_RADIUS = 9;
 /** Up to this many strokes keep their thickness on screen while a side is pulled. */
 const MOST_EXACT = 60;
 const TAP_DISTANCE = 5;
+/** How close to an anchor the pointer snaps to it, in pixels of the screen. */
+const SNAP_DISTANCE = 9;
 /** How long a pen rests at the end of a rough shape before it becomes a clean one. */
 const HOLD_MS = 450;
 /** A resting hand still moves this much. */
@@ -104,6 +111,8 @@ export class PageController {
 	curve = $state.raw<OpenCurve | null>(null);
 	/** Where the next point of a curve would go. */
 	private ahead: Point | null = null;
+	/** The anchor that lights up because the pointer has snapped to it. */
+	snap = $state.raw<Snap | null>(null);
 	readonly pen = new PenPath(() => this.redraw());
 	canUndo = $state(false);
 	canRedo = $state(false);
@@ -166,6 +175,7 @@ export class PageController {
 		on('dblclick', (e) => this.doubleClick(e));
 		on('pointerleave', () => {
 			this.eraser = null;
+			this.snap = null;
 			if (!this.ahead && !this.pen.ahead) return;
 			this.ahead = null;
 			this.pen.ahead = null;
@@ -441,12 +451,12 @@ export class PageController {
 				this.startInk(e);
 				break;
 			case 'curve': {
-				const added = this.pressCurve(at, 9 / this.camera.z);
+				const added = this.pressCurve(at, SNAP_DISTANCE / this.camera.z);
 				if (added !== null) this.gesture = { kind: 'knot', from: at, moved: false, added };
 				break;
 			}
 			case 'path':
-				if (this.pressPath(e, 9 / this.camera.z)) this.gesture = { kind: 'path' };
+				if (this.pressPath(e, SNAP_DISTANCE / this.camera.z)) this.gesture = { kind: 'path' };
 				break;
 			case 'eraser':
 				this.gesture = { kind: 'erase', ids: new Set(), last: at };
@@ -520,11 +530,7 @@ export class PageController {
 			return;
 		}
 		if (tools.current === 'eraser' && !this.spaceHeld) this.eraser = this.local(e);
-		if (this.curve && !this.gesture) {
-			this.ahead = this.at(e);
-			this.redraw();
-		}
-		if (this.pen.path && !this.gesture) this.pen.hover(this.at(e), e.shiftKey);
+		if (!this.gesture) this.hover(e);
 		if (e.pointerId !== this.pointer || !this.gesture) return;
 		const at = this.at(e);
 		this.lastAt = this.local(e);
@@ -549,10 +555,11 @@ export class PageController {
 				break;
 			case 'knot':
 				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
-				if (gesture.moved) this.moveKnot(at);
+				if (gesture.moved) this.moveKnot(this.snapMoved(at));
 				break;
 			case 'path':
-				this.pen.drag(at, e, 3 / this.camera.z);
+				this.snap = null;
+				this.pen.drag(at, e, 3 / this.camera.z, (p) => this.snapMoved(p));
 				break;
 			case 'marquee': {
 				const { from } = gesture;
@@ -564,10 +571,9 @@ export class PageController {
 					if (distance(gesture.from, at) * this.camera.z < 3) break;
 					gesture.moved = true;
 					gesture.copy = e.altKey;
+					gesture.anchor = this.anchorHeld(gesture.from);
 				}
-				this.preview(
-					{ ...STILL, dx: at.x - gesture.from.x, dy: at.y - gesture.from.y }, gesture.copy
-				);
+				this.preview({ ...STILL, ...this.moveBy(gesture.from, at, gesture.anchor) }, gesture.copy);
 				break;
 			case 'resize': {
 				const { box, from, side } = gesture;
@@ -618,6 +624,7 @@ export class PageController {
 		const gesture = this.gesture;
 		this.pointer = null;
 		this.gesture = null;
+		this.snap = null;
 		if (!gesture) return;
 		switch (gesture.kind) {
 			case 'ink':
@@ -664,6 +671,7 @@ export class PageController {
 		}
 		if (gesture?.kind === 'path') this.pen.cancel();
 		this.lasso = null;
+		this.snap = null;
 		if (this.shift) this.dropShift();
 		this.redraw();
 	}
@@ -701,6 +709,7 @@ export class PageController {
 		this.tapAt = null;
 		this.lasso = null;
 		this.eraser = null;
+		this.snap = null;
 		if (gesture?.kind === 'ink') {
 			this.letGo();
 			this.wet.finish();
@@ -824,10 +833,10 @@ export class PageController {
 		if (this.hold && distance(this.hold.at, this.lastAt) < HOLD_DISTANCE) return;
 		clearTimeout(this.hold?.timer);
 		if (!settings.get('ink.snap')) return;
-		this.hold = { at: this.lastAt, timer: setTimeout(() => this.snap(), HOLD_MS) };
+		this.hold = { at: this.lastAt, timer: setTimeout(() => this.snapShape(), HOLD_MS) };
 	}
 
-	private snap(): void {
+	private snapShape(): void {
 		if (this.gesture?.kind !== 'ink') return;
 		const drawn = this.wet.path.map(([x, y]) => ({ x, y }));
 		const shape = recognize(drawn, LEAST_SHAPE / this.camera.z);
@@ -867,6 +876,80 @@ export class PageController {
 		this.wet.wipe();
 	}
 
+	// Snapping to anchors
+
+	/** An anchor of another drawing that is close enough to snap to. */
+	private anchorNear(at: Point, reach: number, except?: ReadonlySet<string>): Point | null {
+		return settings.get('ink.anchors') ? this.scene.anchorAt(at, reach, except) : null;
+	}
+
+	/** Shows what a click would do here, with the Pen tool or the Curve tool in hand. */
+	private hover(e: PointerEvent): void {
+		const tool = this.effectiveTool;
+		this.snap = null;
+		if (tool !== 'path' && tool !== 'curve') return;
+		const at = this.at(e);
+		const reach = SNAP_DISTANCE / this.camera.z;
+		const { curve, pen } = this;
+		const own = curve?.knots ?? pen.path?.anchors ?? [];
+		const growing = curve ? !curve.id : !!pen.path?.growing;
+		const near = own.map((p) => distance(p, at));
+		const nearest = near.indexOf(Math.min(...near));
+		if (near.length > 0 && near[nearest]! <= reach) {
+			const { x, y } = own[nearest]!;
+			const last = nearest === own.length - 1;
+			const closes = growing && nearest === 0 && own.length > (curve ? 2 : 1);
+			// The first click on an anchor with a handle only takes the handle away.
+			const straight = curve ? true : length(pen.path!.anchors[nearest]!.out) === 0;
+			const ends = growing && last && own.length > 1 && straight;
+			this.snap = { x, y, does: closes ? 'close' : ends ? 'finish' : 'anchor' };
+			this.ahead = null;
+			pen.ahead = null;
+			this.redraw();
+			return;
+		}
+		if (own.length > 0 && !growing) return;
+		const free = tool === 'path' && e.shiftKey && own.length > 0;
+		const found = free ? null : this.anchorNear(at, reach);
+		if (found) this.snap = { x: found.x, y: found.y, does: 'anchor' };
+		if (curve) {
+			this.ahead = found ?? at;
+			this.redraw();
+		} else pen.hover(found ?? at, e.shiftKey);
+	}
+
+	/** Where a point that is dragged to `at` goes: onto an anchor nearby, or just there. */
+	private snapMoved(at: Point): Point {
+		const reach = SNAP_DISTANCE / this.camera.z;
+		const own = this.curve ?? this.pen.path;
+		const points = this.curve?.knots ?? this.pen.path?.anchors ?? [];
+		const found =
+			(settings.get('ink.anchors') &&
+				points.find((p, i) => i !== own!.active && distance(p, at) <= reach)) ||
+			this.anchorNear(at, reach);
+		this.snap = found ? { x: found.x, y: found.y, does: 'anchor' } : null;
+		return found ? { x: found.x, y: found.y } : at;
+	}
+
+	/** The anchor of a selected drawing that was pressed, which then snaps to others. */
+	private anchorHeld(at: Point): Point | null {
+		const reach = SNAP_DISTANCE / this.camera.z;
+		return (
+			this.selectedInks.flatMap(([, ink]) => anchorsOf(ink)).find((p) => distance(p, at) <= reach) ?? null
+		);
+	}
+
+	private moveBy(from: Point, at: Point, anchor?: Point | null): { dx: number; dy: number } {
+		const by = { dx: at.x - from.x, dy: at.y - from.y };
+		this.snap = null;
+		if (!anchor) return by;
+		const there = { x: anchor.x + by.dx, y: anchor.y + by.dy };
+		const found = this.anchorNear(there, SNAP_DISTANCE / this.camera.z, this.selection);
+		if (!found) return by;
+		this.snap = { x: found.x, y: found.y, does: 'anchor' };
+		return { dx: found.x - anchor.x, dy: found.y - anchor.y };
+	}
+
 	// Curves
 
 	/**
@@ -874,6 +957,8 @@ export class PageController {
 	 * ended a change to a finished curve.
 	 */
 	private pressCurve(at: Point, reach: number): boolean | null {
+		const place = this.anchorNear(at, reach) ?? at;
+		this.snap = null;
 		this.ahead = null;
 		if (!this.curve) {
 			const id = this.scene.inkAt(at, reach).findLast((i) => (this.scene.get(i) as Ink).knots);
@@ -881,7 +966,7 @@ export class PageController {
 		}
 		const { curve } = this;
 		if (!curve) {
-			this.curve = { id: null, knots: [at], closed: false, active: 0, changed: true, style: null };
+			this.curve = { id: null, knots: [place], closed: false, active: 0, changed: true, style: null };
 			this.redraw();
 			return true;
 		}
@@ -901,7 +986,7 @@ export class PageController {
 			}
 			index = segment + 1;
 		}
-		this.curve = { ...curve, knots: knots.toSpliced(index, 0, at), active: index, changed: true };
+		this.curve = { ...curve, knots: knots.toSpliced(index, 0, id ? at : place), active: index, changed: true };
 		this.redraw();
 		return true;
 	}
@@ -993,8 +1078,9 @@ export class PageController {
 	private drawCurve(context: CanvasRenderingContext2D, curve: OpenCurve): void {
 		const { id, knots, closed, style } = curve;
 		const ahead = !id && this.ahead;
-		const line = ahead ? smooth([...knots, ahead], false) : smooth(knots, closed);
-		this.drawLine(context, line, style, ahead ? 0.4 : 1);
+		const closes = this.snap?.does === 'close';
+		const line = closes || !ahead ? smooth(knots, closed || closes) : smooth([...knots, ahead], false);
+		this.drawLine(context, line, style, ahead || closes ? 0.4 : 1);
 	}
 
 	private drawLine(
@@ -1016,7 +1102,8 @@ export class PageController {
 			if (id) this.reopenPath(id);
 			return false;
 		}
-		if (this.pen.press(at, reach, e)) return true;
+		this.snap = null;
+		if (this.pen.press(at, reach, e, this.anchorNear(at, reach) ?? at)) return true;
 		this.finishPath();
 		return false;
 	}
@@ -1102,7 +1189,8 @@ export class PageController {
 	private drawPath(context: CanvasRenderingContext2D, path: OpenPath): void {
 		const { anchors, closed, style } = path;
 		const { ahead } = this.pen;
-		if (ahead) this.drawLine(context, flatten([anchors.at(-1)!, corner(ahead)], false), style, 0.4);
+		if (this.snap?.does === 'close') this.drawLine(context, flatten(anchors, true), style, 0.4);
+		else if (ahead) this.drawLine(context, flatten([anchors.at(-1)!, corner(ahead)], false), style, 0.4);
 		this.drawLine(context, flatten(anchors, closed), style, 1);
 	}
 

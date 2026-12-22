@@ -84,17 +84,20 @@ export class PenPath {
 		return this.handles.some((h) => near(h.at)) || !!this.path?.anchors.some(near);
 	}
 
-	/** Presses the page. Returns false when the press was beside a finished path, which ends it. */
-	press(at: Point, reach: number, { shiftKey, altKey }: Keys): boolean {
+	/**
+	 * Presses the page, where a new anchor would go to `place`. Returns false when the press
+	 * was beside a finished path, which ends it.
+	 */
+	press(at: Point, reach: number, { shiftKey, altKey }: Keys, place = at): boolean {
 		const { path } = this;
 		this.before = { path, steps: this.past.length };
 		this.ahead = null;
 		if (!path) {
 			this.open({
-				id: null, anchors: [corner(at)], closed: false, active: 0, growing: true, changed: true,
+				id: null, anchors: [corner(place)], closed: false, active: 0, growing: true, changed: true,
 				style: null
 			});
-			this.grip = { part: 'both', from: at, start: corner(at), moved: true, click: 'nothing' };
+			this.grip = { part: 'both', from: at, start: corner(place), moved: true, click: 'nothing' };
 			return true;
 		}
 		const { anchors, growing } = path;
@@ -122,9 +125,9 @@ export class PenPath {
 		}
 		if (growing) {
 			const last = anchors.at(-1)!;
-			const added = corner(shiftKey ? plus(last, straighten(minus(at, last))) : at);
+			const added = corner(shiftKey ? plus(last, straighten(minus(at, last))) : place);
 			this.change({ anchors: [...anchors, added], active: anchors.length });
-			this.grip = { part: 'both', from: added, start: added, moved: true, click: 'nothing' };
+			this.grip = { part: 'both', from: at, start: added, moved: true, click: 'nothing' };
 			return true;
 		}
 		const found = nearestOn(anchors, path.closed, at, reach);
@@ -136,7 +139,8 @@ export class PenPath {
 		return true;
 	}
 
-	drag(at: Point, { shiftKey, altKey }: Keys, slack: number): void {
+	/** Follows a press. An anchor that is moved goes where `snap` puts it. */
+	drag(at: Point, { shiftKey, altKey }: Keys, slack: number, snap: (p: Point) => Point): void {
 		const { path, grip } = this;
 		if (!path || !grip) return;
 		const by = minus(at, grip.from);
@@ -148,8 +152,10 @@ export class PenPath {
 		const { start, part } = grip;
 		const keep = (p: Point) => (shiftKey ? straighten(p) : p);
 		let anchor: Anchor;
-		if (part === 'anchor') anchor = { ...start, ...plus(start, keep(by)) };
-		else if (part === 'both') {
+		if (part === 'anchor') {
+			const to = plus(start, keep(by));
+			anchor = { ...start, ...(shiftKey ? to : snap(to)) };
+		} else if (part === 'both') {
 			const out = length(by) < slack ? NONE : keep(minus(at, start));
 			// Closing bends the side that arrives. The side that left first keeps its length.
 			if (grip.click === 'close') anchor = pullHandle(start, 'in', times(out, -1), altKey);

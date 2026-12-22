@@ -95,7 +95,7 @@ const START = `Everything here is the real app: write, draw, search, and move th
 - Select a picture and press Crop to keep only a part of it.
 - Draw a rough circle, box, triangle, line, or arrow and rest the pen at the end. It becomes a clean one.
 - Press Shift+~ and click a few points to draw a smooth curve through them.
-- Press P for the Pen tool, which works like Illustrator's: click for a corner, drag for a curve with handles.
+- Press P for the Pen tool, which works like Illustrator's: click for a corner, drag for a curve with handles. It snaps to the points of other drawings and lights them up.
 - Select a drawing and press Size to type its exact width, height, place, turn, or line thickness. Pull a side to stretch it.
 - Press Shift+G to add a table. Tab goes to the next cell, and the lines between columns can be dragged.
 - Switch tools with one key: V for Select, V again for Lasso, B for your next pen, T to type. They match Illustrator's where they can, and Settings has the full list.

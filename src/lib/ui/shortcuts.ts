@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import { fromClipboard, toClipboard } from '#lib/canvas/clipboard.ts';
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
+import { settings } from '#lib/settings.svelte.ts';
 import { tools } from '#lib/tools.svelte.ts';
 
 /** Whether a key press belongs to a text field rather than the canvas. */
@@ -87,6 +88,7 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 			if (e.shiftKey) controller.select([]);
 			else controller.selectAll();
 		} else if (key === 'd' && controller.selection.size > 0) controller.transformAgain();
+		else if (key === 'u' && !typing(e.target)) settings.set('ink.anchors', !settings.get('ink.anchors'));
 		else return false;
 		return true;
 	}
@@ -157,7 +159,8 @@ export const TOOL_KEYS: [keys: string[], what: string][] = [
 	[['Shift', 'C'], 'Switch a point between corner and smooth'],
 	[['Alt'], 'Hold and drag to copy'],
 	[['Ctrl', 'D'], 'Do the last move again'],
-	[['Ctrl', 'Shift', 'A'], 'Select nothing'],
+	[['Ctrl', 'U'], 'Snap to anchors, on or off'],
+	[['Ctrl', '⇧', 'A'], 'Select nothing'],
 	[['Ctrl', '0'], 'Show the whole page'],
 	[['Ctrl', '1'], 'Actual size'],
 	[['Ctrl', 'K'], 'Settings'],
