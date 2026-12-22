@@ -40,6 +40,7 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import TableBar from '#lib/editor/TableBar.svelte';
 	import TextBox from '#lib/editor/TextBox.svelte';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { tools } from '#lib/tools.svelte.ts';
@@ -278,6 +279,9 @@
 			<CropFrame {controller} cropping={controller.cropping} />
 		{:else}
 			<SelectionFrame {controller} />
+		{/if}
+		{#if controller.editing && controller.tableEditor}
+			<TableBar {controller} editor={controller.tableEditor} />
 		{/if}
 		{#if tools.current === 'curve'}<CurveFrame {controller} />{/if}
 	{/if}

@@ -8,6 +8,7 @@
 	import { untrack } from 'svelte';
 	import { finishEquations } from './equations.ts';
 	import { renderText, textExtensions } from './schema.ts';
+	import { columnDragging, hasTable } from './table.ts';
 
 	let {
 		id,
@@ -55,18 +56,30 @@
 			element: host,
 			extensions: [
 				...textExtensions,
+				columnDragging(() => controller.camera.z, (change) => page.step(change)),
 				Collaboration.configure({ fragment: body, yUndoOptions: { undoManager: page.undo } })
 			],
 			editorProps: { attributes: { 'aria-label': 'Text box', spellcheck: 'true' } }
 		});
-		const at = caret && editor.view.posAtCoords({ left: caret.x, top: caret.y });
-		editor.commands.focus(at ? at.pos : 'end', { scrollIntoView: false });
+		const at = caret && caret !== 'start' && editor.view.posAtCoords({ left: caret.x, top: caret.y });
+		const start = caret === 'start' ? caret : 'end';
+		editor.commands.focus(at ? at.pos : start, { scrollIntoView: false });
 		// Tiptap waits a frame before it takes the keyboard, and the first key would be lost.
 		editor.view.focus();
 		const fresh = editor.isEmpty;
+		// The editor also reports changes while its box is taken down, when state can't be set.
+		const watchTable = () =>
+			queueMicrotask(() => {
+				if (!editor.isDestroyed && editor.isActive('table')) controller.tableEditor = editor;
+				else if (controller.tableEditor === editor) controller.tableEditor = null;
+			});
+		watchTable();
+		editor.on('transaction', watchTable);
 		return () => {
 			finishEquations(editor.view);
-			const empty = editor.isEmpty;
+			// A table is worth keeping before anything is written in it.
+			const empty = editor.isEmpty && !hasTable(body);
+			watchTable();
 			editor.destroy();
 			// Closing an editor stops the page's undo history, which other tools still need.
 			const { undo } = page as { undo: { restore?: () => void } };
@@ -77,6 +90,16 @@
 			page.undo.stopCapturing();
 		};
 	}
+
+	/** Columns follow the corner of the selection while it is dragged. */
+	$effect(() => {
+		const scale = shift?.scale ?? 1;
+		if (scale === 1) return;
+		const sized = [...box.querySelectorAll<HTMLElement>('table, col')].filter((e) => e.style.width);
+		const before = sized.map((e) => e.style.width);
+		sized.forEach((e, i) => (e.style.width = `${parseFloat(before[i]!) * scale}px`));
+		return () => sized.forEach((e, i) => (e.style.width = before[i]!));
+	});
 
 	function followLink(e: MouseEvent) {
 		const link = (e.target as Element).closest('a');
@@ -146,6 +169,13 @@
 		min-width: 24px;
 		max-width: 560px;
 	}
+	.box.auto:has(:global(table)) {
+		max-width: none;
+	}
+	/* The last column's own line changes the width instead. */
+	.box.auto:has(:global(table)) .edge {
+		display: none;
+	}
 	.box.reachable:not(.editing):hover {
 		box-shadow: 0 0 0 1px var(--line);
 	}
@@ -181,6 +211,9 @@
 		-webkit-user-select: text;
 	}
 	.prose :global {
+		& .tableWrapper {
+			margin: 0.4em 0;
+		}
 		& .ProseMirror {
 			outline: none;
 			white-space: pre-wrap;
@@ -242,6 +275,32 @@
 		& pre code {
 			padding: 0;
 			background: none;
+		}
+		& table {
+			border-collapse: collapse;
+		}
+		& :is(td, th) {
+			position: relative;
+			min-width: 60px;
+			padding: 4px 8px;
+			border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
+			overflow-wrap: break-word;
+			text-align: left;
+			vertical-align: top;
+		}
+		& th {
+			background: var(--hover);
+			font-weight: 600;
+		}
+		& .selectedCell::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			background: var(--accent-soft);
+			pointer-events: none;
+		}
+		& .on-line {
+			cursor: col-resize;
 		}
 		& hr {
 			margin: 0.8em 0;
