@@ -3,6 +3,7 @@
 
 mod context;
 mod error;
+mod make;
 mod models;
 mod prompt;
 
@@ -24,6 +25,7 @@ use tokio::sync::Notify;
 
 pub use context::Item;
 pub use error::Error;
+pub use make::{CardDraft, Make};
 pub use models::Tier;
 
 type Result<T> = std::result::Result<T, Error>;
@@ -202,6 +204,17 @@ impl Ai {
         Ok(())
     }
 
+    /// A client with the stored key, if Claude may be used right now.
+    async fn ready_client(self: &Arc<Self>, month_start: i64) -> Result<Client> {
+        self.check_allowed(month_start)?;
+        let this = self.clone();
+        let key = tokio::task::spawn_blocking(move || this.load_key())
+            .await
+            .map_err(|e| Error::new("ai_key", e.to_string()))??
+            .ok_or_else(Error::no_key)?;
+        self.client_for(&key)
+    }
+
     /// Answers a question, calling `emit` as things happen. On failure nothing of the
     /// exchange is stored, so the question can simply be asked again.
     pub async fn ask(self: &Arc<Self>, ask: Ask, emit: impl Fn(Event) + Send + Sync) -> Result<()> {
@@ -209,13 +222,7 @@ impl Ai {
         if question.is_empty() {
             return Err(Error::new("invalid", "Type a question first."));
         }
-        self.check_allowed(ask.month_start)?;
-        let this = self.clone();
-        let key = tokio::task::spawn_blocking(move || this.load_key())
-            .await
-            .map_err(|e| Error::new("ai_key", e.to_string()))??
-            .ok_or_else(Error::no_key)?;
-        let client = self.client_for(&key)?;
+        let client = self.ready_client(ask.month_start).await?;
 
         let stop = Arc::new(Notify::new());
         {

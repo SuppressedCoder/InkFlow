@@ -85,14 +85,30 @@ export interface Chat {
 	id: string;
 	messages: ChatMessage[];
 }
+export interface Card {
+	id: string;
+	page_id: string;
+	object_id: string | null;
+	front: string;
+	back: string;
+	due: number;
+	/** 0 new, 1 learning, 2 in review, 3 relearning. */
+	state: number;
+	reps: number;
+	lapses: number;
+	page: string;
+	notebook: string;
+	/** Milliseconds until the card would return, for each rating from again to easy. */
+	next: [number, number, number, number];
+}
 type Fields = Record<string, string | number | null>;
 
 /** Mirrors `Request` in `crates/inkflow-core/src/lib.rs`: arguments, then result. */
 interface Commands {
 	tree_load: [Record<string, never>, Tree];
 	tree_trash: [Record<string, never>, TrashItem[]];
-	node_create: [{ table: TableName; fields: Fields }, Row];
-	node_patch: [{ table: TableName; id: string; fields: Fields }, Row];
+	node_create: [{ table: TableName | 'card'; fields: Fields }, Row];
+	node_patch: [{ table: TableName | 'card'; id: string; fields: Fields }, Row];
 	page_load: [{ id: string }, { updates: string[] }];
 	page_append: [{ id: string; update: string; index: IndexChanges }, null];
 	page_index: [{ id: string; index: IndexChanges }, null];
@@ -102,6 +118,11 @@ interface Commands {
 	asset_get: [{ hash: string }, Asset];
 	asset_set_text: [{ hash: string; pages: [number, string][] }, null];
 	asset_text: [{ hash: string }, [number, string][]];
+	card_list: [{ page_id: string }, Card[]];
+	card_due: [{ until: number; notebook_id?: string; page_id?: string }, Card[]];
+	card_due_count: [{ until: number }, number];
+	card_review: [{ id: string; rating: number; elapsed_ms: number }, Card];
+	card_unreview: [{ id: string }, Card];
 	chat_load: [{ page_id: string; fresh?: boolean }, Chat];
 	/** Millionths of a dollar spent on Claude since a moment. */
 	ai_cost: [{ since: number }, number];
@@ -244,6 +265,16 @@ async function claude<T>(name: string, args: Record<string, unknown>): Promise<T
 
 export const stopClaude = (page: string) => claude<null>('stop', { page });
 export const hasClaudeKey = () => claude<boolean>('has_key', {});
+/** Mirrors `Make` in `crates/inkflow-ai/src/make.rs`. */
+export interface Make extends Pick<Ask, 'page_id' | 'title' | 'items' | 'image' | 'selection' | 'month_start'> {
+	existing: string[];
+}
+export interface CardDraft {
+	front: string;
+	back: string;
+	source: string;
+}
+export const makeCards = (make: Make) => claude<CardDraft[]>('make_cards', { make });
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
 

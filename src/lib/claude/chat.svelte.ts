@@ -1,6 +1,4 @@
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
-import { plainText } from '#lib/canvas/page-doc.ts';
-import { grow } from '#lib/canvas/geometry.ts';
 import {
 	askClaude,
 	call,
@@ -9,7 +7,7 @@ import {
 	type Ask,
 	type ChatMessage
 } from '#lib/ipc.ts';
-import { pageItems, snapshot, viewArea } from './snapshot.ts';
+import { pageForClaude } from './page.ts';
 
 export const MODEL_NAMES: Record<string, string> = {
 	'claude-haiku-5-5': 'Haiku',
@@ -17,24 +15,6 @@ export const MODEL_NAMES: Record<string, string> = {
 	'claude-opus-5-6': 'Opus'
 };
 export const BEST_MODEL = 'claude-opus-5-6';
-
-const fileNames = new Map<string, Promise<string>>();
-function fileName(hash: string): Promise<string> {
-	let name = fileNames.get(hash);
-	if (!name) {
-		name = call('asset_get', { hash }).then(
-			(asset) => asset.name || 'a PDF',
-			() => 'a PDF'
-		);
-		fileNames.set(hash, name);
-	}
-	return name;
-}
-
-export function monthStart(): number {
-	const now = new Date();
-	return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-}
 
 /** The conversation about one page. It lives on while the person looks at other pages. */
 export class PageChat {
@@ -68,20 +48,12 @@ export class PageChat {
 		this.error = null;
 		this.draft = '';
 		try {
-			// Search holds the page's text, so whatever was typed last has to be there first.
-			await controller.page.save();
-			const { selection, selectionBox } = controller;
-			const selected = selection.size > 0 && selectionBox;
-			const area = selected ? grow(selectionBox, 12) : viewArea(controller);
 			const ask: Ask = {
 				page_id: this.pageId,
 				title,
 				question,
-				items: await pageItems(controller, fileName),
-				image: snapshot(controller, area) ?? undefined,
-				selection: selected ? selectedText(controller) : undefined,
 				tier,
-				month_start: monthStart()
+				...(await pageForClaude(controller))
 			};
 			await askClaude(ask, (event) => {
 				if (event.type === 'started') this.messages = [...this.messages, event.question];
@@ -105,14 +77,6 @@ export class PageChat {
 	stop(): void {
 		void stopClaude(this.pageId);
 	}
-}
-
-function selectedText(controller: PageController): string {
-	return [...controller.selection]
-		.map((id) => controller.scene.get(id))
-		.map((o) => (o?.t === 'text' ? plainText(o.body) : ''))
-		.filter(Boolean)
-		.join('\n\n');
 }
 
 const chats = new Map<string, PageChat>();

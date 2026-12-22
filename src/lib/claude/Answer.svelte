@@ -5,13 +5,14 @@
 
 	let {
 		text,
-		cite,
+		cite = () => null,
 		oncite,
 		ondiagram
 	}: {
 		text: string;
-		cite: (id: string) => string | null;
-		oncite: (id: string) => void;
+		/** What to call a cited object. Citations are left out without it. */
+		cite?: (id: string) => string | null;
+		oncite?: (id: string) => void;
 		/** Adds a drawing to the page. Left out while the answer is being written. */
 		ondiagram?: (svg: string) => void;
 	} = $props();
@@ -22,7 +23,7 @@
 	function click(e: MouseEvent) {
 		const target = e.target as Element;
 		const id = target.closest<HTMLElement>('[data-cite]')?.dataset.cite;
-		if (id) oncite(id);
+		if (id) oncite?.(id);
 		const link = target.closest('a');
 		if (link) {
 			e.preventDefault();

@@ -17,8 +17,14 @@
 	let {
 		onnewpage,
 		top,
+		study,
 		foot
-	}: { onnewpage: (section: string, parent?: string) => void; top?: Snippet; foot?: Snippet } =
+	}: {
+		onnewpage: (section: string, parent?: string) => void;
+		top?: Snippet;
+		study?: Snippet;
+		foot?: Snippet;
+	} =
 		$props();
 
 	const folded = $derived(new Set(settings.get('ui.folded')));
@@ -257,6 +263,7 @@
 			<PanelLeft size={18} />
 		</button>
 	</header>
+	{@render study?.()}
 
 	<div
 		class="list"

@@ -1,4 +1,4 @@
-//! Notebooks, section groups, sections, and pages. All four share one generic
+//! Notebooks, section groups, sections, pages, and flashcards. They share one generic
 //! read/patch path so that per-field clocks and sync work the same for each.
 
 use rusqlite::types::{Value as Sql, ValueRef};
@@ -17,10 +17,19 @@ pub enum Table {
     SectionGroup,
     Section,
     Page,
+    Card,
 }
 
 impl Table {
-    pub const ALL: [Table; 4] = [
+    pub const ALL: [Table; 5] = [
+        Table::Notebook,
+        Table::SectionGroup,
+        Table::Section,
+        Table::Page,
+        Table::Card,
+    ];
+    /// What the sidebar shows.
+    const TREE: [Table; 4] = [
         Table::Notebook,
         Table::SectionGroup,
         Table::Section,
@@ -33,6 +42,7 @@ impl Table {
             Table::SectionGroup => "section_group",
             Table::Section => "section",
             Table::Page => "page",
+            Table::Card => "card",
         }
     }
 
@@ -66,6 +76,20 @@ impl Table {
                 "sort_key",
                 "deleted_at",
             ],
+            Table::Card => &[
+                "page_id",
+                "object_id",
+                "front",
+                "back",
+                "due",
+                "state",
+                "stability",
+                "difficulty",
+                "reps",
+                "lapses",
+                "last_review",
+                "deleted_at",
+            ],
         }
     }
 
@@ -74,6 +98,7 @@ impl Table {
             Table::Notebook => &["sort_key"],
             Table::SectionGroup | Table::Section => &["notebook_id", "sort_key"],
             Table::Page => &["section_id", "sort_key"],
+            Table::Card => &["page_id", "front", "back"],
         }
     }
 }
@@ -254,7 +279,7 @@ fn check_no_cycle(conn: &Connection, table: Table, id: &str, fields: &Fields) ->
 /// Everything the sidebar needs: all rows that aren't deleted, in display order.
 pub fn load(conn: &Connection) -> Result<Value> {
     let mut out = Map::new();
-    for table in Table::ALL {
+    for table in Table::TREE {
         let columns = ["id", "created_at", "updated_at"]
             .iter()
             .chain(table.fields().iter().filter(|f| **f != "deleted_at"))
