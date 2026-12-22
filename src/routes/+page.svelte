@@ -8,6 +8,7 @@
 	import Moon from '@lucide/svelte/icons/moon';
 	import Search from '@lucide/svelte/icons/search';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import CloudOff from '@lucide/svelte/icons/cloud-off';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { untrack } from 'svelte';
@@ -27,6 +28,7 @@
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
 	import { canvasKey, copySelection, pasteObjects, typing } from '#lib/ui/shortcuts.ts';
+	import { sync } from '#lib/sync.svelte.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
 	import Toasts from '#lib/ui/Toasts.svelte';
@@ -99,10 +101,12 @@
 	const ready = settings.load().then(() => library.load());
 	attempt(ready.then(() => cards.refresh()));
 	attempt(claudeApp.load());
+	attempt(ready.then(() => sync.start()));
 
 	/** Shows what the Claude app added while the person was over there. */
 	let outside = call('outside_changes', {});
 	async function catchUp() {
+		sync.soon();
 		const before = outside;
 		outside = call('outside_changes', {});
 		if ((await before) === (await outside)) return;
@@ -222,6 +226,14 @@
 					>
 						{#if settings.dark}<Sun size={17} />{:else}<Moon size={17} />{/if}
 					</button>
+					{#if sync.status?.email && sync.status.problem}
+						<button
+							class="icon"
+							title="Not synced. {sync.status.problem}"
+							aria-label="Not synced"
+							onclick={() => (dialog = 'settings')}><CloudOff size={17} /></button
+						>
+					{/if}
 					{#if updates.ready}
 						<button
 							class="update"

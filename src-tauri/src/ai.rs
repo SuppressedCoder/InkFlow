@@ -7,18 +7,18 @@ use tauri::State;
 
 type SharedAi = Arc<Ai>;
 
-/// Windows Credential Manager, macOS Keychain, or the Secret Service on Linux.
-struct SystemKeys;
+/// One secret in Windows Credential Manager, macOS Keychain, or the Secret Service on Linux.
+pub struct SystemKeys(pub &'static str);
 
 impl SystemKeys {
-    fn entry() -> Result<keyring::Entry, String> {
-        keyring::Entry::new("InkFlow", "claude-api-key").map_err(|e| e.to_string())
+    fn entry(&self) -> Result<keyring::Entry, String> {
+        keyring::Entry::new("InkFlow", self.0).map_err(|e| e.to_string())
     }
 }
 
 impl KeyStore for SystemKeys {
     fn load(&self) -> Result<Option<String>, String> {
-        match Self::entry()?.get_password() {
+        match self.entry()?.get_password() {
             Ok(key) => Ok(Some(key)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
@@ -26,7 +26,7 @@ impl KeyStore for SystemKeys {
     }
 
     fn save(&self, key: Option<&str>) -> Result<(), String> {
-        let entry = Self::entry()?;
+        let entry = self.entry()?;
         let result = match key {
             Some(key) => entry.set_password(key),
             None => entry.delete_credential(),
@@ -39,7 +39,7 @@ impl KeyStore for SystemKeys {
 }
 
 pub fn start(core: Arc<Core>) -> SharedAi {
-    Arc::new(Ai::new(core, Box::new(SystemKeys)))
+    Arc::new(Ai::new(core, Box::new(SystemKeys("claude-api-key"))))
 }
 
 #[tauri::command]

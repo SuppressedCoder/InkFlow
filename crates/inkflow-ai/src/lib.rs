@@ -25,6 +25,7 @@ use tokio::sync::Notify;
 
 pub use context::Item;
 pub use error::Error;
+pub use inkflow_core::KeyStore;
 pub use make::{CardDraft, Make, Question, QuizDraft};
 pub use models::Tier;
 
@@ -34,12 +35,6 @@ const DEFAULT_CAP_DOLLARS: f64 = 5.0;
 /// Older messages are folded into a recap once a chat holds this much text.
 const RECAP_AFTER_CHARS: usize = 24_000;
 const RECAP_KEEPS: usize = 4;
-
-/// Where the API key is kept. The desktop app uses the system's own credential store.
-pub trait KeyStore: Send + Sync {
-    fn load(&self) -> std::result::Result<Option<String>, String>;
-    fn save(&self, key: Option<&str>) -> std::result::Result<(), String>;
-}
 
 #[derive(Debug, Deserialize)]
 pub struct Ask {

@@ -12,6 +12,7 @@ pub mod pages;
 pub mod search;
 pub mod settings;
 pub mod study;
+pub mod sync;
 pub mod tree;
 
 use std::path::{Path, PathBuf};
@@ -27,12 +28,20 @@ use clock::Clock;
 use pages::IndexChanges;
 use tree::{Fields, Table};
 
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     include_str!("schema.sql"),
     include_str!("schema_2_chat.sql"),
     include_str!("schema_3_cards.sql"),
     include_str!("schema_4_study.sql"),
+    include_str!("schema_5_sync.sql"),
 ];
+
+/// Where one secret, such as an API key, is kept. The desktop app uses the system's own
+/// credential store.
+pub trait KeyStore: Send + Sync {
+    fn load(&self) -> std::result::Result<Option<String>, String>;
+    fn save(&self, key: Option<&str>) -> std::result::Result<(), String>;
+}
 
 pub struct Core {
     root: PathBuf,
@@ -145,6 +154,23 @@ pub enum Request {
     },
 }
 
+impl Request {
+    /// Whether this leaves something to send to other devices. Time spent on a page isn't
+    /// worth a round of its own.
+    pub fn is_change(&self) -> bool {
+        matches!(
+            self,
+            Request::NodeCreate { .. }
+                | Request::NodePatch { .. }
+                | Request::PageAppend { .. }
+                | Request::CardReview { .. }
+                | Request::CardUnreview { .. }
+                | Request::QuizFinish { .. }
+                | Request::AssetSetText { .. }
+        )
+    }
+}
+
 impl Core {
     /// Opens the library in `root`, creating or upgrading it as needed.
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
@@ -173,6 +199,15 @@ impl Core {
         // A panic while holding the lock rolls its transaction back, so the
         // connection itself is still good.
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The database together with the clock, for sync.
+    pub fn with_clock<T>(&self, work: impl FnOnce(&mut Connection, &Clock) -> T) -> T {
+        work(&mut self.conn(), &self.clock)
+    }
+
+    pub fn asset_folder(&self) -> PathBuf {
+        self.root.join("assets")
     }
 
     pub fn import_asset(&self, name: &str, mime: &str, data: &[u8]) -> Result<assets::Asset> {
@@ -314,6 +349,10 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         }
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+        // Other devices may have sent kinds of notes that this version didn't know yet.
+        if i > 0 {
+            tx.execute("DELETE FROM setting WHERE key = ?1", [sync::CURSOR])?;
+        }
         tx.commit()?;
     }
     Ok(())

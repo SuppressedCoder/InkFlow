@@ -260,6 +260,27 @@ export type AskEvent =
 	| { type: 'text'; text: string }
 	| { type: 'done'; answer: ChatMessage; cost: number };
 
+/** Reads one JSON event per line from the development bridge. */
+async function stream<T>(path: string, body: unknown, onevent: (event: T) => void): Promise<void> {
+	const response = await fetch(BRIDGE + path, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(body)
+	});
+	if (!response.body) return;
+	let rest = '';
+	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+	for (let part = await reader.read(); !part.done; part = await reader.read()) {
+		const lines = (rest + part.value).split('\n');
+		rest = lines.pop()!;
+		for (const line of lines) {
+			const event = JSON.parse(line) as T | { error: unknown };
+			if (event && typeof event === 'object' && 'error' in event) throw event.error;
+			onevent(event as T);
+		}
+	}
+}
+
 /** Asks Claude, reporting the answer as it is written. */
 export async function askClaude(ask: Ask, onevent: (event: AskEvent) => void): Promise<void> {
 	try {
@@ -267,23 +288,7 @@ export async function askClaude(ask: Ask, onevent: (event: AskEvent) => void): P
 			await invoke('ai_ask', { ask, onEvent: new Channel<AskEvent>(onevent) });
 			return;
 		}
-		const response = await fetch(`${BRIDGE}/ai/ask`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(ask)
-		});
-		if (!response.body) return;
-		let rest = '';
-		const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-		for (let part = await reader.read(); !part.done; part = await reader.read()) {
-			const lines = (rest + part.value).split('\n');
-			rest = lines.pop()!;
-			for (const line of lines) {
-				const event = JSON.parse(line) as AskEvent | { error: unknown };
-				if ('error' in event) throw event.error;
-				onevent(event);
-			}
-		}
+		await stream('/ai/ask', ask, onevent);
 	} catch (e) {
 		throw toError(e);
 	}
@@ -325,6 +330,44 @@ async function native<T>(name: string): Promise<T> {
 	} catch (e) {
 		throw toError(e);
 	}
+}
+
+/** Mirrors `Status` in `crates/inkflow-sync/src/lib.rs`. */
+export interface SyncStatus {
+	/** The address signed in with, if any. */
+	email: string | null;
+	busy: boolean;
+	synced_at: number | null;
+	problem: string | null;
+	/** Whether the problem goes away by signing in again. */
+	signed_out: boolean;
+	too_large: number;
+}
+export type SyncEvent =
+	| ({ type: 'status' } & SyncStatus)
+	| { type: 'changed'; tree: boolean; study: boolean; pages: string[] };
+
+async function sync<T>(name: string, args: Record<string, string> = {}): Promise<T> {
+	try {
+		if (desktop) return await invoke<T>(`sync_${name}`, args);
+		return (await bridge(`/sync/${name}`, {
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(args)
+		})) as T;
+	} catch (e) {
+		throw toError(e);
+	}
+}
+/** Null in a build that can't sync. */
+export const syncStatus = () => sync<SyncStatus | null>('status');
+/** Mails a link and a code to sign in with. */
+export const sendSignIn = (email: string) => sync<null>('send_mail', { email });
+export const signIn = (email: string, code: string) => sync<null>('sign_in', { email, code });
+export const signOut = () => sync<null>('sign_out');
+export const syncSoon = () => sync<null>('nudge');
+export async function watchSync(onevent: (event: SyncEvent) => void): Promise<void> {
+	if (desktop) await invoke('sync_watch', { onEvent: new Channel<SyncEvent>(onevent) });
+	else await stream('/sync/watch', {}, onevent);
 }
 
 /** Opens a file in the Claude app that connects it to this library. */

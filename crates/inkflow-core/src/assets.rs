@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::clock::now_ms;
 use crate::error::{Error, Result};
 
-const MIME_TYPES: [&str; 7] = [
+pub const MIME_TYPES: [&str; 7] = [
     "application/pdf",
     "image/png",
     "image/jpeg",
@@ -29,7 +29,13 @@ pub struct Asset {
     pub bytes: i64,
 }
 
-fn path_for(root: &Path, hash: &str) -> PathBuf {
+/// Whether this is a SHA-256 as this app writes it, and so safe as a file name.
+pub fn is_hash(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Where the file with this hash is kept. The hash must come from the database.
+pub fn path_for(root: &Path, hash: &str) -> PathBuf {
     root.join(&hash[..2]).join(hash)
 }
 
@@ -48,6 +54,16 @@ pub fn import(
     if data.is_empty() {
         return Err(Error::Invalid(format!("{name} is empty.")));
     }
+    let hash = store(root, data)?;
+    conn.execute(
+        "INSERT OR IGNORE INTO asset (hash, mime, name, bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![hash, mime, name, data.len() as i64, now_ms()],
+    )?;
+    get(conn, &hash)
+}
+
+/// Puts a file in the asset folder and returns its hash.
+pub fn store(root: &Path, data: &[u8]) -> Result<String> {
     let hash = Sha256::digest(data)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -63,11 +79,7 @@ pub fn import(
         file.sync_all()?;
         fs::rename(&temp, &path)?;
     }
-    conn.execute(
-        "INSERT OR IGNORE INTO asset (hash, mime, name, bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![hash, mime, name, data.len() as i64, now_ms()],
-    )?;
-    get(conn, &hash)
+    Ok(hash)
 }
 
 pub fn get(conn: &Connection, hash: &str) -> Result<Asset> {
@@ -107,6 +119,7 @@ pub fn set_text(conn: &mut Connection, hash: &str, pages: &[(u32, String)]) -> R
         )?
         .execute(params![hash, index, text])?;
     }
+    tx.execute("UPDATE asset SET text_synced = 0 WHERE hash = ?1", [hash])?;
     tx.commit()?;
     Ok(())
 }

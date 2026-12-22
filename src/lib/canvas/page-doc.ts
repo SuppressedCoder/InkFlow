@@ -45,6 +45,8 @@ export type ObjectPatch = Partial<{
 }>;
 
 export interface Storage {
+	/** The page this is for. */
+	id: string;
 	load(): Promise<Uint8Array[]>;
 	append(update: Uint8Array, index: IndexChanges): Promise<void>;
 	/** Text of one page of an imported PDF, for search. Undefined until it has been read. */
@@ -67,6 +69,11 @@ export async function saveOpenPages(): Promise<boolean> {
 	const pages = [...open];
 	await Promise.all(pages.map((page) => page.save()));
 	return pages.every((page) => !page.unsaved);
+}
+
+/** Shows what other devices did to pages that are open here. */
+export async function refreshOpenPages(ids: string[]): Promise<void> {
+	await Promise.all([...open].filter((page) => ids.includes(page.id)).map((page) => page.refresh()));
 }
 
 /** The content of one page: a map of objects in a Yjs document, saved as it changes. */
@@ -178,9 +185,17 @@ export class PageDoc {
 		}, TOOL);
 	}
 
-	/** Applies a change that arrived from another device. */
-	receive(update: Uint8Array): void {
-		Y.applyUpdate(this.doc, update, 'remote');
+	get id(): string {
+		return this.storage.id;
+	}
+
+	/** Takes in what sync has stored for this page. Changes that are here already do nothing. */
+	async refresh(): Promise<void> {
+		const updates = await this.storage.load();
+		if (!open.has(this)) return;
+		this.doc.transact(() => {
+			for (const update of updates) Y.applyUpdate(this.doc, update, 'remote');
+		}, 'remote');
 	}
 
 	private schedule(): void {

@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import type { IndexChanges } from '#lib/ipc.ts';
-import { PageDoc, plainText, type Storage } from './page-doc.ts';
+import { PageDoc, plainText, refreshOpenPages, type Storage } from './page-doc.ts';
 import { Scene } from './scene.ts';
 import { packPoints, type Ink, type InkPoint } from './stroke.ts';
 
 class Memory implements Storage {
+	id = 'page';
 	updates: Uint8Array[] = [];
 	index: IndexChanges[] = [];
 	failing = false;
@@ -85,8 +86,9 @@ describe('a page', () => {
 		const ink = a.add(line(a, [[0, 0, 0.5]]));
 		const text = b.addText(0, 0);
 		await Promise.all([a.save(), b.save()]);
-		one.updates.forEach((u) => b.receive(u));
-		two.updates.forEach((u) => a.receive(u));
+		// Sync puts the updates of both devices into both libraries.
+		one.updates = two.updates = [...one.updates, ...two.updates];
+		await refreshOpenPages(['page']);
 		expect([a, b].every((p) => p.get(ink) && p.get(text))).toBe(true);
 	});
 });
