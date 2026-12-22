@@ -22,6 +22,8 @@ class Library {
 	/** The section shown in the rail, which can be empty of pages. */
 	sectionId = $state<string | null>(null);
 	loaded = $state(false);
+	/** Whether the study dashboard is shown in place of a page. */
+	dashboard = $state(false);
 
 	notebooks = $derived(this.rows.notebook.toSorted(byKey));
 	private sectionById = $derived(new Map(this.rows.section.map((s) => [s.id, s])));
@@ -75,12 +77,14 @@ class Library {
 	open(id: string): void {
 		const page = this.pageById.get(id);
 		if (!page) return;
+		this.dashboard = false;
 		this.pageId = id;
 		this.sectionId = page.section_id;
 		settings.set('page.last', id);
 	}
 
 	showSection(id: string): void {
+		this.dashboard = false;
 		this.sectionId = id;
 		const first = this.pagesOf(id)[0];
 		if (first) this.open(first.page.id);

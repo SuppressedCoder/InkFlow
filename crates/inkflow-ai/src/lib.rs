@@ -25,7 +25,7 @@ use tokio::sync::Notify;
 
 pub use context::Item;
 pub use error::Error;
-pub use make::{CardDraft, Make};
+pub use make::{CardDraft, Make, Question, QuizDraft};
 pub use models::Tier;
 
 type Result<T> = std::result::Result<T, Error>;

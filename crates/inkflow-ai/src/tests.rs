@@ -277,7 +277,7 @@ fn costs_follow_the_price_list() {
 }
 
 #[tokio::test]
-async fn cards_are_drafted_from_the_page() {
+async fn cards_and_quizzes_are_drafted_from_the_page() {
     let lab = lab();
     lab.write(&[("abcdefgh", "ATP stores energy.")]);
     let make = |existing: Vec<String>| Make {
@@ -319,4 +319,21 @@ async fn cards_are_drafted_from_the_page() {
         .push_message_stream(BetaMessage::mock("{\"cards\":[]}"));
     let nothing = lab.ai.make_cards(make(vec![])).await;
     assert_eq!(nothing.unwrap_err().kind, "ai_empty");
+
+    let question = |choices: Value, answer: &str| json!({ "question": "Q", "choices": choices, "answer": answer, "why": "w", "source": "abcde" });
+    let reply = json!({ "title": "ATP", "questions": [
+        question(json!(["a", "b"]), "b"),
+        question(json!(["a", "b"]), "c"),
+        question(json!([]), "free"),
+    ]});
+    lab.api
+        .push_message_stream(BetaMessage::mock(reply.to_string()));
+    let quiz = lab.ai.make_quiz(make(vec![])).await.unwrap();
+    let answers: Vec<_> = quiz.questions.iter().map(|q| q.answer.as_str()).collect();
+    assert_eq!(
+        answers,
+        ["b", "free"],
+        "an unanswerable question is dropped"
+    );
+    assert_eq!(quiz.questions[0].source, "abcdefgh");
 }

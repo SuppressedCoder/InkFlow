@@ -38,6 +38,24 @@ pub struct CardDraft {
     pub source: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Question {
+    pub question: String,
+    /// Four choices, or none for a question answered in the student's own words.
+    pub choices: Vec<String>,
+    /// The right choice word for word, or a model answer.
+    pub answer: String,
+    pub why: String,
+    /// The id of the item it came from, or empty.
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuizDraft {
+    pub title: String,
+    pub questions: Vec<Question>,
+}
+
 #[derive(Deserialize)]
 struct Cards {
     cards: Vec<CardDraft>,
@@ -66,6 +84,41 @@ fn cards_schema() -> Value {
     })
 }
 
+fn quiz_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "questions"],
+        "properties": {
+            "title": { "type": "string" },
+            "questions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["question", "choices", "answer", "why", "source"],
+                    "properties": {
+                        "question": { "type": "string" },
+                        "choices": { "type": "array", "items": { "type": "string" } },
+                        "answer": { "type": "string" },
+                        "why": { "type": "string" },
+                        "source": { "type": "string" }
+                    }
+                }
+            }
+        }
+    })
+}
+
+impl Make {
+    /// The whole id of the object Claude cites, because the UI knows no short ones.
+    fn source(&self, short: &str) -> String {
+        let short = short.trim_matches(['[', ']']);
+        let item = self.items.iter().find(|i| context::cite_id(&i.id) == short);
+        item.map(|i| i.id.clone()).unwrap_or_default()
+    }
+}
+
 impl Ai {
     /// Drafts flashcards for the student to look over. Nothing is stored.
     pub async fn make_cards(self: &std::sync::Arc<Self>, make: Make) -> Result<Vec<CardDraft>> {
@@ -80,16 +133,7 @@ impl Ai {
         let mut cards = made.cards;
         cards.retain(|c| !c.front.trim().is_empty() && !c.back.trim().is_empty());
         for card in &mut cards {
-            // The UI knows objects by their whole id.
-            let source = std::mem::take(&mut card.source);
-            let source = source.trim_matches(['[', ']']);
-            if let Some(item) = make
-                .items
-                .iter()
-                .find(|i| context::cite_id(&i.id) == source)
-            {
-                card.source = item.id.clone();
-            }
+            card.source = make.source(&card.source);
         }
         if cards.is_empty() {
             return Err(Error::new(
@@ -98,6 +142,26 @@ impl Ai {
             ));
         }
         Ok(cards)
+    }
+
+    /// Writes a quiz. Nothing is stored.
+    pub async fn make_quiz(self: &std::sync::Arc<Self>, make: Make) -> Result<QuizDraft> {
+        let mut quiz: QuizDraft = self
+            .make(&make, prompt::MAKE_QUIZ.into(), quiz_schema())
+            .await?;
+        // A question whose answer isn't among its choices can't be answered right.
+        quiz.questions
+            .retain(|q| q.choices.is_empty() || q.choices.iter().any(|c| c == &q.answer));
+        for question in &mut quiz.questions {
+            question.source = make.source(&question.source);
+        }
+        if quiz.questions.is_empty() {
+            return Err(Error::new(
+                "ai_empty",
+                "Claude found nothing on this page to ask about.",
+            ));
+        }
+        Ok(quiz)
     }
 
     async fn make<T: serde::de::DeserializeOwned>(

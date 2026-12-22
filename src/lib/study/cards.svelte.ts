@@ -1,18 +1,6 @@
 import { call, type Card } from '#lib/ipc.ts';
-
-const HOUR = 60 * 60 * 1000;
-
-/** The study day ends at 4 in the morning, so a late evening still counts as today. */
-export function dayEnd(now = new Date()): number {
-	const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 4);
-	if (end <= now) end.setDate(end.getDate() + 1);
-	return end.getTime();
-}
-
-export interface CardText {
-	front: string;
-	back: string;
-}
+import { dayEnd } from './days.ts';
+import { splitCard, type CardText } from './words.ts';
 
 /** Flashcards, and how many wait today. */
 class Cards {
@@ -68,17 +56,6 @@ class Cards {
 
 export const cards = new Cards();
 
-/** Splits "term: meaning", "term – meaning", or two lines into a front and a back. */
-export function splitCard(text: string): CardText {
-	const clean = text.trim();
-	const at = /\s*\n\s*|\s+[–—-]\s+|\s*:\s+|\s+=\s+/.exec(clean);
-	if (!at || at.index === 0) return { front: clean, back: '' };
-	return {
-		front: clean.slice(0, at.index),
-		back: clean.slice(at.index + at[0].length).replace(/\s*\n\s*/g, '\n')
-	};
-}
-
 /** Marked words on the open page, with the text box they are in. */
 export function markedText(): (CardText & { object_id: string | null }) | null {
 	const selection = getSelection();
@@ -86,15 +63,4 @@ export function markedText(): (CardText & { object_id: string | null }) | null {
 	const box = selection?.anchorNode?.parentElement?.closest<HTMLElement>('[data-object]');
 	if (!text || !box) return null;
 	return { ...splitCard(text), object_id: box.dataset.object ?? null };
-}
-
-/** A short wait, such as "10 min" or "3 months". */
-export function waitText(ms: number): string {
-	const say = (n: number, unit: string) => `${n} ${unit}${n === 1 || unit === 'min' ? '' : 's'}`;
-	if (ms < HOUR) return say(Math.max(1, Math.round(ms / 60_000)), 'min');
-	if (ms < 24 * HOUR) return say(Math.round(ms / HOUR), 'hour');
-	const days = Math.round(ms / (24 * HOUR));
-	if (days < 30) return say(days, 'day');
-	if (days < 365) return say(Math.round(days / 30.4), 'month');
-	return `${(days / 365).toFixed(1).replace('.0', '')} years`.replace(/^1 years$/, '1 year');
 }

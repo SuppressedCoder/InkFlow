@@ -13,6 +13,7 @@
 	import { untrack } from 'svelte';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
+	import type { Quiz } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { ACCEPT, importFiles } from '#lib/import-files.ts';
 	import Rail from '#lib/rail/Rail.svelte';
@@ -20,6 +21,7 @@
 	import PenTest from '#lib/ui/PenTest.svelte';
 	import { cards, markedText } from '#lib/study/cards.svelte.ts';
 	import type { Scope } from '#lib/study/session.svelte.ts';
+	import { trackTime } from '#lib/study/time.ts';
 	import Finder, { type Command } from '#lib/ui/Finder.svelte';
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
@@ -40,6 +42,8 @@
 	/** Marked text on its way to the flashcards panel. */
 	let seed = $state.raw<ReturnType<typeof markedText>>(null);
 	let studying = $state.raw<Scope | null>(null);
+	let quiz = $state.raw<Quiz | null>(null);
+	const fullWindow = $derived(!!studying || !!quiz);
 	const claude = $derived(settings.get('ai.on'));
 	const close = () => (dialog = null);
 	/** An object to show once its page is open. */
@@ -53,6 +57,19 @@
 		untrack(() => target.reveal(object, true));
 	});
 
+	$effect(() => {
+		const id = controller?.pageId;
+		if (id && !fullWindow) return trackTime(id);
+	});
+
+	/** Leaves whatever is on top of the notes and shows a page, or something on it. */
+	function openAt(page: string, object: string | null) {
+		studying = null;
+		quiz = null;
+		library.open(page);
+		if (object) goal = { page, object };
+	}
+
 	const flipTheme = () => settings.set('theme', settings.dark ? 'light' : 'dark');
 	const commands = $derived<Command[]>([
 		{ label: 'New page', icon: FilePlus, keys: 'Ctrl+N', run: () => attempt(newPage()) },
@@ -60,7 +77,7 @@
 		...(claude
 			? [{ label: 'Ask Claude', icon: MessageCircle, keys: 'Ctrl+J', run: () => (side = 'claude') }]
 			: []),
-		{ label: 'Study flashcards', icon: Cards, run: () => (studying = {}) },
+		{ label: 'Study', icon: Cards, run: () => (library.dashboard = true) },
 		{ label: 'Flashcards for this page', icon: Cards, keys: 'Ctrl+Shift+K', run: newCard },
 		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
 		{
@@ -92,6 +109,7 @@
 
 	/** Opens the flashcards panel, with a new card if some text is marked. */
 	function newCard() {
+		if (library.dashboard) return;
 		seed = markedText();
 		// Typing meant for the card must not replace the marked words while the panel loads.
 		if (seed) (document.activeElement as HTMLElement | null)?.blur();
@@ -99,7 +117,7 @@
 	}
 
 	function keydown(e: KeyboardEvent) {
-		if (dialog || studying) return;
+		if (dialog || fullWindow) return;
 		const mod = e.ctrlKey || e.metaKey;
 		const key = e.key.toLowerCase();
 		if (mod && key === 'n') attempt(newPage());
@@ -163,9 +181,9 @@
 				{/snippet}
 				{#snippet study()}
 					<button
-						class="study"
-						title="Study flashcards from every notebook"
-						onclick={() => (studying = {})}
+						class={['study', { current: library.dashboard }]}
+						title="What to study today"
+						onclick={() => (library.dashboard = true)}
 					>
 						<Cards size={16} /> Study
 						{#if cards.due > 0}<span aria-label="{cards.due} due">{cards.due}</span>{/if}
@@ -220,8 +238,12 @@
 				add([...(e.dataTransfer?.files ?? [])], e);
 			}}
 		>
-			{#key library.pageId}
-				{#if library.page}
+			{#key library.dashboard ? null : library.pageId}
+				{#if library.dashboard}
+					{#await import('#lib/study/Dashboard.svelte') then { default: Dashboard }}
+						<Dashboard onstudy={(scope) => (studying = scope)} onquiz={(q) => (quiz = q)} />
+					{/await}
+				{:else if library.page}
 					<PageView
 						page={library.page}
 						naming={library.pageId === fresh}
@@ -251,8 +273,8 @@
 					onclick={() => settings.set('ui.rail', true)}><PanelLeft size={18} /></button
 				>
 			{/if}
-			{#if library.page}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
-			{#if !side && library.page}
+			{#if library.page && !library.dashboard}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
+			{#if !side && library.page && !library.dashboard}
 				<div class="sides">
 					{#if claude}
 						<button title="Ask Claude (Ctrl+J)" onclick={() => (side = 'claude')}>
@@ -267,11 +289,17 @@
 			{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
 			{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 		</main>
-		{#if claude && side === 'claude' && library.page}
+		{#if library.dashboard || !library.page}
+			<!-- The panels are about a page. -->
+		{:else if claude && side === 'claude'}
 			{#await import('#lib/claude/Panel.svelte') then { default: Panel }}
 				<Panel page={library.page} {controller} bind:side />
 			{/await}
-		{:else if side === 'cards' && library.page}
+		{:else if claude && side === 'quizzes'}
+			{#await import('#lib/study/QuizPanel.svelte') then { default: QuizPanel }}
+				<QuizPanel page={library.page} {controller} bind:side onquiz={(q) => (quiz = q)} />
+			{/await}
+		{:else if side === 'cards'}
 			{#await import('#lib/study/Panel.svelte') then { default: Panel }}
 				<Panel
 					page={library.page}
@@ -288,12 +316,12 @@
 			<Review
 				scope={studying}
 				onclose={() => (studying = null)}
-				onopen={(page, object) => {
-					studying = null;
-					library.open(page);
-					if (object) goal = { page, object };
-				}}
+				onopen={openAt}
 			/>
+		{/await}
+	{:else if quiz}
+		{#await import('#lib/study/Quiz.svelte') then { default: QuizStage }}
+			<QuizStage {quiz} onclose={() => (quiz = null)} onopen={openAt} />
 		{/await}
 	{/if}
 	<input
@@ -380,6 +408,10 @@
 	}
 	.study:hover {
 		background: var(--hover);
+	}
+	.study.current {
+		background: var(--accent-soft);
+		color: var(--accent);
 	}
 	.study span {
 		margin-left: auto;

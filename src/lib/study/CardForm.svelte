@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { CardText } from './cards.svelte.ts';
+	import type { CardText } from './words.ts';
 
 	let {
 		front = '',

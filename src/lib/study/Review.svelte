@@ -2,14 +2,13 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import Undo from '@lucide/svelte/icons/undo-2';
-	import X from '@lucide/svelte/icons/x';
 	import Answer from '#lib/claude/Answer.svelte';
 	import type { Card } from '#lib/ipc.ts';
-	import { typing } from '#lib/ui/shortcuts.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import CardForm from './CardForm.svelte';
-	import { waitText } from './cards.svelte.ts';
 	import { Session, type Scope } from './session.svelte.ts';
+	import Stage from './Stage.svelte';
+	import { waitText } from './words.ts';
 
 	let {
 		scope,
@@ -30,24 +29,18 @@
 	const rate = (rating: number) => attempt(session.rate(rating));
 	const undo = () => attempt(session.undo());
 
-	function keydown(e: KeyboardEvent) {
-		if (typing(e.target)) return;
+	function key(e: KeyboardEvent): boolean {
+		if (!session.loaded) return false;
 		const rating = '1234'.indexOf(e.key) + 1;
-		if (e.key === 'Escape') onclose();
-		else if (e.key === ' ' || e.key === 'Enter') {
-			// Space on a focused button should press that button.
-			if ((e.target as Element).closest('button')) return;
+		if (e.key === ' ' || e.key === 'Enter') {
 			if (!card) onclose();
 			else if (turned) rate(3);
 			else turn();
-		} else if (rating && e.key && turned) rate(rating);
+		} else if (rating && turned) rate(rating);
 		else if (e.key.toLowerCase() === 'z' && session.canUndo) undo();
-		else return;
-		e.preventDefault();
+		else return false;
+		return true;
 	}
-
-	/** Keeps the keys working after the button that was pressed is gone. */
-	const focus = (element: HTMLElement) => element.focus();
 </script>
 
 {#snippet tools(card: Card)}
@@ -65,33 +58,15 @@
 	>
 {/snippet}
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div
-	class="review"
-	role="dialog"
-	aria-label="Study flashcards"
-	aria-modal="true"
-	tabindex="-1"
-	{@attach focus}
-	onkeydown={(e) => {
-		e.stopPropagation();
-		keydown(e);
-	}}
+<Stage
+	label="Study flashcards"
+	{done}
+	total={done + left}
+	left="{left} left"
+	{onclose}
+	onkey={key}
 >
-	<header>
-		<button class="icon" title="Stop studying (Esc)" aria-label="Stop studying" onclick={onclose}>
-			<X size={19} />
-		</button>
-		<div
-			class="progress"
-			role="progressbar"
-			aria-label="Cards done"
-			aria-valuenow={done}
-			aria-valuemax={done + left}
-		>
-			<div style="scale:{done / Math.max(1, done + left)} 1"></div>
-		</div>
-		<span class="left">{left} left</span>
+	{#snippet actions()}
 		<button
 			class="icon"
 			title="Take back the last answer (Z)"
@@ -99,7 +74,7 @@
 			disabled={!session.canUndo}
 			onclick={undo}><Undo size={18} /></button
 		>
-	</header>
+	{/snippet}
 
 	{#if card}
 		<div class="table">
@@ -146,7 +121,7 @@
 					</button>
 				{/each}
 			{:else}
-				<button class="show" title="Show answer (Space)" onclick={turn}>Show answer</button>
+				<button class="big" title="Show answer (Space)" onclick={turn}>Show answer</button>
 			{/if}
 		</div>
 	{:else if session.loaded}
@@ -162,64 +137,12 @@
 				<h2>Nothing is due</h2>
 				<p>New cards and cards you are about to forget show up here.</p>
 			{/if}
-			<button class="show" onclick={onclose}>Back to notes</button>
+			<button class="big" onclick={onclose}>Back to notes</button>
 		</div>
 	{/if}
-</div>
+</Stage>
 
 <style>
-	.review {
-		position: fixed;
-		z-index: 40;
-		inset: 0;
-		display: flex;
-		flex-direction: column;
-		outline: none;
-		background: var(--rail);
-	}
-	header {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		padding: 12px 16px;
-	}
-	.icon {
-		display: grid;
-		flex: none;
-		place-items: center;
-		width: 34px;
-		height: 34px;
-		border-radius: 9px;
-		color: var(--ink-soft);
-	}
-	.icon:hover:not(:disabled) {
-		background: var(--hover);
-		color: var(--ink);
-	}
-	.icon:disabled {
-		opacity: 0.35;
-	}
-	.progress {
-		flex: 1;
-		height: 5px;
-		overflow: hidden;
-		border-radius: 3px;
-		background: var(--pressed);
-	}
-	.progress div {
-		height: 100%;
-		border-radius: 3px;
-		background: var(--accent);
-		transform-origin: left;
-		transition: scale 200ms var(--ease);
-	}
-	.left {
-		min-width: 52px;
-		color: var(--ink-soft);
-		font-size: 13px;
-		font-variant-numeric: tabular-nums;
-		text-align: right;
-	}
 	.table {
 		display: grid;
 		flex: 1;
@@ -305,15 +228,6 @@
 		min-height: 96px;
 		padding: 16px 24px 28px;
 	}
-	.show {
-		height: 48px;
-		padding: 0 28px;
-		border-radius: 13px;
-		background: var(--accent);
-		color: var(--on-accent);
-		font-size: 15px;
-		font-weight: 600;
-	}
 	.rate {
 		display: grid;
 		place-content: center;
@@ -346,25 +260,7 @@
 		color: inherit;
 		opacity: 0.85;
 	}
-	.show:active,
 	.rate:active {
 		scale: 0.98;
-	}
-	.end {
-		display: grid;
-		flex: 1;
-		place-content: center;
-		justify-items: center;
-		padding-bottom: 60px;
-		text-align: center;
-	}
-	h2 {
-		margin: 0;
-		font-size: 24px;
-		letter-spacing: -0.015em;
-	}
-	.end p {
-		margin: 6px 0 22px;
-		color: var(--ink-soft);
 	}
 </style>

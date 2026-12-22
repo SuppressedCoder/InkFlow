@@ -11,7 +11,7 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use inkflow_ai::{Ai, Ask, CardDraft, KeyStore, Make};
+use inkflow_ai::{Ai, Ask, CardDraft, KeyStore, Make, QuizDraft};
 use inkflow_core::{assets, Core, Error, Request};
 use serde_json::json;
 use tokio_stream::wrappers::UnboundedReceiverStream;
@@ -119,6 +119,13 @@ async fn ai_make_cards(
     ai.make_cards(make).await.map(Json).map_err(AiFailure)
 }
 
+async fn ai_make_quiz(
+    State(ai): State<Arc<Ai>>,
+    Json(make): Json<Make>,
+) -> Result<Json<QuizDraft>, AiFailure> {
+    ai.make_quiz(make).await.map(Json).map_err(AiFailure)
+}
+
 async fn ai_stop(State(ai): State<Arc<Ai>>, Json(page): Json<String>) -> Json<()> {
     ai.stop(&page);
     Json(())
@@ -147,6 +154,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/ai/ask", post(ai_ask))
         .route("/ai/stop", post(ai_stop))
         .route("/ai/make_cards", post(ai_make_cards))
+        .route("/ai/make_quiz", post(ai_make_quiz))
         .route("/ai/has_key", post(ai_has_key))
         .route("/ai/set_key", post(ai_set_key))
         .with_state(Arc::new(ai));

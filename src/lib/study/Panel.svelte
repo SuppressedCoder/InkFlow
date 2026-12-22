@@ -5,14 +5,16 @@
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import Answer from '#lib/claude/Answer.svelte';
-	import KeyForm from '#lib/claude/KeyForm.svelte';
 	import { pageForClaude } from '#lib/claude/page.ts';
 	import { call, makeCards, type Card, type CoreError, type Page } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import CardForm from './CardForm.svelte';
-	import { cards, dayEnd, markedText, type CardText } from './cards.svelte.ts';
+	import { cards, markedText } from './cards.svelte.ts';
+	import { dayEnd } from './days.ts';
+	import Problem from './Problem.svelte';
+	import type { CardText } from './words.ts';
 
 	let {
 		page,
@@ -130,17 +132,7 @@
 
 	<div class="list">
 		{#if problem}
-			<div class="problem" role="alert">
-				<p>{problem.message}</p>
-				{#if problem.kind === 'ai_key'}
-					<KeyForm
-						onsaved={() => {
-							problem = null;
-							void make();
-						}}
-					/>
-				{/if}
-			</div>
+			<Problem {problem} onretry={make} />
 		{/if}
 		{#if adding}
 			{#key round}
@@ -359,16 +351,5 @@
 		gap: 6px;
 		padding: 10px 0 16px;
 		background: var(--rail);
-	}
-	.problem {
-		display: grid;
-		gap: 12px;
-		margin-bottom: 12px;
-		padding: 11px 13px;
-		border: 1px solid var(--danger);
-		border-radius: 10px;
-	}
-	.problem > p {
-		margin: 0;
 	}
 </style>
