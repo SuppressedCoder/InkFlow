@@ -161,6 +161,8 @@ interface Commands {
 	/** `past` and `ahead` are the moments days begin, with one more at the end. */
 	study_stats: [{ past: number[]; ahead: number[]; since_day: string }, StudyStats];
 	chat_load: [{ page_id: string; fresh?: boolean }, Chat];
+	/** Changes when another program has written to the library. */
+	outside_changes: [Record<string, never>, number];
 	/** Millionths of a dollar spent on Claude since a moment. */
 	ai_cost: [{ since: number }, number];
 	settings_load: [Record<string, never>, Record<string, unknown>];
@@ -316,16 +318,20 @@ export const makeQuiz = (make: Make) => claude<QuizDraft>('make_quiz', { make })
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
 
-async function update<T>(name: string): Promise<T> {
+/** Runs a command that only the desktop app has. */
+async function native<T>(name: string): Promise<T> {
 	try {
-		return await invoke<T>(`update_${name}`);
+		return await invoke<T>(name);
 	} catch (e) {
 		throw toError(e);
 	}
 }
 
-export const updatesOn = () => update<boolean>('on');
+/** Opens a file in the Claude app that connects it to this library. */
+export const connectClaudeApp = () => native<null>('connect_claude_app');
+
+export const updatesOn = () => native<boolean>('update_on');
 /** Downloads the newest version if there is one, and says which version is ready. */
-export const fetchUpdate = () => update<string | null>('fetch');
+export const fetchUpdate = () => native<string | null>('update_fetch');
 /** Installs the downloaded version and starts it. */
-export const installUpdate = () => update<null>('install');
+export const installUpdate = () => native<null>('update_install');

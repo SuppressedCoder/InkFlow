@@ -8,6 +8,12 @@ class Cards {
 	/** Counts changes, so that open lists know to read again. */
 	version = $state(0);
 
+	/** Reads everything again after something outside the UI added cards. */
+	async reload(): Promise<void> {
+		this.version++;
+		await this.refresh();
+	}
+
 	async refresh(): Promise<void> {
 		this.due = await call('card_due_count', { until: dayEnd() });
 	}

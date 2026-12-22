@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { test as base, expect, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -26,7 +27,8 @@ type Point = [x: number, y: number];
 export class App {
 	constructor(
 		readonly page: Page,
-		readonly bridge: string
+		readonly bridge: string,
+		private library: string
 	) {}
 
 	async open(): Promise<void> {
@@ -89,6 +91,29 @@ export class App {
 		await this.page.keyboard.press('Enter');
 	}
 
+	/** Uses the library as the Claude app does, through a second program. Gives each answer's text. */
+	async asClaudeApp(calls: [tool: string, args: (last: string) => object][]): Promise<string[]> {
+		const connector = spawn(BINARY, ['mcp', this.library], { stdio: ['pipe', 'pipe', 'inherit'] });
+		const lines = createInterface({ input: connector.stdout })[Symbol.asyncIterator]();
+		const send = (message: object) =>
+			connector.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+		const answer = async () => JSON.parse((await lines.next()).value as string).result;
+		const clientInfo = { name: 'test', version: '1' };
+		send({ id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo } });
+		await answer();
+		send({ method: 'notifications/initialized' });
+		const texts: string[] = [];
+		for (const [i, [name, args]] of calls.entries()) {
+			send({ id: i + 1, method: 'tools/call', params: { name, arguments: args(texts.at(-1) ?? '') } });
+			const result = await answer();
+			expect(result.isError ?? false, JSON.stringify(result)).toBe(false);
+			texts.push(result.content[0].text);
+		}
+		connector.stdin.end();
+		await new Promise((resolve) => connector.once('exit', resolve));
+		return texts;
+	}
+
 	/** Waits until every change is on disk. */
 	async saved(): Promise<void> {
 		await this.page.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -120,7 +145,7 @@ export const test = base.extend<{ app: App; rail: boolean; claude: FakeClaude }>
 		await page.addInitScript((url) => Object.assign(globalThis, { INKFLOW_BRIDGE: url }), bridge);
 		const errors: string[] = [];
 		page.on('pageerror', (e) => errors.push(e.message));
-		const app = new App(page, bridge);
+		const app = new App(page, bridge, library);
 		await app.call('setting_set', { key: 'ui.rail', value: rail });
 		await app.open();
 		await use(app);

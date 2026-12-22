@@ -12,8 +12,9 @@
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { untrack } from 'svelte';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import { claudeApp } from '#lib/claude/app.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
-	import type { Quiz } from '#lib/ipc.ts';
+	import { call, type Quiz } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { ACCEPT, importFiles } from '#lib/import-files.ts';
 	import Rail from '#lib/rail/Rail.svelte';
@@ -97,6 +98,16 @@
 
 	const ready = settings.load().then(() => library.load());
 	attempt(ready.then(() => cards.refresh()));
+	attempt(claudeApp.load());
+
+	/** Shows what the Claude app added while the person was over there. */
+	let outside = call('outside_changes', {});
+	async function catchUp() {
+		const before = outside;
+		outside = call('outside_changes', {});
+		if ((await before) === (await outside)) return;
+		await Promise.all([library.reload(), cards.reload(), claudeApp.load()]);
+	}
 	attempt(updates.start());
 	attempt(saveBeforeClosing());
 
@@ -154,6 +165,7 @@
 </script>
 
 <svelte:window
+	onfocus={() => attempt(ready.then(catchUp))}
 	onkeydowncapture={keydown}
 	onkeyup={(e) => e.key === ' ' && controller?.holdSpace(false)}
 	onblur={() => controller?.holdSpace(false)}

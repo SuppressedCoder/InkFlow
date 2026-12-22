@@ -367,3 +367,30 @@ fn quizzes_and_time_reach_the_dashboard() {
     );
     assert_eq!(notebook["ms"], 1500);
 }
+
+#[test]
+fn a_page_written_in_markdown_lands_last_and_can_be_searched() {
+    let lib = lib();
+    let (_, section, first) = lib.page("Cells");
+    let id = lib
+        .core
+        .write_page(
+            &section,
+            "Summary",
+            "# Energy\n\nThe **mitochondrion** makes ATP.\n\n1. Glycolysis\n2. Krebs\n   - in the matrix\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+        )
+        .unwrap();
+    let text = search::page_text(&lib.core.conn(), &id).unwrap();
+    let body = &text.iter().find(|(_, kind, _)| kind == "text").unwrap().2;
+    assert!(body.starts_with(
+        "Energy\nThe mitochondrion makes ATP.\nGlycolysis\nKrebs\nin the matrix\na   b"
+    ));
+    let pages = lib.ok("tree_load", json!({}))["page"].clone();
+    let key = |id: &str| {
+        let all = pages.as_array().unwrap();
+        let page = all.iter().find(|p| p["id"] == id).unwrap();
+        page["sort_key"].as_str().unwrap().to_string()
+    };
+    assert!(key(&id) > key(&first));
+    assert!(lib.core.write_page("missing", "x", "y").is_err());
+}

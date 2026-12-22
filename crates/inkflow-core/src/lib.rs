@@ -6,6 +6,7 @@ pub mod backup;
 pub mod cards;
 pub mod chats;
 pub mod clock;
+pub mod compose;
 pub mod error;
 pub mod pages;
 pub mod search;
@@ -16,7 +17,7 @@ pub mod tree;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -134,6 +135,9 @@ pub enum Request {
     AssetText {
         hash: String,
     },
+    /// A number that changes when another program, such as the connector to the Claude
+    /// app, has written to the library.
+    OutsideChanges {},
     SettingsLoad {},
     SettingSet {
         key: String,
@@ -173,6 +177,31 @@ impl Core {
 
     pub fn import_asset(&self, name: &str, mime: &str, data: &[u8]) -> Result<assets::Asset> {
         assets::import(&self.conn(), &self.root.join("assets"), name, mime, data)
+    }
+
+    /// Adds a page of typed text at the end of a section and returns its id.
+    pub fn write_page(&self, section_id: &str, title: &str, markdown: &str) -> Result<String> {
+        let mut conn = self.conn();
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM section s JOIN notebook n ON n.id = s.notebook_id
+             WHERE s.id = ?1 AND s.deleted_at IS NULL AND n.deleted_at IS NULL)",
+            [section_id],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(Error::NotFound);
+        }
+        let fields = json!({
+            "section_id": section_id,
+            "title": title,
+            "sort_key": compose::last_key(&conn, section_id)?,
+        });
+        let fields = fields.as_object().cloned().unwrap_or_default();
+        let page = tree::create(&mut conn, &self.clock, Table::Page, fields)?;
+        let id = page["id"].as_str().unwrap_or_default().to_string();
+        let (update, index) = compose::text_box(markdown);
+        pages::append(&mut conn, self.clock.device(), &id, &update, index)?;
+        Ok(id)
     }
 
     pub fn locate_asset(&self, hash: &str) -> Result<(assets::Asset, PathBuf)> {
@@ -255,6 +284,9 @@ impl Core {
                 Value::Null
             }
             Request::AssetText { hash } => json!(assets::text(&conn, &hash)?),
+            Request::OutsideChanges {} => {
+                json!(conn.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0))?)
+            }
             Request::SettingsLoad {} => Value::Object(settings::all(&conn)?),
             Request::SettingSet { key, value } => {
                 settings::set(&conn, &key, &value)?;
@@ -274,7 +306,12 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         ));
     }
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // The app and its connector can both open the library just after an update.
+        let done: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if done > i as i64 {
+            continue;
+        }
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (i + 1) as i64)?;
         tx.commit()?;

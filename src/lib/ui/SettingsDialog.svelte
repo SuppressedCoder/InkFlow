@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ClaudeApp from '#lib/claude/ClaudeApp.svelte';
 	import { monthStart } from '#lib/claude/page.ts';
 	import KeyForm from '#lib/claude/KeyForm.svelte';
 	import { call, hasClaudeKey, setClaudeKey } from '#lib/ipc.ts';
@@ -112,6 +113,7 @@
 			{:else if hasKey === false}
 				<div class="key"><KeyForm onsaved={() => attempt(load())} /></div>
 			{/if}
+			<div class="key"><ClaudeApp /></div>
 		{/if}
 	</section>
 	{#if updates.version}
