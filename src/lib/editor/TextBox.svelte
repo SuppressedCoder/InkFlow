@@ -6,6 +6,7 @@
 	import { openLink } from '#lib/open-link.ts';
 	import { tools } from '#lib/tools.svelte.ts';
 	import { untrack } from 'svelte';
+	import { finishEquations } from './equations.ts';
 	import { renderText, textExtensions } from './schema.ts';
 	import { columnDragging, hasTable } from './table.ts';
 
@@ -75,6 +76,7 @@
 		watchTable();
 		editor.on('transaction', watchTable);
 		return () => {
+			finishEquations(editor.view);
 			// A table is worth keeping before anything is written in it.
 			const empty = editor.isEmpty && !hasTable(body);
 			watchTable();
@@ -307,6 +309,53 @@
 		}
 		& a {
 			color: var(--accent);
+		}
+		& .equation.display {
+			display: block;
+			margin: 0.35em 0;
+		}
+		/* Keeps fractions on neighboring lines apart. */
+		& .katex .katex-base {
+			margin-block: 2px;
+		}
+		& .katex-display {
+			margin: 0;
+			text-align: left;
+		}
+		& .katex-display > .katex {
+			text-align: left;
+			white-space: nowrap;
+		}
+		& .tex:not(.open) {
+			display: none;
+		}
+		& .ProseMirror .equation {
+			cursor: text;
+		}
+		& .tex.open {
+			color: var(--accent);
+			font: 0.9em var(--mono);
+		}
+		& .tex-preview {
+			position: relative;
+			display: inline-block;
+			width: 0;
+			height: 1em;
+			vertical-align: baseline;
+			user-select: none;
+			-webkit-user-select: none;
+		}
+		& .tex-preview > .equation {
+			position: absolute;
+			z-index: 2;
+			top: 1.5em;
+			right: 0;
+			width: max-content;
+			padding: 4px 10px;
+			border-radius: 8px;
+			background: var(--raised);
+			box-shadow: var(--shadow);
+			pointer-events: none;
 		}
 	}
 </style>

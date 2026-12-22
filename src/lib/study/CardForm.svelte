@@ -1,4 +1,8 @@
 <script lang="ts">
+	import Answer from '#lib/claude/Answer.svelte';
+	import { findEquations } from '#lib/math/equations.ts';
+	import { typeset } from '#lib/math/typed.ts';
+	import { settings } from '#lib/settings.svelte.ts';
 	import type { CardText } from './words.ts';
 
 	let {
@@ -20,6 +24,12 @@
 	let text = $state({ front, back });
 	const full = $derived(!!text.front.trim() && !!text.back.trim());
 
+	/** The card as it is stored, with math as LaTeX. */
+	const stored = $derived(
+		settings.get('text.math') ? { front: typeset(text.front), back: typeset(text.back) } : { ...text }
+	);
+	const math = $derived([stored.front, stored.back].filter((side) => findEquations(side).length > 0));
+
 	/** Puts the cursor in the first field that still needs something. */
 	function focus(form: HTMLFormElement) {
 		const fields = form.querySelectorAll('textarea');
@@ -29,7 +39,7 @@
 	}
 	function submit(e: Event) {
 		e.preventDefault();
-		if (full) onsave({ ...text });
+		if (full) onsave(stored);
 	}
 </script>
 
@@ -47,7 +57,12 @@
 	<textarea aria-label="Front" placeholder="Question or term" rows="2" bind:value={text.front}
 	></textarea>
 	<textarea aria-label="Back" placeholder="Answer" rows="2" bind:value={text.back}></textarea>
-	<div>
+	{#if math.length > 0}
+		<div class="math" role="group" aria-label="How the math will look">
+			{#each math as side, i (i)}<Answer text={side} />{/each}
+		</div>
+	{/if}
+	<div class="buttons">
 		<button class="save" disabled={!full} title="{save} (Ctrl+Enter)">{save}</button>
 		<button type="button" class="cancel" onclick={oncancel}>Cancel</button>
 	</div>
@@ -76,7 +91,14 @@
 	textarea::placeholder {
 		color: var(--ink-faint);
 	}
-	div {
+	.math {
+		display: grid;
+		gap: 4px;
+		padding: 7px 11px;
+		border-radius: 9px;
+		background: var(--hover);
+	}
+	.buttons {
 		display: flex;
 		gap: 4px;
 	}

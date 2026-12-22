@@ -86,3 +86,14 @@ test('cells copied from a spreadsheet paste as a table', async ({ app }) => {
 	expect(await texts(app)).toEqual(['a', 'b', 'c', 'd']);
 	await expect(page).not.toHaveTitle('1');
 });
+
+test('math works in a cell', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('b');
+	await page.keyboard.type('$x^2$');
+	await page.keyboard.press('Tab');
+	await page.keyboard.type('Area');
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.box th').first().locator('.katex')).toBeVisible();
+	await expect(page.locator('.box th').nth(1)).toHaveText('Area');
+});

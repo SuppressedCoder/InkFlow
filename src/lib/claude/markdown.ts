@@ -1,12 +1,9 @@
 import DOMPurify from 'dompurify';
-import katex from 'katex';
 import { Marked, type Tokens } from 'marked';
+import { mathHtml } from '#lib/math/render.ts';
 
 /** An answer in pieces: formatted text, and diagrams that need a frame of their own. */
 export type Part = { kind: 'html'; html: string } | { kind: 'diagram'; svg: string | null };
-
-const math = (tex: string, displayMode: boolean) =>
-	katex.renderToString(tex, { displayMode, throwOnError: false, output: 'html' });
 
 const escape = (text: string) =>
 	text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -29,7 +26,7 @@ function parser(cite: (id: string) => string | null, plain: boolean): Marked {
 					return { type: 'mathBlock', raw: found[0], tex: (found[1] ?? found[2])!.trim() };
 				},
 				renderer: ({ tex }) =>
-					plain ? `<p>$$${escape(tex)}$$</p>` : `<div class="math">${math(tex, true)}</div>`
+					plain ? `<p>$$${escape(tex)}$$</p>` : `<div class="math">${mathHtml(tex, true)}</div>`
 			},
 			{
 				name: 'mathInline',
@@ -43,7 +40,7 @@ function parser(cite: (id: string) => string | null, plain: boolean): Marked {
 						/^\\\((.+?)\\\)/.exec(src);
 					return found ? { type: 'mathInline', raw: found[0], tex: found[1]!.trim() } : undefined;
 				},
-				renderer: ({ tex }) => (plain ? `$${escape(tex)}$` : math(tex, false))
+				renderer: ({ tex }) => (plain ? `$${escape(tex)}$` : mathHtml(tex, false))
 			},
 			{
 				name: 'cite',

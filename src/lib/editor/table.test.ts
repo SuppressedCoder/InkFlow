@@ -1,12 +1,15 @@
+import { getSchema } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { plainText } from '#lib/canvas/page-doc.ts';
-import { textSchema } from './schema.ts';
-import { emptyTable, hasTable, scaleTables } from './table.ts';
+import { emptyTable, hasTable, scaleTables, tableNodes } from './table.ts';
+
+const schema = getSchema([StarterKit, ...tableNodes]);
 
 const load = (content: Record<string, unknown>) =>
-	prosemirrorJSONToYXmlFragment(textSchema, content, new Y.Doc().getXmlFragment('body'));
+	prosemirrorJSONToYXmlFragment(schema, content, new Y.Doc().getXmlFragment('body'));
 const cell = (type: string, ...lines: string[]) => ({
 	type,
 	content: lines.map((text) => ({ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] }))
