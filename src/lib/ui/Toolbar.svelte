@@ -2,6 +2,7 @@
 	import Eraser from '@lucide/svelte/icons/eraser';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Lasso from '@lucide/svelte/icons/lasso';
+	import MousePointer from '@lucide/svelte/icons/mouse-pointer-2';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Redo from '@lucide/svelte/icons/redo-2';
 	import Trash from '@lucide/svelte/icons/trash-2';
@@ -37,6 +38,15 @@
 	{#if edited && editingPen !== null}
 		{@render penOptions(editingPen, edited)}
 	{/if}
+	<button
+		class="tool"
+		title="Select, move, and resize (V)"
+		aria-label="Select"
+		aria-pressed={tools.current === 'select'}
+		onclick={() => (tools.current = 'select')}
+	>
+		<MousePointer size={19} />
+	</button>
 	<button
 		class="tool"
 		title="Type (T)"
@@ -89,7 +99,7 @@
 	</button>
 	<button
 		class="tool"
-		title="Select with a lasso (L)"
+		title="Lasso: draw a loop around things (L)"
 		aria-label="Lasso"
 		aria-pressed={tools.current === 'lasso'}
 		onclick={() => (tools.current = 'lasso')}
@@ -229,12 +239,14 @@
 	.pens {
 		display: flex;
 		align-self: stretch;
-		margin: 0 4px;
-		overflow: clip;
-		overflow-clip-margin: 14px;
-		clip-path: inset(-14px -4px 0);
+		min-width: 60px;
+		margin: -14px 0 0;
+		padding: 14px 4px 0;
+		overflow: auto hidden;
+		scrollbar-width: none;
 	}
 	.pen {
+		flex: none;
 		width: 30px;
 		padding: 0 3px;
 		transform: translateY(12px);

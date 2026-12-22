@@ -276,6 +276,12 @@
 	.page[data-cursor='lasso'] {
 		cursor: crosshair;
 	}
+	.page[data-cursor='select'] {
+		cursor: default;
+	}
+	.page:is([data-cursor='select'], [data-cursor='text']) .placed img {
+		cursor: move;
+	}
 	.page[data-cursor='eraser'] {
 		cursor: none;
 	}

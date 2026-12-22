@@ -16,11 +16,13 @@
 
 	let {
 		onnewpage,
+		onhide,
 		top,
 		study,
 		foot
 	}: {
 		onnewpage: (section: string, parent?: string) => void;
+		onhide: () => void;
 		top?: Snippet;
 		study?: Snippet;
 		foot?: Snippet;
@@ -258,7 +260,7 @@
 			class="icon"
 			title="Hide the sidebar (Ctrl+\)"
 			aria-label="Hide the sidebar"
-			onclick={() => settings.set('ui.rail', false)}
+			onclick={onhide}
 		>
 			<PanelLeft size={18} />
 		</button>

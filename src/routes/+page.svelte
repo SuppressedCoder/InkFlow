@@ -46,6 +46,25 @@
 	let seed = $state.raw<ReturnType<typeof markedText>>(null);
 	let studying = $state.raw<Scope | null>(null);
 	let quiz = $state.raw<Quiz | null>(null);
+	let windowWidth = $state(innerWidth);
+	/** Too narrow for the sidebar to sit beside the page, so it slides over it. */
+	const narrow = $derived(windowWidth < 760);
+	/** Held upright, a tablet has room beside the page for the sidebar or a panel, not both. */
+	const crowded = $derived(windowWidth < 1080 && !!side && !!library.page && !library.dashboard);
+	let drawer = $state(false);
+	const rail = $derived(narrow ? drawer : settings.get('ui.rail') && !crowded);
+	function showRail(show: boolean) {
+		if (narrow) drawer = show;
+		else {
+			if (show && crowded) side = null;
+			settings.set('ui.rail', show);
+		}
+	}
+	$effect(() => {
+		// Choosing a page, the study page, or a panel is what the drawer was opened for.
+		void [library.pageId, library.dashboard, side];
+		drawer = false;
+	});
 	const fullWindow = $derived(!!studying || !!quiz);
 	const claude = $derived(settings.get('ai.on'));
 	const close = () => (dialog = null);
@@ -84,10 +103,10 @@
 		{ label: 'Flashcards for this page', icon: Cards, keys: 'Ctrl+Shift+K', run: newCard },
 		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
 		{
-			label: settings.get('ui.rail') ? 'Hide the sidebar' : 'Show the sidebar',
+			label: rail ? 'Hide the sidebar' : 'Show the sidebar',
 			icon: PanelLeft,
 			keys: 'Ctrl+\\',
-			run: () => settings.set('ui.rail', !settings.get('ui.rail'))
+			run: () => showRail(!rail)
 		},
 		{
 			label: settings.dark ? 'Switch to light' : 'Switch to dark',
@@ -140,7 +159,7 @@
 		else if (mod && (key === 'k' || key === 'f')) dialog = 'finder';
 		else if (mod && key === 'j' && claude) side = side === 'claude' ? null : 'claude';
 		else if (mod && key === ',') dialog = 'settings';
-		else if (mod && key === '\\') settings.set('ui.rail', !settings.get('ui.rail'));
+		else if (mod && key === '\\') showRail(!rail);
 		else if (!(controller && onCanvas(e) && canvasKey(e, controller))) return;
 		e.preventDefault();
 		e.stopPropagation();
@@ -169,6 +188,7 @@
 </script>
 
 <svelte:window
+	bind:innerWidth={windowWidth}
 	onfocus={() => attempt(ready.then(catchUp))}
 	onkeydowncapture={keydown}
 	onkeyup={(e) => e.key === ' ' && controller?.holdSpace(false)}
@@ -182,8 +202,11 @@
 
 {#await ready then}
 	<div class="app">
-		{#if settings.get('ui.rail')}
-			<Rail onnewpage={(section, parent) => attempt(newPage(section, parent))}>
+		{#if rail}
+			{#if narrow}
+				<button class="shade" aria-label="Hide the sidebar" onclick={() => showRail(false)}></button>
+			{/if}
+			<Rail onhide={() => showRail(false)} onnewpage={(section, parent) => attempt(newPage(section, parent))}>
 				{#snippet top()}
 					<button class="new" onclick={() => attempt(newPage())} disabled={!library.sectionId}>
 						<FilePlus size={16} /> New page
@@ -289,12 +312,12 @@
 					</div>
 				{/if}
 			{/key}
-			{#if !settings.get('ui.rail')}
+			{#if !rail}
 				<button
 					class="icon show-rail"
 					title="Show the sidebar (Ctrl+\)"
 					aria-label="Show the sidebar"
-					onclick={() => settings.set('ui.rail', true)}><PanelLeft size={18} /></button
+					onclick={() => showRail(true)}><PanelLeft size={18} /></button
 				>
 			{/if}
 			{#if library.page && !library.dashboard}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
@@ -401,8 +424,21 @@
 		pointer-events: none;
 	}
 	.app {
+		position: relative;
 		display: flex;
 		height: 100%;
+	}
+	.shade {
+		position: absolute;
+		z-index: 11;
+		inset: 0;
+		background: rgb(0 0 0 / 0.25);
+	}
+	.shade + :global(nav) {
+		position: absolute;
+		z-index: 12;
+		max-width: calc(100% - 48px);
+		box-shadow: var(--shadow);
 	}
 	main {
 		position: relative;

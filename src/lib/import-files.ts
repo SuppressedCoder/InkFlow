@@ -56,7 +56,7 @@ export async function importFiles(
 		}
 	}
 	if (images.length > 0) {
-		tools.current = 'lasso';
+		tools.current = 'select';
 		controller.select(images);
 	}
 }

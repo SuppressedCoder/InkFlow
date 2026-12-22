@@ -67,6 +67,19 @@
 		border-left: 1px solid var(--line);
 		background: var(--rail);
 	}
+	@media (max-width: 600px) {
+		.panel {
+			position: absolute;
+			z-index: 15;
+			inset: 0;
+			width: auto !important;
+			max-width: none;
+			border: 0;
+		}
+		.edge {
+			display: none;
+		}
+	}
 	.edge {
 		position: absolute;
 		z-index: 2;

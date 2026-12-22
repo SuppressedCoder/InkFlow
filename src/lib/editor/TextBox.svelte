@@ -73,6 +73,7 @@
 		const link = (e.target as Element).closest('a');
 		if (!link) return;
 		e.preventDefault();
+		if (tools.current === 'select') return;
 		if (editing && !(e.ctrlKey || e.metaKey)) return;
 		void openLink(link.href);
 	}
@@ -92,7 +93,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-	class={['box', { editing, reachable: tools.current === 'text', auto: object.w === null }]}
+	class={['box', { editing, reachable: tools.current === 'text', movable: tools.current === 'select', auto: object.w === null }]}
 	bind:this={box}
 	{style}
 	data-object={id}
@@ -126,6 +127,10 @@
 	}
 	.box.reachable {
 		pointer-events: auto;
+	}
+	.box.movable:not(.editing) {
+		pointer-events: auto;
+		cursor: move;
 	}
 	.box.auto {
 		width: max-content;

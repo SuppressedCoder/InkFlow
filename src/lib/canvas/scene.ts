@@ -182,6 +182,12 @@ export class Scene implements TileSource {
 		return text ?? found.at(-1);
 	}
 
+	/** The topmost thing at a point, with ink a little easier to hit than it looks. */
+	objectAt(at: Point, reach: number): { id: string; object: PageObject } | undefined {
+		const ink = this.inkAt(at, reach).at(-1);
+		return ink ? { id: ink, object: this.get(ink)! } : this.placedAt(at);
+	}
+
 	textAt(at: Point): { id: string; object: TextObject } | undefined {
 		const found = this.placedAt(at);
 		return found?.object.t === 'text' ? { id: found.id, object: found.object } : undefined;

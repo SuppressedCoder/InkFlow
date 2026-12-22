@@ -89,7 +89,7 @@
 		{/each}
 		{#if list?.length === 0 && !problem}
 			<p>
-				Claude writes questions about this page. Lasso a part of it first to be quizzed on that part
+				Claude writes questions about this page. Select a part of it first to be quizzed on that part
 				only.
 			</p>
 		{/if}
