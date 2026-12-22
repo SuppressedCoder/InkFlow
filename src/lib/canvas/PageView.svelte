@@ -15,6 +15,7 @@
 
 	export function storageFor(id: string): Storage {
 		return {
+			id,
 			async load() {
 				return (await call('page_load', { id })).updates.map(fromBase64);
 			},

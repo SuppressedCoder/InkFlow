@@ -1,0 +1,24 @@
+[package]
+name = "inkflow-sync"
+description = "Keeps one person's devices the same, through a Supabase project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+inkflow-core.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { workspace = true, features = ["fs", "io-util", "net"] }
+tokio-util = { version = "0.7", features = ["io"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+dev-cloud = { path = "../dev-cloud" }
+rusqlite = "0.44"
+tempfile = "3"
+yrs = "0.28"

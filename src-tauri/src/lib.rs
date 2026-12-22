@@ -1,5 +1,6 @@
 mod ai;
 mod claude_app;
+mod sync;
 mod update;
 
 use std::sync::Arc;
@@ -16,10 +17,16 @@ type SharedCore = Arc<Core>;
 #[tauri::command]
 async fn invoke_core(
     core: State<'_, SharedCore>,
+    sync: State<'_, sync::SharedSync>,
     request: Request,
 ) -> Result<serde_json::Value, Error> {
     let core = core.inner().clone();
-    blocking(move || core.handle(request)).await
+    let changes = request.is_change();
+    let done = blocking(move || core.handle(request)).await;
+    if let Some(sync) = sync.as_ref().filter(|_| changes && done.is_ok()) {
+        sync.nudge();
+    }
+    done
 }
 
 /// Imports a file whose bytes are the request body. The name and type come as headers.
@@ -79,14 +86,24 @@ fn percent_decode(text: &str) -> String {
 }
 
 /// Answers `inkflow://localhost/<hash>` with the file of that name.
-fn serve_asset(core: &Core, request: &tauri::http::Request<Vec<u8>>) -> Response<Vec<u8>> {
+fn serve_asset(
+    core: &Core,
+    sync: &sync::SharedSync,
+    request: &tauri::http::Request<Vec<u8>>,
+) -> Response<Vec<u8>> {
     let range = request
         .headers()
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok());
-    let found = core
-        .locate_asset(request.uri().path().trim_start_matches('/'))
-        .and_then(|(asset, path)| assets::read(&asset, &path, range));
+    let hash = request.uri().path().trim_start_matches('/');
+    let mut located = core.locate_asset(hash);
+    // A file from another device is fetched when a page first shows it.
+    if let (Err(_), Some(sync)) = (&located, sync) {
+        if tauri::async_runtime::block_on(sync.file(hash)).is_ok() {
+            located = core.locate_asset(hash);
+        }
+    }
+    let found = located.and_then(|(asset, path)| assets::read(&asset, &path, range));
     let response = match found {
         Ok(slice) => {
             let mut builder = Response::builder()
@@ -137,6 +154,7 @@ pub fn run() {
             let core = Arc::new(Core::open(root)?);
             app.manage(core.clone());
             app.manage(ai::start(core.clone()));
+            app.manage(sync::start(core.clone()));
             update::start(app.handle())?;
             std::thread::spawn(move || {
                 if let Err(e) = backup::run_daily(core.root()) {
@@ -147,8 +165,9 @@ pub fn run() {
         })
         .register_asynchronous_uri_scheme_protocol("inkflow", |ctx, request, responder| {
             let core = ctx.app_handle().state::<SharedCore>().inner().clone();
+            let sync = ctx.app_handle().state::<sync::SharedSync>().inner().clone();
             tauri::async_runtime::spawn_blocking(move || {
-                responder.respond(serve_asset(&core, &request));
+                responder.respond(serve_asset(&core, &sync, &request));
             });
         })
         .invoke_handler(tauri::generate_handler![
@@ -161,6 +180,12 @@ pub fn run() {
             ai::ai_has_key,
             ai::ai_set_key,
             claude_app::connect_claude_app,
+            sync::sync_status,
+            sync::sync_watch,
+            sync::sync_send_mail,
+            sync::sync_sign_in,
+            sync::sync_sign_out,
+            sync::sync_nudge,
             update::update_on,
             update::update_fetch,
             update::update_install

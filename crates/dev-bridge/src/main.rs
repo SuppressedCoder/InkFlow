@@ -11,9 +11,10 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use inkflow_ai::{Ai, Ask, CardDraft, KeyStore, Make, QuizDraft};
 use inkflow_core::{assets, Core, Error, Request};
+use inkflow_sync::{Project, Sync};
 use serde_json::json;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use tower_http::cors::CorsLayer;
@@ -32,11 +33,58 @@ impl From<Error> for Failure {
     }
 }
 
+type SharedSync = Option<Arc<Sync>>;
+
 async fn invoke(
     State(core): State<Arc<Core>>,
+    Extension(sync): Extension<SharedSync>,
     Json(request): Json<Request>,
 ) -> Result<Json<serde_json::Value>, Failure> {
-    Ok(Json(core.handle(request)?))
+    let changes = request.is_change();
+    let done = core.handle(request)?;
+    if let Some(sync) = sync.filter(|_| changes) {
+        sync.nudge();
+    }
+    Ok(Json(done))
+}
+
+/// The same commands as `src-tauri/src/sync.rs`, by name.
+async fn sync_command(
+    Extension(sync): Extension<SharedSync>,
+    Path(name): Path<String>,
+    Json(args): Json<serde_json::Value>,
+) -> Response {
+    let Some(sync) = sync else {
+        return Json(json!(null)).into_response();
+    };
+    let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
+    let done = match name.as_str() {
+        "status" => return Json(json!(sync.status())).into_response(),
+        "watch" => {
+            let mut events = sync.events();
+            let (send, receive) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                while let Ok(event) = events.recv().await {
+                    let line = format!("{}\n", json!(event));
+                    if send.send(Ok::<_, Infallible>(line)).is_err() {
+                        break;
+                    }
+                }
+            });
+            return Body::from_stream(UnboundedReceiverStream::new(receive)).into_response();
+        }
+        "send_mail" => sync.send_mail(&text("email")).await,
+        "sign_in" => sync.sign_in(&text("email"), &text("code")).await,
+        "sign_out" => sync.sign_out().await,
+        _ => {
+            sync.nudge();
+            Ok(())
+        }
+    };
+    match done {
+        Ok(()) => Json(json!(null)).into_response(),
+        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, Json(e)).into_response(),
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -55,9 +103,13 @@ async fn upload(
 
 async fn asset(
     State(core): State<Arc<Core>>,
+    Extension(sync): Extension<SharedSync>,
     Path(hash): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, Failure> {
+    if let (Err(_), Some(sync)) = (core.locate_asset(&hash), sync) {
+        let _ = sync.file(&hash).await;
+    }
     let (asset, path) = core.locate_asset(&hash)?;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     let slice = assets::read(&asset, &path, range)?;
@@ -156,6 +208,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[tokio::main]
 async fn serve(root: String, port: u16) -> Result<(), Box<dyn std::error::Error>> {
     let core = Arc::new(Core::open(&root)?);
+    let sync = Project::configured().map(|project| {
+        Arc::new(Sync::new(
+            core.clone(),
+            project,
+            Box::<MemoryKeys>::default(),
+        ))
+    });
+    if let Some(sync) = sync.clone() {
+        tokio::spawn(async move { sync.run().await });
+    }
     let ai = Ai::new(core.clone(), Box::<MemoryKeys>::default())
         .with_base_url(std::env::var("INKFLOW_CLAUDE_URL").ok());
     let ai_routes = Router::new()
@@ -170,8 +232,10 @@ async fn serve(root: String, port: u16) -> Result<(), Box<dyn std::error::Error>
         .route("/invoke", post(invoke))
         .route("/asset", post(upload))
         .route("/asset/{hash}", get(asset))
+        .route("/sync/{name}", post(sync_command))
         .with_state(core)
         .merge(ai_routes)
+        .layer(Extension(sync))
         .layer(DefaultBodyLimit::max(1 << 30))
         .layer(CorsLayer::permissive().expose_headers([
             header::CONTENT_RANGE,

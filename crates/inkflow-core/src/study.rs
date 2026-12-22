@@ -72,7 +72,7 @@ pub fn finish_quiz(conn: &Connection, quiz_id: &str, answers: &[bool]) -> Result
 pub fn add_time(conn: &Connection, device: &str, page_id: &str, day: &str, ms: i64) -> Result<()> {
     conn.prepare_cached(
         "INSERT INTO study_time (day, page_id, device, ms) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT DO UPDATE SET ms = ms + excluded.ms",
+         ON CONFLICT DO UPDATE SET ms = ms + excluded.ms, synced = 0",
     )?
     .execute(params![day, page_id, device, ms.clamp(0, 3_600_000)])?;
     Ok(())
@@ -112,7 +112,7 @@ pub fn stats(conn: &Connection, past: &[i64], ahead: &[i64], since_day: &str) ->
 
     let mut answers = vec![0; past.len() - 1];
     let mut done = conn.prepare_cached(
-        "SELECT reviewed_at, 1 FROM review_log WHERE reviewed_at >= ?1 AND reviewed_at < ?2
+        "SELECT reviewed_at, 1 FROM review_log WHERE undone = 0 AND reviewed_at >= ?1 AND reviewed_at < ?2
          UNION ALL
          SELECT taken_at, total FROM quiz_result WHERE taken_at >= ?1 AND taken_at < ?2",
     )?;

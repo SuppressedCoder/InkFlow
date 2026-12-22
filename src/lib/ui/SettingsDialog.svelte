@@ -4,9 +4,11 @@
 	import KeyForm from '#lib/claude/KeyForm.svelte';
 	import { call, hasClaudeKey, setClaudeKey } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
+	import { sync } from '#lib/sync.svelte.ts';
 	import { updates } from '#lib/updates.svelte.ts';
 	import Dialog from './Dialog.svelte';
 	import Papers from './Papers.svelte';
+	import SyncSettings from './SyncSettings.svelte';
 	import { attempt } from './toast.svelte.ts';
 
 	let { onclose, onpentest }: { onclose: () => void; onpentest: () => void } = $props();
@@ -116,6 +118,12 @@
 			<div class="key"><ClaudeApp /></div>
 		{/if}
 	</section>
+	{#if sync.status}
+		<section>
+			<h3>Sync</h3>
+			<SyncSettings status={sync.status} />
+		</section>
+	{/if}
 	{#if updates.version}
 		<section>
 			<h3>Updates</h3>

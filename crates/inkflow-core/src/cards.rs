@@ -172,13 +172,17 @@ pub fn review(
 pub fn unreview(conn: &mut Connection, clock: &Clock, id: &str) -> Result<Card> {
     let last: Option<(String, String)> = conn
         .query_row(
-            "SELECT id, before FROM review_log WHERE card_id = ?1 ORDER BY id DESC LIMIT 1",
+            "SELECT id, before FROM review_log WHERE card_id = ?1 AND undone = 0
+             ORDER BY id DESC LIMIT 1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
     let (log, before) = last.ok_or(Error::NotFound)?;
     tree::patch(conn, clock, Table::Card, id, serde_json::from_str(&before)?)?;
-    conn.execute("DELETE FROM review_log WHERE id = ?1", [log])?;
+    conn.execute(
+        "UPDATE review_log SET undone = 1, synced = 0 WHERE id = ?1",
+        [log],
+    )?;
     get(conn, id)
 }

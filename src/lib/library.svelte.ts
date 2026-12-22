@@ -50,6 +50,12 @@ class Library {
 	/** Reads the tree again after something outside the UI changed it. */
 	async reload(): Promise<void> {
 		this.rows = await call('tree_load', {});
+		// The open page may have been deleted on another device.
+		if (this.pageId && !this.reachable(this.pageId)) {
+			const next = this.firstPage();
+			if (next && !this.dashboard) this.open(next);
+			else this.pageId = next ?? null;
+		}
 	}
 
 	private async createStarter(): Promise<void> {

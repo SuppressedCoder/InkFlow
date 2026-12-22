@@ -42,6 +42,10 @@ cargo build -p dev-bridge && npm run test:ui   # needs `npx playwright install c
 | `src-tauri/` | The desktop app around the core |
 | `crates/dev-bridge/` | Serves the core to a browser during development |
 
+## Sync
+
+See [docs/sync.md](docs/sync.md). Its tests need Postgres; `.github/workflows/checks.yml` shows how.
+
 ## Release it
 
 See [docs/releasing.md](docs/releasing.md).

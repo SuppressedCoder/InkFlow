@@ -32,6 +32,8 @@ jobs:
     name: Rust format, lints, and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      INKFLOW_TEST_POSTGRES: host=localhost user=postgres password=test
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
@@ -39,12 +41,18 @@ jobs:
       - run: cargo fmt --all --check
       # The app window needs WebKit on Linux, so it is checked by the Windows build instead.
       - run: cargo clippy --workspace --exclude inkflow --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --exclude inkflow --locked
+      # Sync is tested on a real database, because its rules about who may read what live there.
+      - run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "alter role postgres password 'test'"
+      - run: cargo test --workspace --exclude inkflow --locked -- --include-ignored
 
   behavior:
     name: UI behavior in a browser
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      INKFLOW_TEST_POSTGRES: host=localhost user=postgres password=test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,9 +61,13 @@ jobs:
           cache: npm
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build -p dev-bridge --locked
+      - run: cargo build -p dev-bridge -p dev-cloud --locked
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # Sync is tested on a real database, because its rules about who may read what live there.
+      - run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "alter role postgres password 'test'"
       - run: npm run test:ui
       - uses: actions/upload-artifact@v4
         if: failure()

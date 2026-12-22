@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeClaude } from './fake-claude.ts';
 
-const BINARY = join(import.meta.dirname, '../target/debug/dev-bridge');
+const BINARIES = join(import.meta.dirname, '../target/debug');
 
 function freePort(): Promise<number> {
 	return new Promise((resolve, reject) => {
@@ -93,7 +93,7 @@ export class App {
 
 	/** Uses the library as the Claude app does, through a second program. Gives each answer's text. */
 	async asClaudeApp(calls: [tool: string, args: (last: string) => object][]): Promise<string[]> {
-		const connector = spawn(BINARY, ['mcp', this.library], { stdio: ['pipe', 'pipe', 'inherit'] });
+		const connector = spawn(join(BINARIES, 'dev-bridge'), ['mcp', this.library], { stdio: ['pipe', 'pipe', 'inherit'] });
 		const lines = createInterface({ input: connector.stdout })[Symbol.asyncIterator]();
 		const send = (message: object) =>
 			connector.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
@@ -121,6 +121,56 @@ export class App {
 	}
 }
 
+interface Options {
+	rail: boolean;
+	claudeUrl: string;
+	/** The server to sync with. Sync is left out of the app without it. */
+	syncUrl?: string;
+}
+
+/** Runs a program from this repository until it prints its first line, which it gives back. */
+export async function start(
+	name: string,
+	args: string[],
+	env: Record<string, string> = {}
+): Promise<{ line: string; stop: () => void }> {
+	const child = spawn(join(BINARIES, name), args, {
+		stdio: ['ignore', 'pipe', 'inherit'],
+		env: { ...process.env, ...env }
+	});
+	const line = await new Promise<string>((resolve, reject) => {
+		child.stdout.once('data', (data) => resolve(String(data).trim()));
+		child.once('error', reject);
+		child.once('exit', (code) => reject(new Error(`${name} stopped with code ${code}`)));
+	});
+	return { line, stop: () => child.kill() };
+}
+
+/** Opens InkFlow in a page, on a new library. */
+export async function launch(page: Page, options: Options): Promise<{ app: App; close: () => Promise<void> }> {
+	const library = await mkdtemp(join(tmpdir(), 'inkflow-test-'));
+	const port = await freePort();
+	const { stop } = await start('dev-bridge', [library, String(port)], {
+		INKFLOW_CLAUDE_URL: options.claudeUrl,
+		...(options.syncUrl && { INKFLOW_SYNC_URL: options.syncUrl })
+	});
+	const bridge = `http://127.0.0.1:${port}`;
+	await page.addInitScript((url) => Object.assign(globalThis, { INKFLOW_BRIDGE: url }), bridge);
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	const app = new App(page, bridge, library);
+	await app.call('setting_set', { key: 'ui.rail', value: options.rail });
+	await app.open();
+	const close = async () => {
+		// The app goes first, or it would report that the bridge is gone.
+		await page.goto('about:blank');
+		stop();
+		await rm(library, { recursive: true, force: true });
+		expect(errors).toEqual([]);
+	};
+	return { app, close };
+}
+
 export const test = base.extend<{ app: App; rail: boolean; claude: FakeClaude }>({
 	claude: async ({}, use) => {
 		const claude = await FakeClaude.start();
@@ -130,30 +180,9 @@ export const test = base.extend<{ app: App; rail: boolean; claude: FakeClaude }>
 	/** The sidebar is hidden unless a test is about it, so canvas positions stay simple. */
 	rail: [false, { option: true }],
 	app: async ({ page, rail, claude }, use) => {
-		const library = await mkdtemp(join(tmpdir(), 'inkflow-test-'));
-		const port = await freePort();
-		const process = spawn(BINARY, [library, String(port)], {
-			stdio: ['ignore', 'pipe', 'inherit'],
-			env: { ...globalThis.process.env, INKFLOW_CLAUDE_URL: claude.url }
-		});
-		await new Promise<void>((resolve, reject) => {
-			process.stdout.once('data', () => resolve());
-			process.once('error', reject);
-			process.once('exit', (code) => reject(new Error(`The bridge stopped with code ${code}`)));
-		});
-		const bridge = `http://127.0.0.1:${port}`;
-		await page.addInitScript((url) => Object.assign(globalThis, { INKFLOW_BRIDGE: url }), bridge);
-		const errors: string[] = [];
-		page.on('pageerror', (e) => errors.push(e.message));
-		const app = new App(page, bridge, library);
-		await app.call('setting_set', { key: 'ui.rail', value: rail });
-		await app.open();
+		const { app, close } = await launch(page, { rail, claudeUrl: claude.url });
 		await use(app);
-		// The app goes first, or it would report that the bridge is gone.
-		await page.goto('about:blank');
-		process.kill();
-		await rm(library, { recursive: true, force: true });
-		expect(errors).toEqual([]);
+		await close();
 	}
 });
 export { expect };

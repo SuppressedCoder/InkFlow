@@ -2,7 +2,7 @@
 //! read/patch path so that per-field clocks and sync work the same for each.
 
 use rusqlite::types::{Value as Sql, ValueRef};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -123,7 +123,7 @@ fn to_sql(value: &Value) -> Sql {
     }
 }
 
-fn to_json(value: ValueRef<'_>) -> Value {
+pub(crate) fn to_json(value: ValueRef<'_>) -> Value {
     match value {
         ValueRef::Null | ValueRef::Blob(_) => Value::Null,
         ValueRef::Integer(i) => json!(i),
@@ -205,7 +205,7 @@ pub fn patch(
 }
 
 /// Inserts an empty row whose required columns are placeholders until fields are written.
-fn insert_stub(tx: &Transaction<'_>, table: Table, id: &str) -> Result<()> {
+pub(crate) fn insert_stub(tx: &Connection, table: Table, id: &str) -> Result<()> {
     let mut columns = vec!["id", "created_at", "updated_at"];
     columns.extend(table.required());
     let blanks = vec!["''"; table.required().len()].join(", ");
@@ -218,8 +218,8 @@ fn insert_stub(tx: &Transaction<'_>, table: Table, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn write_fields(
-    tx: &Transaction<'_>,
+pub(crate) fn write_fields(
+    tx: &Connection,
     table: Table,
     id: &str,
     fields: &Fields,
@@ -257,7 +257,12 @@ fn write_fields(
 }
 
 /// Rejects moving a page or section group inside itself.
-fn check_no_cycle(conn: &Connection, table: Table, id: &str, fields: &Fields) -> Result<()> {
+pub(crate) fn check_no_cycle(
+    conn: &Connection,
+    table: Table,
+    id: &str,
+    fields: &Fields,
+) -> Result<()> {
     let column = match table {
         Table::Page => "parent_page_id",
         Table::SectionGroup => "parent_group_id",
