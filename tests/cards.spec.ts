@@ -33,9 +33,11 @@ test('marked words become a card that can be studied', async ({ app }) => {
 	await expect(study).toContainText('water moving through a membrane');
 	await page.keyboard.press('4');
 	// A new card that was only just learned comes back in the same sitting.
-	for (const key of ['Space', '3', 'Space', '3']) {
-		await page.keyboard.press(key);
-		await page.waitForTimeout(80);
+	for (const wait of ['10 min', /\d+ days/]) {
+		await expect(study.getByRole('button', { name: 'Show answer' })).toBeVisible();
+		await page.keyboard.press('Space');
+		await expect(study.getByRole('button', { name: /^Good/ })).toContainText(wait);
+		await page.keyboard.press('3');
 	}
 	await expect(study).toContainText('3 answers, 100% remembered');
 	await page.keyboard.press('Escape');
