@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Crop from '@lucide/svelte/icons/crop';
 	import Copy from '@lucide/svelte/icons/copy';
 	import Files from '@lucide/svelte/icons/files';
 	import Trash from '@lucide/svelte/icons/trash-2';
@@ -73,6 +74,14 @@
 			{#if kinds.has('pdf') && controller.selection.size === 1}
 				<button title="Select every page of this PDF" onclick={() => controller.selectWholePdf()}>
 					<Files size={17} /> All pages
+				</button>
+			{/if}
+			{#if controller.selectedImage}
+				<button
+					title="Crop (Enter)"
+					onclick={() => controller.selectedImage && controller.startCrop(controller.selectedImage)}
+				>
+					<Crop size={17} /> Crop
 				</button>
 			{/if}
 			<button title="Duplicate" aria-label="Duplicate" onclick={() => controller.duplicate()}>

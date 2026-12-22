@@ -47,6 +47,8 @@
 	import { readUnreadText } from '#lib/pdf/text.ts';
 	import type { Rect } from './geometry.ts';
 	import { PageController, type Shift } from './controller.svelte.ts';
+	import CropFrame from './CropFrame.svelte';
+	import { WHOLE } from './crop.ts';
 	import SelectionFrame from './SelectionFrame.svelte';
 
 	let {
@@ -99,6 +101,7 @@
 			window.removeEventListener('blur', saveNow);
 			window.removeEventListener('pagehide', saveNow);
 			if (!own) return;
+			own.finishCrop();
 			views.set(id, own.camera);
 			const { page: doc } = own;
 			if (opened === own) opened = null;
@@ -151,6 +154,19 @@
 		return `${size};transform:translate(${x}px,${y}px)`;
 	}
 
+	/** The whole picture, placed so that the cropped part fills its frame. */
+	function pictureStyle({ crop }: ImageObject): string {
+		const { x, y, w, h } = crop ?? WHOLE;
+		return `width:${100 / w}%;height:${100 / h}%;left:${(-x / w) * 100}%;top:${(-y / h) * 100}%`;
+	}
+
+	/** While a picture is cropped, all of it shows. */
+	function shown(id: string, object: ImageObject | PdfObject): ImageObject | PdfObject {
+		const cropping = controller?.cropping;
+		if (cropping?.id !== id || object.t !== 'image') return object;
+		return { ...object, ...cropping.full, crop: null };
+	}
+
 	const outline = ({ x, y, w, h }: Rect) =>
 		`width:${w + 12}px;height:${h + 12}px;transform:translate(${x - 6}px,${y - 6}px)`;
 
@@ -192,18 +208,20 @@
 				{#if item.object.t === 'text'}
 					<TextBox id={item.id} object={item.object} {controller} shift={shiftOf(item.id)} />
 				{:else}
-					<div class="placed" data-object={item.id} style={frameOf(item.object, shiftOf(item.id))}>
-						{#if item.object.t === 'image'}
+					{const object = $derived(shown(item.id, item.object))}
+					<div class="placed" data-object={item.id} style={frameOf(object, shiftOf(item.id))}>
+						{#if object.t === 'image'}
 							<!-- crossorigin lets the picture be part of what Claude is shown. -->
 							<img
-								src={assetUrl(item.object.asset)}
+								src={assetUrl(object.asset)}
+								style={pictureStyle(object)}
 								alt=""
 								crossorigin="anonymous"
 								draggable="false"
 								decoding="async"
 							/>
 						{:else}
-							<PdfPage object={item.object} {controller} />
+							<PdfPage {object} {controller} />
 						{/if}
 					</div>
 				{/if}
@@ -242,7 +260,11 @@
 	<canvas bind:this={active}></canvas>
 	<canvas bind:this={wet}></canvas>
 	{#if controller}
-		<SelectionFrame {controller} />
+		{#if controller.cropping}
+			<CropFrame {controller} cropping={controller.cropping} />
+		{:else}
+			<SelectionFrame {controller} />
+		{/if}
 	{/if}
 </div>
 
@@ -328,11 +350,14 @@
 		top: 0;
 		left: 0;
 	}
-	.placed img {
-		display: block;
-		width: 100%;
-		height: 100%;
+	.placed:has(> img) {
+		overflow: hidden;
 		border-radius: 2px;
+	}
+	.placed img {
+		position: absolute;
+		display: block;
+		max-width: none;
 		user-select: none;
 	}
 	.heading {
