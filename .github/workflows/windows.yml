@@ -13,7 +13,8 @@ permissions:
 
 concurrency:
   group: windows-installer
-  cancel-in-progress: true
+  # A finished installer is worth more than the newest one, so let each build end.
+  cancel-in-progress: false
 
 jobs:
   build:
