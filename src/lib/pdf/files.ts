@@ -70,6 +70,8 @@ async function open(hash: string): Promise<PDFDocumentProxy> {
 			})
 			.catch((e) => {
 				console.error(e);
+				// pdf.js can't retry a read, so the file is opened afresh the next time.
+				files.delete(hash);
 				void task.destroy();
 			});
 	};

@@ -1,4 +1,6 @@
+import { DOMParser as ProseMirrorParser } from '@tiptap/pm/model';
 import { flushSync } from 'svelte';
+import { textSchema } from '#lib/editor/schema.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
@@ -263,6 +265,11 @@ export class PageController {
 			y: tall ? box.y - 40 / z : box.y + box.h / 2 - this.height / 2 / z,
 			z
 		});
+	}
+
+	/** Where the canvas is in the window. */
+	get screenRect(): DOMRect {
+		return this.canvases.root.getBoundingClientRect();
 	}
 
 	get center(): Point {
@@ -743,6 +750,16 @@ export class PageController {
 		const { x, y } = this.center;
 		const w = text.length > 60 ? 560 : null;
 		const copy = { t: 'text' as const, z: 0, x: x - (w ?? 120) / 2, y: y - 40, w, content };
+		this.insertCopies([copy], { x: 0, y: 0 });
+	}
+
+	/** Adds formatted text in a new box beside what is in view. */
+	insertHtml(html: string): void {
+		const holder = document.createElement('div');
+		holder.innerHTML = html;
+		const content = ProseMirrorParser.fromSchema(textSchema).parse(holder).toJSON();
+		const { x, y } = toPage(this.camera, { x: 60, y: 80 });
+		const copy = { t: 'text' as const, z: 0, x, y, w: 520, content };
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
 

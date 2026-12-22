@@ -3,7 +3,7 @@
 	import Collaboration from '@tiptap/extension-collaboration';
 	import type { PageController, Shift } from '#lib/canvas/controller.svelte.ts';
 	import type { TextObject } from '#lib/canvas/page-doc.ts';
-	import { desktop } from '#lib/ipc.ts';
+	import { openLink } from '#lib/open-link.ts';
 	import { tools } from '#lib/tools.svelte.ts';
 	import { untrack } from 'svelte';
 	import { renderText, textExtensions } from './schema.ts';
@@ -69,15 +69,12 @@
 		};
 	}
 
-	async function openLink(e: MouseEvent) {
+	function followLink(e: MouseEvent) {
 		const link = (e.target as Element).closest('a');
 		if (!link) return;
 		e.preventDefault();
 		if (editing && !(e.ctrlKey || e.metaKey)) return;
-		if (desktop) {
-			const { openUrl } = await import('@tauri-apps/plugin-opener');
-			await openUrl(link.href);
-		} else window.open(link.href, '_blank', 'noopener');
+		void openLink(link.href);
 	}
 
 	let widthFrom: { x: number; w: number } | null = null;
@@ -100,7 +97,7 @@
 	{style}
 	data-object={id}
 	data-ui={editing ? '' : undefined}
-	onclick={openLink}
+	onclick={followLink}
 >
 		{#if editing}
 			<div class="grip" title="Drag to move" onpointerdown={(e) => controller.startMove(e, id)}></div>

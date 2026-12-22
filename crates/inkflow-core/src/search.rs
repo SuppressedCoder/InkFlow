@@ -107,3 +107,24 @@ pub fn page_text(conn: &Connection, page_id: &str) -> Result<Vec<(String, String
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
+
+/// The objects of one page that share words with a question, best match first.
+pub fn rank_in_page(conn: &Connection, page_id: &str, question: &str) -> Result<Vec<String>> {
+    let words = question
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() > 2)
+        .map(|w| format!("\"{w}\"*"))
+        .collect::<Vec<_>>();
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = conn
+        .prepare_cached(
+            "SELECT d.object_id FROM search_index
+             JOIN search_doc d ON d.id = search_index.rowid
+             WHERE search_index MATCH ?1 AND d.page_id = ?2 ORDER BY bm25(search_index)",
+        )?
+        .query_map(params![words.join(" OR "), page_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids)
+}

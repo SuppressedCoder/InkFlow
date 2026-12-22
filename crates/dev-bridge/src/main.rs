@@ -2,15 +2,19 @@
 //!
 //! Usage: `dev-bridge <library folder> [port]`
 
-use std::sync::Arc;
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use inkflow_ai::{Ai, Ask, KeyStore};
 use inkflow_core::{assets, Core, Error, Request};
+use serde_json::json;
+use tokio_stream::wrappers::UnboundedReceiverStream;
 use tower_http::cors::CorsLayer;
 
 struct Failure(Error);
@@ -72,23 +76,84 @@ async fn asset(
     Ok(response)
 }
 
+/// Forgets the key when the bridge stops, so development never touches a real one.
+#[derive(Default)]
+struct MemoryKeys(Mutex<Option<String>>);
+
+impl KeyStore for MemoryKeys {
+    fn load(&self) -> Result<Option<String>, String> {
+        Ok(self.0.lock().map_err(|e| e.to_string())?.clone())
+    }
+    fn save(&self, key: Option<&str>) -> Result<(), String> {
+        *self.0.lock().map_err(|e| e.to_string())? = key.map(Into::into);
+        Ok(())
+    }
+}
+
+struct AiFailure(inkflow_ai::Error);
+
+impl IntoResponse for AiFailure {
+    fn into_response(self) -> Response {
+        (StatusCode::UNPROCESSABLE_ENTITY, Json(self.0)).into_response()
+    }
+}
+
+/// One JSON event per line, then `{"error": …}` if the question failed.
+async fn ai_ask(State(ai): State<Arc<Ai>>, Json(ask): Json<Ask>) -> Response {
+    let (send, receive) = tokio::sync::mpsc::unbounded_channel::<Result<String, Infallible>>();
+    tokio::spawn(async move {
+        let line = |value: serde_json::Value| {
+            let _ = send.send(Ok(format!("{value}\n")));
+        };
+        if let Err(error) = ai.ask(ask, |event| line(json!(event))).await {
+            line(json!({ "error": error }));
+        }
+    });
+    Body::from_stream(UnboundedReceiverStream::new(receive)).into_response()
+}
+
+async fn ai_stop(State(ai): State<Arc<Ai>>, Json(page): Json<String>) -> Json<()> {
+    ai.stop(&page);
+    Json(())
+}
+
+async fn ai_has_key(State(ai): State<Arc<Ai>>) -> Result<Json<bool>, AiFailure> {
+    ai.has_key().map(Json).map_err(AiFailure)
+}
+
+async fn ai_set_key(
+    State(ai): State<Arc<Ai>>,
+    Json(key): Json<Option<String>>,
+) -> Result<Json<()>, AiFailure> {
+    ai.set_key(key).await.map(Json).map_err(AiFailure)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let root = args.next().unwrap_or_else(|| ".dev-data".into());
     let port: u16 = args.next().map_or(Ok(4317), |p| p.parse())?;
     let core = Arc::new(Core::open(&root)?);
+    let ai = Ai::new(core.clone(), Box::<MemoryKeys>::default())
+        .with_base_url(std::env::var("INKFLOW_CLAUDE_URL").ok());
+    let ai_routes = Router::new()
+        .route("/ai/ask", post(ai_ask))
+        .route("/ai/stop", post(ai_stop))
+        .route("/ai/has_key", post(ai_has_key))
+        .route("/ai/set_key", post(ai_set_key))
+        .with_state(Arc::new(ai));
     let app = Router::new()
         .route("/invoke", post(invoke))
         .route("/asset", post(upload))
         .route("/asset/{hash}", get(asset))
+        .with_state(core)
+        .merge(ai_routes)
         .layer(DefaultBodyLimit::max(1 << 30))
         .layer(CorsLayer::permissive().expose_headers([
             header::CONTENT_RANGE,
             header::ACCEPT_RANGES,
             header::CONTENT_LENGTH,
-        ]))
-        .with_state(core);
+        ]));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     println!("Library {root} is served on http://127.0.0.1:{port}");
     axum::serve(listener, app).await?;

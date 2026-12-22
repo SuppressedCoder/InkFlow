@@ -3,6 +3,7 @@
 
 pub mod assets;
 pub mod backup;
+pub mod chats;
 pub mod clock;
 pub mod error;
 pub mod pages;
@@ -23,7 +24,10 @@ use clock::Clock;
 use pages::IndexChanges;
 use tree::{Fields, Table};
 
-const MIGRATIONS: [&str; 1] = [include_str!("schema.sql")];
+const MIGRATIONS: [&str; 2] = [
+    include_str!("schema.sql"),
+    include_str!("schema_2_chat.sql"),
+];
 
 pub struct Core {
     root: PathBuf,
@@ -68,6 +72,15 @@ pub enum Request {
     Search {
         query: String,
         limit: u32,
+    },
+    /// The newest chat of a page, or a fresh one.
+    ChatLoad {
+        page_id: String,
+        #[serde(default)]
+        fresh: bool,
+    },
+    AiCost {
+        since: i64,
     },
     AssetGet {
         hash: String,
@@ -150,6 +163,12 @@ impl Core {
             }
             Request::PageRecent { limit } => json!(pages::recent(&conn, limit)?),
             Request::Search { query, limit } => json!(search::query(&conn, &query, limit)?),
+            Request::ChatLoad { page_id, fresh } => json!(if fresh {
+                chats::create(&conn, &page_id)?
+            } else {
+                chats::latest(&conn, &page_id)?
+            }),
+            Request::AiCost { since } => json!(chats::cost_since(&conn, since)?),
             Request::AssetGet { hash } => json!(assets::get(&conn, &hash)?),
             Request::AssetSetText { hash, pages } => {
                 assets::set_text(&mut conn, &hash, &pages)?;

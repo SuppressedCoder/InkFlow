@@ -1,3 +1,5 @@
+mod ai;
+
 use std::sync::Arc;
 
 use inkflow_core::{assets, backup, Core, Error, Request};
@@ -132,6 +134,7 @@ pub fn run() {
             };
             let core = Arc::new(Core::open(root)?);
             app.manage(core.clone());
+            app.manage(ai::start(core.clone()));
             std::thread::spawn(move || {
                 if let Err(e) = backup::run_daily(core.root()) {
                     eprintln!("The daily backup failed: {e}");
@@ -145,7 +148,14 @@ pub fn run() {
                 responder.respond(serve_asset(&core, &request));
             });
         })
-        .invoke_handler(tauri::generate_handler![invoke_core, import_asset])
+        .invoke_handler(tauri::generate_handler![
+            invoke_core,
+            import_asset,
+            ai::ai_ask,
+            ai::ai_stop,
+            ai::ai_has_key,
+            ai::ai_set_key
+        ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
         eprintln!("InkFlow couldn't start: {e}");

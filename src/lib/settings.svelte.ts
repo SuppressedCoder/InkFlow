@@ -10,6 +10,11 @@ interface Values {
 	'ui.railWidth': number;
 	/** Ids of notebooks and section groups folded shut in the rail. */
 	'ui.folded': string[];
+	'ui.claudeWidth': number;
+	/** Shows everything that uses Claude. */
+	'ai.on': boolean;
+	/** Most dollars to spend on Claude in a month, or `none`. */
+	'ai.cap': number | 'none';
 	'page.last': string | null;
 	'page.template': Template;
 }
@@ -29,6 +34,9 @@ const DEFAULTS: Values = {
 	'ui.rail': true,
 	'ui.railWidth': 264,
 	'ui.folded': [],
+	'ui.claudeWidth': 380,
+	'ai.on': true,
+	'ai.cap': 5,
 	'page.last': null,
 	'page.template': 'blank'
 };
