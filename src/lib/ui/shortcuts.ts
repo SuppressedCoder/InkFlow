@@ -65,7 +65,8 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 
 function toolKey(key: string): boolean {
 	const number = Number(key);
-	if (key === 't') tools.current = 'text';
+	if (key === 'v') tools.current = 'select';
+	else if (key === 't') tools.current = 'text';
 	else if (key === 'p') tools.pickKind('pen');
 	else if (key === 'h') tools.pickKind('highlighter');
 	else if (key === 'e') tools.current = 'eraser';

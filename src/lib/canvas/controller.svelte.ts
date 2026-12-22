@@ -33,7 +33,8 @@ type Gesture =
 	| { kind: 'ink' }
 	| { kind: 'erase'; ids: Set<string>; last: Point }
 	| { kind: 'lasso' }
-	| { kind: 'move'; from: Point }
+	| { kind: 'move'; from: Point; moved: boolean }
+	| { kind: 'marquee'; from: Point }
 	| { kind: 'resize'; from: Point; box: Rect }
 	| { kind: 'pan'; last: Point }
 	| { kind: 'click'; from: Point; start: PointerEvent };
@@ -41,6 +42,8 @@ type Gesture =
 const HOME: Camera = { x: -72, y: -56, z: 1 };
 const ERASER_RADIUS = 9;
 const TAP_DISTANCE = 5;
+/** Below this width a page opens zoomed out, so a line of text fits. */
+const NARROW = 760;
 const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
 
 export const latency = new LatencyMeter();
@@ -53,6 +56,8 @@ export class PageController {
 	private canvases!: Canvases;
 
 	camera = $state.raw<Camera>(HOME);
+	/** False until the page has a view to go back to, or someone moves around. */
+	private viewed = false;
 	placed = $state.raw<{ id: string; object: Placed; box: Rect }[]>([]);
 	selection = $state.raw<ReadonlySet<string>>(new Set());
 	selectionBox = $state.raw<Rect | null>(null);
@@ -102,6 +107,7 @@ export class PageController {
 		const observer = new ResizeObserver(() => this.resize());
 		observer.observe(root);
 		this.resize();
+		if (!this.viewed) this.goHome();
 
 		const stop = new AbortController();
 		const on = <K extends keyof HTMLElementEventMap>(
@@ -118,6 +124,7 @@ export class PageController {
 		}
 		on('pointerup', (e) => this.up(e));
 		on('pointercancel', (e) => this.cancel(e));
+		on('dblclick', (e) => this.doubleClick(e));
 		on('pointerleave', () => (this.eraser = null));
 		on('wheel', (e) => this.wheel(e), { passive: false });
 		return () => {
@@ -233,6 +240,7 @@ export class PageController {
 			setTimeout(() => this.redraw(), 160);
 		}
 		this.camera = camera;
+		this.viewed = true;
 		this.placedStale = true;
 		this.redraw();
 	}
@@ -240,6 +248,7 @@ export class PageController {
 	/** Restores a view before the page is on screen. */
 	setCameraSilently(camera: Camera): void {
 		this.camera = camera;
+		this.viewed = true;
 	}
 
 	zoomTo(zoom: number): void {
@@ -247,7 +256,15 @@ export class PageController {
 	}
 
 	goHome(): void {
-		this.setCamera(HOME);
+		if (this.width >= NARROW) return this.setCamera(HOME);
+		let right = 1;
+		for (const [id, object] of this.scene.all()) {
+			if (object.t === 'pdf' || object.t === 'text') {
+				right = Math.max(right, object.x + this.scene.bounds(id)!.w);
+			}
+		}
+		const z = Math.max(0.6, Math.min(1, (this.width - 64) / right));
+		this.setCamera({ x: -48 / z, y: -56 / z, z });
 	}
 
 	/** An object that a search or a citation led to, outlined for a moment. */
@@ -330,8 +347,12 @@ export class PageController {
 		this.pointer = e.pointerId;
 		this.canvases.root.setPointerCapture(e.pointerId);
 
-		if (tool !== 'lasso' && this.selection.size > 0) this.select([]);
+		if (this.grab(e, tool, at)) return;
+		if (this.selection.size > 0 && !(tool === 'select' && e.shiftKey)) this.select([]);
 		switch (tool) {
+			case 'select':
+				this.gesture = { kind: 'marquee', from: at };
+				break;
 			case 'ink':
 				this.startInk(e);
 				break;
@@ -341,13 +362,8 @@ export class PageController {
 				this.eraseAlong(at, at);
 				break;
 			case 'lasso':
-				if (this.selectionBox && this.inBox(this.selectionBox, at)) {
-					this.gesture = { kind: 'move', from: at };
-				} else {
-					this.select([]);
-					this.gesture = { kind: 'lasso' };
-					this.lasso = [at];
-				}
+				this.gesture = { kind: 'lasso' };
+				this.lasso = [at];
 				break;
 			case 'pan':
 				this.gesture = { kind: 'pan', last: this.local(e) };
@@ -356,6 +372,34 @@ export class PageController {
 				this.gesture = { kind: 'click', from: this.local(e), start: e };
 				break;
 		}
+	}
+
+	/** Takes hold of what was pressed, so one drag selects and moves it. */
+	private grab(e: PointerEvent, tool: ToolName, at: Point): boolean {
+		const held = !!this.selectionBox && this.inBox(this.selectionBox, at);
+		const under = this.scene.objectAt(at, 6 / this.camera.z);
+		if (tool === 'select' && e.shiftKey) {
+			if (!under || under.object.t === 'pdf') return false;
+			const ids = new Set(this.selection);
+			if (!ids.delete(under.id)) ids.add(under.id);
+			this.select(ids);
+			return true;
+		}
+		// A finger never types or draws here, so it can always move what is selected.
+		const free = tool === 'select' || tool === 'lasso' || e.pointerType === 'touch';
+		if (!(held && free && tool !== 'pan')) {
+			const type = under?.object.t;
+			// A drag that starts on a PDF page picks up the notes written on it.
+			const wanted = tool === 'select' ? type && type !== 'pdf' : type === 'image';
+			// A pen may be writing on the picture, so with the Type tool only a mouse grabs it.
+			if (!wanted || !(tool === 'select' || (tool === 'text' && e.pointerType === 'mouse'))) {
+				return false;
+			}
+			if (!this.selection.has(under!.id)) this.select([under!.id]);
+		}
+		this.gesture = { kind: 'move', from: at, moved: false };
+		this.lastAt = this.local(e);
+		return true;
 	}
 
 	private inBox(box: Rect, at: Point): boolean {
@@ -399,7 +443,15 @@ export class PageController {
 			case 'lasso':
 				this.lasso = [...(this.lasso ?? []), ...coalesced(e).map((c) => this.at(c))];
 				break;
+			case 'marquee': {
+				const { from } = gesture;
+				this.lasso = [from, { x: at.x, y: from.y }, at, { x: from.x, y: at.y }];
+				break;
+			}
 			case 'move':
+				this.lastAt = this.local(e);
+				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
+				if (!gesture.moved) break;
 				this.preview({
 					dx: at.x - gesture.from.x,
 					dy: at.y - gesture.from.y,
@@ -456,7 +508,13 @@ export class PageController {
 			case 'lasso':
 				this.finishLasso();
 				break;
+			case 'marquee':
+				this.finishMarquee(gesture.from, this.at(e));
+				break;
 			case 'move':
+				if (gesture.moved) this.commitShift();
+				else if (tools.current === 'select') this.selectAt(gesture.from);
+				break;
 			case 'resize':
 				this.commitShift();
 				break;
@@ -486,20 +544,27 @@ export class PageController {
 
 	private touchDown(e: PointerEvent): boolean {
 		const penActive = performance.now() - this.penSeenAt < 500 || this.gesture?.kind === 'ink';
-		const drawing = settings.get('ink.touch') && this.touches.size === 0;
-		if (drawing && !penActive) return true;
-		if (tools.current === 'text' && this.touches.size === 0 && !penActive) {
-			this.tapAt = { x: e.clientX, y: e.clientY };
-		}
-		if (this.pointer !== null && !settings.get('ink.touch')) return false;
-		if (this.pointer !== null && this.gesture?.kind === 'ink') {
-			// A second finger turns a started stroke into a pinch.
-			const first = this.pointer;
-			this.wet.finish();
-			this.wet.wipe();
+		const kind = this.gesture?.kind;
+		const first = this.pointer;
+		// A second finger turns a started stroke or move into a pinch.
+		const pinching = first !== null && (kind === 'move' || (kind === 'ink' && settings.get('ink.touch')));
+		if (!pinching) {
+			const only = this.touches.size === 0 && !penActive;
+			if (only && settings.get('ink.touch')) return true;
+			if (only && first === null) {
+				this.tapAt = { x: e.clientX, y: e.clientY };
+				if (this.selectionBox && this.inBox(this.selectionBox, this.at(e))) return true;
+			}
+			if (first !== null && !settings.get('ink.touch')) return false;
+		} else {
+			if (kind === 'ink') {
+				this.wet.finish();
+				this.wet.wipe();
+			} else if (this.shift) this.dropShift();
+			this.tapAt = null;
 			this.gesture = null;
 			this.pointer = null;
-			this.touches.set(first, this.lastInk);
+			this.touches.set(first, this.lastAt);
 		}
 		if (!penActive) {
 			this.touches.set(e.pointerId, this.local(e));
@@ -510,7 +575,7 @@ export class PageController {
 	}
 
 	private tapAt: Point | null = null;
-	private lastInk: Point = { x: 0, y: 0 };
+	private lastAt: Point = { x: 0, y: 0 };
 
 	private touchMove(e: PointerEvent): void {
 		const before = [...this.touches.values()];
@@ -530,12 +595,24 @@ export class PageController {
 		this.setCamera(zoomAt(moved, b, moved.z * ratio));
 	}
 
-	/** A finger tap reaches the page as a click, which opens or starts a text box. */
+	/** A finger tap reaches the page as a click. It types, or selects a picture under any tool. */
 	tap(e: MouseEvent): void {
 		const at = this.tapAt;
 		this.tapAt = null;
-		if (!at || tools.current !== 'text' || (e.target as Element).closest('[data-ui]')) return;
-		if (distance(at, { x: e.clientX, y: e.clientY }) < 12) this.clickText(e);
+		if (!at || (e.target as Element).closest('[data-ui]')) return;
+		if (distance(at, { x: e.clientX, y: e.clientY }) >= 12) return;
+		if (tools.current === 'select') return this.selectAt(this.at(e));
+		const under = this.scene.placedAt(this.at(e));
+		this.select(under?.object.t === 'image' ? [under.id] : []);
+		if (tools.current === 'text') this.clickText(e);
+	}
+
+	/** With the Select tool, a double click on text edits it. */
+	private doubleClick(e: MouseEvent): void {
+		if (tools.current !== 'select' || (e.target as Element).closest('[data-ui]')) return;
+		if (!this.scene.textAt(this.at(e))) return;
+		this.select([]);
+		this.clickText(e);
 	}
 
 	// Ink
@@ -570,7 +647,7 @@ export class PageController {
 		if (keep) {
 			const events = coalesced(e);
 			this.wet.add(events.map((c) => this.inkPoint(c)));
-			this.lastInk = this.local(e);
+			this.lastAt = this.local(e);
 			this.wet.paint();
 			latency.record(e.timeStamp, started, performance.now(), events.length);
 		}
@@ -638,14 +715,19 @@ export class PageController {
 	private finishLasso(): void {
 		const loop = this.lasso ?? [];
 		this.lasso = null;
-		const box = union(loop.map((p) => ({ ...p, w: 0, h: 0 })));
-		if (!box) return;
-		if (Math.hypot(box.w, box.h) * this.camera.z < TAP_DISTANCE) {
-			const at = loop[0]!;
-			const ink = this.scene.inkAt(at, 6 / this.camera.z).at(-1);
-			const id = ink ?? this.scene.placedAt(at)?.id;
-			this.select(id ? [id] : []);
-		} else if (loop.length > 2) this.select(this.scene.inLasso(loop));
+		if (loop.length > 2) this.select(this.scene.inLasso(loop));
+	}
+
+	private finishMarquee(from: Point, to: Point): void {
+		this.lasso = null;
+		if (distance(from, to) * this.camera.z < TAP_DISTANCE) return this.selectAt(to);
+		const corners = [from, { x: to.x, y: from.y }, to, { x: from.x, y: to.y }];
+		this.select([...this.selection, ...this.scene.inLasso(corners)]);
+	}
+
+	private selectAt(at: Point): void {
+		const under = this.scene.objectAt(at, 6 / this.camera.z);
+		this.select(under ? [under.id] : []);
 	}
 
 	select(ids: Iterable<string>): void {
@@ -654,7 +736,7 @@ export class PageController {
 	}
 
 	selectAll(): void {
-		tools.current = 'lasso';
+		tools.current = 'select';
 		this.select([...this.scene.all()].filter(([, o]) => o.t !== 'pdf').map(([id]) => id));
 	}
 
@@ -679,7 +761,7 @@ export class PageController {
 		this.select([id]);
 		this.pointer = e.pointerId;
 		this.canvases.root.setPointerCapture(e.pointerId);
-		this.gesture = { kind: 'move', from: this.at(e) };
+		this.gesture = { kind: 'move', from: this.at(e), moved: false };
 	}
 
 	private preview(shift: Shift): void {
@@ -740,7 +822,7 @@ export class PageController {
 	/** Adds copied objects and selects them. */
 	insertCopies(copies: ObjectCopy[], offset: Point): void {
 		const ids = this.page.step(() => copies.map((c) => pasteObject(this.page, c, offset)));
-		tools.current = 'lasso';
+		tools.current = 'select';
 		this.select(ids);
 	}
 
@@ -798,7 +880,6 @@ export class PageController {
 		}
 		const under = this.scene.placedAt(at);
 		if (under?.object.t === 'image') {
-			tools.current = 'lasso';
 			this.select([under.id]);
 			return;
 		}
