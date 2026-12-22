@@ -6,7 +6,7 @@
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { importFiles } from '#lib/import-files.ts';
 	import { hasClaudeKey, type ChatMessage, type Page } from '#lib/ipc.ts';
-	import { settings } from '#lib/settings.svelte.ts';
+	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import Answer from './Answer.svelte';
 	import { BEST_MODEL, chatFor, MODEL_NAMES } from './chat.svelte.ts';
@@ -16,8 +16,8 @@
 	let {
 		page,
 		controller,
-		onclose
-	}: { page: Page; controller: PageController | null; onclose: () => void } = $props();
+		side = $bindable()
+	}: { page: Page; controller: PageController | null; side: Side | null } = $props();
 
 	const STARTERS = [
 		'Summarize this page',
@@ -103,30 +103,10 @@
 		await navigator.clipboard.writeText(message.content.replace(/\s?\[\[[\w-]+\]\]/g, ''));
 		toasts.show('Copied');
 	}
-
-	let resizing: { x: number; w: number } | null = null;
-	// svelte-ignore state_referenced_locally
-	let width = $state(settings.get('ui.claudeWidth'));
 </script>
 
-<aside class="panel" aria-label="Ask Claude" style="width:{width}px">
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div
-		class="edge"
-		onpointerdown={(e) => {
-			resizing = { x: e.clientX, w: width };
-			e.currentTarget.setPointerCapture(e.pointerId);
-		}}
-		onpointermove={(e) => {
-			if (resizing) width = Math.max(300, Math.min(720, resizing.w + resizing.x - e.clientX));
-		}}
-		onpointerup={() => {
-			resizing = null;
-			settings.set('ui.claudeWidth', width);
-		}}
-	></div>
-	<header>
-		<h2>Ask Claude</h2>
+<SidePanel bind:side>
+	{#snippet actions()}
 		{#if chat.messages.length > 0}
 			<button
 				class="icon"
@@ -136,10 +116,7 @@
 				onclick={() => chat.load(true)}><SquarePen size={17} /></button
 			>
 		{/if}
-		<button class="icon" title="Close (Ctrl+J)" aria-label="Close Claude" onclick={onclose}>
-			<X size={18} />
-		</button>
-	</header>
+	{/snippet}
 
 	{#if ready === false}
 		<div class="setup">
@@ -246,53 +223,9 @@
 			{/if}
 		</form>
 	{/if}
-</aside>
+</SidePanel>
 
 <style>
-	.panel {
-		position: relative;
-		display: flex;
-		flex: none;
-		flex-direction: column;
-		max-width: 60vw;
-		border-left: 1px solid var(--line);
-		background: var(--rail);
-	}
-	.edge {
-		position: absolute;
-		z-index: 2;
-		inset: 0 auto 0 -4px;
-		width: 8px;
-		cursor: ew-resize;
-		touch-action: none;
-	}
-	header {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		padding: 10px 10px 6px 16px;
-	}
-	h2 {
-		flex: 1;
-		margin: 0;
-		font-size: 15px;
-		font-weight: 650;
-	}
-	.icon {
-		display: grid;
-		place-items: center;
-		width: 32px;
-		height: 32px;
-		border-radius: 8px;
-		color: var(--ink-soft);
-	}
-	.icon:hover:not(:disabled) {
-		background: var(--hover);
-		color: var(--ink);
-	}
-	.icon:disabled {
-		opacity: 0.4;
-	}
 	.setup {
 		display: grid;
 		gap: 16px;
@@ -382,7 +315,7 @@
 		border-radius: 13px;
 		background: var(--raised);
 	}
-	.panel > form:focus-within {
+	form:has(> textarea:focus) {
 		border-color: var(--accent);
 	}
 	.about {

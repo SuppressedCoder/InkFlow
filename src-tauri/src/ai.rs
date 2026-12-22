@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use inkflow_ai::{Ai, Ask, Error, Event, KeyStore};
+use inkflow_ai::{Ai, Ask, CardDraft, Error, Event, KeyStore, Make};
 use inkflow_core::Core;
 use tauri::ipc::Channel;
 use tauri::State;
@@ -51,6 +51,11 @@ pub async fn ai_ask(
     let ai = ai.inner().clone();
     // A closed window only means nobody is listening; the answer is stored either way.
     ai.ask(ask, move |event| drop(on_event.send(event))).await
+}
+
+#[tauri::command]
+pub async fn ai_make_cards(ai: State<'_, SharedAi>, make: Make) -> Result<Vec<CardDraft>, Error> {
+    ai.make_cards(make).await
 }
 
 #[tauri::command]

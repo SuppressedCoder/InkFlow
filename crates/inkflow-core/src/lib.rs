@@ -3,6 +3,7 @@
 
 pub mod assets;
 pub mod backup;
+pub mod cards;
 pub mod chats;
 pub mod clock;
 pub mod error;
@@ -24,9 +25,10 @@ use clock::Clock;
 use pages::IndexChanges;
 use tree::{Fields, Table};
 
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     include_str!("schema.sql"),
     include_str!("schema_2_chat.sql"),
+    include_str!("schema_3_cards.sql"),
 ];
 
 pub struct Core {
@@ -78,6 +80,26 @@ pub enum Request {
         page_id: String,
         #[serde(default)]
         fresh: bool,
+    },
+    CardList {
+        page_id: String,
+    },
+    /// Cards to study before a moment, everywhere or in one notebook or page.
+    CardDue {
+        until: i64,
+        notebook_id: Option<String>,
+        page_id: Option<String>,
+    },
+    CardDueCount {
+        until: i64,
+    },
+    CardReview {
+        id: String,
+        rating: u8,
+        elapsed_ms: i64,
+    },
+    CardUnreview {
+        id: String,
     },
     AiCost {
         since: i64,
@@ -168,6 +190,30 @@ impl Core {
             } else {
                 chats::latest(&conn, &page_id)?
             }),
+            Request::CardList { page_id } => json!(cards::of_page(&conn, &page_id)?),
+            Request::CardDue {
+                until,
+                notebook_id,
+                page_id,
+            } => json!(cards::due(
+                &conn,
+                until,
+                notebook_id.as_deref(),
+                page_id.as_deref()
+            )?),
+            Request::CardDueCount { until } => json!(cards::count_due(&conn, until)?),
+            Request::CardReview {
+                id,
+                rating,
+                elapsed_ms,
+            } => json!(cards::review(
+                &mut conn,
+                &self.clock,
+                &id,
+                rating,
+                elapsed_ms
+            )?),
+            Request::CardUnreview { id } => json!(cards::unreview(&mut conn, &self.clock, &id)?),
             Request::AiCost { since } => json!(chats::cost_since(&conn, since)?),
             Request::AssetGet { hash } => json!(assets::get(&conn, &hash)?),
             Request::AssetSetText { hash, pages } => {

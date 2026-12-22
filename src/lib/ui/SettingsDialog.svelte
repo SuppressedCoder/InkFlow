@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { monthStart } from '#lib/claude/chat.svelte.ts';
+	import { monthStart } from '#lib/claude/page.ts';
 	import KeyForm from '#lib/claude/KeyForm.svelte';
 	import { call, hasClaudeKey, setClaudeKey } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';

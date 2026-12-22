@@ -243,3 +243,64 @@ fn a_library_from_a_newer_version_is_left_alone() {
     drop(core);
     assert!(Core::open(dir.path()).is_err());
 }
+
+#[test]
+fn cards_come_back_when_they_are_about_to_be_forgotten() {
+    let lib = lib();
+    let (nb, _, page) = lib.page("Cells");
+    let card = |front: &str| {
+        lib.create(
+            "card",
+            json!({ "page_id": page, "front": front, "back": "b" }),
+        )
+    };
+    let (a, b) = (card("a"), card("b"));
+    let day = 24 * 60 * 60 * 1000;
+    let tomorrow = clock::now_ms() + day;
+    let due = |until: i64| -> Vec<String> {
+        let cards = lib.ok("card_due", json!({ "until": until, "notebook_id": nb }));
+        let ids = cards.as_array().unwrap().iter();
+        ids.map(|c| c["id"].as_str().unwrap().into()).collect()
+    };
+    assert_eq!(due(tomorrow), [a.clone(), b.clone()]);
+
+    let rate = |id: &str, rating: u8| {
+        lib.ok(
+            "card_review",
+            json!({ "id": id, "rating": rating, "elapsed_ms": 900 }),
+        )
+    };
+    // A new card is shown again within minutes, then leaves for days.
+    let first = rate(&a, 3);
+    assert_eq!(first["state"], 1);
+    assert!(first["due"].as_i64().unwrap() < tomorrow);
+    assert_eq!(due(tomorrow)[0], a);
+    let promised = first["next"][2].as_i64().unwrap();
+    let second = rate(&a, 3);
+    assert_eq!(second["state"], 2);
+    let wait = second["due"].as_i64().unwrap() - clock::now_ms();
+    assert!(wait >= 2 * day - 1000 && (wait - promised).abs() < 1000);
+    assert_eq!(due(tomorrow), std::slice::from_ref(&b));
+    let next = second["next"].as_array().unwrap();
+    let next: Vec<i64> = next.iter().map(|v| v.as_i64().unwrap()).collect();
+    assert!(next.is_sorted());
+
+    // Undo brings back both the card and its place in the queue.
+    let undone = lib.ok("card_unreview", json!({ "id": a }));
+    assert_eq!(undone["due"], first["due"]);
+    assert_eq!(undone["state"], 1);
+
+    // Cards in the trash, or on a page there, are never asked.
+    lib.ok(
+        "node_patch",
+        json!({ "table": "card", "id": b, "fields": { "deleted_at": 1 } }),
+    );
+    assert_eq!(due(tomorrow), [a]);
+    lib.ok(
+        "node_patch",
+        json!({ "table": "page", "id": page, "fields": { "deleted_at": 1 } }),
+    );
+    assert_eq!(due(tomorrow), Vec::<String>::new());
+    assert_eq!(lib.ok("card_due_count", json!({ "until": tomorrow })), 0);
+    assert_eq!(lib.ok("tree_trash", json!({})).as_array().unwrap().len(), 1);
+}

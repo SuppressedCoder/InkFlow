@@ -275,3 +275,48 @@ fn costs_follow_the_price_list() {
     assert_eq!(Tier::Hard.cost(&usage), 8_000);
     assert_eq!(Tier::Best.cost(&usage), 16_000);
 }
+
+#[tokio::test]
+async fn cards_are_drafted_from_the_page() {
+    let lab = lab();
+    lab.write(&[("abcdefgh", "ATP stores energy.")]);
+    let make = |existing: Vec<String>| Make {
+        page_id: lab.page.clone(),
+        title: "Cells".into(),
+        items: vec![Item {
+            id: "abcdefgh".into(),
+            label: "Note".into(),
+            visible: true,
+        }],
+        image: None,
+        selection: None,
+        existing,
+        month_start: 0,
+    };
+    let reply = json!({ "cards": [
+        { "front": "What stores energy?", "back": "ATP", "source": "abcde" },
+        { "front": "Blank?", "back": " ", "source": "" },
+        { "front": "Unknown source?", "back": "Fine", "source": "zzzzz" },
+    ]});
+    lab.api
+        .push_message_stream(BetaMessage::mock(reply.to_string()));
+    let cards = lab
+        .ai
+        .make_cards(make(vec!["What is ATP?".into()]))
+        .await
+        .unwrap();
+    let sources: Vec<_> = cards.iter().map(|c| c.source.as_str()).collect();
+    assert_eq!(sources, ["abcdefgh", ""]);
+    let sent = lab.sent(0);
+    assert_eq!(sent["output_config"]["format"]["type"], "json_schema");
+    assert!(sent["messages"].to_string().contains("- What is ATP?"));
+    assert!(sent["system"][1]["text"]
+        .as_str()
+        .unwrap()
+        .contains("ATP stores energy."));
+
+    lab.api
+        .push_message_stream(BetaMessage::mock("{\"cards\":[]}"));
+    let nothing = lab.ai.make_cards(make(vec![])).await;
+    assert_eq!(nothing.unwrap_err().kind, "ai_empty");
+}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PanelLeft from '@lucide/svelte/icons/panel-left-open';
+	import Cards from '@lucide/svelte/icons/gallery-vertical-end';
 	import FilePlus from '@lucide/svelte/icons/file-plus-2';
 	import MessageCircle from '@lucide/svelte/icons/message-circle-question-mark';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
@@ -17,8 +18,11 @@
 	import Rail from '#lib/rail/Rail.svelte';
 	import { settings } from '#lib/settings.svelte.ts';
 	import PenTest from '#lib/ui/PenTest.svelte';
+	import { cards, markedText } from '#lib/study/cards.svelte.ts';
+	import type { Scope } from '#lib/study/session.svelte.ts';
 	import Finder, { type Command } from '#lib/ui/Finder.svelte';
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
+	import type { Side } from '#lib/ui/SidePanel.svelte';
 	import { canvasKey, copySelection, pasteObjects, typing } from '#lib/ui/shortcuts.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
@@ -32,7 +36,10 @@
 	let problem = $state<string | null>(null);
 	let testing = $state(false);
 	let dialog = $state<'trash' | 'settings' | 'finder' | null>(null);
-	let asking = $state(false);
+	let side = $state<Side | null>(null);
+	/** Marked text on its way to the flashcards panel. */
+	let seed = $state.raw<ReturnType<typeof markedText>>(null);
+	let studying = $state.raw<Scope | null>(null);
 	const claude = $derived(settings.get('ai.on'));
 	const close = () => (dialog = null);
 	/** An object to show once its page is open. */
@@ -51,8 +58,10 @@
 		{ label: 'New page', icon: FilePlus, keys: 'Ctrl+N', run: () => attempt(newPage()) },
 		{ label: 'New notebook', icon: NotebookPen, run: () => attempt(library.addNotebook('New notebook', 'slate')) },
 		...(claude
-			? [{ label: 'Ask Claude', icon: MessageCircle, keys: 'Ctrl+J', run: () => (asking = true) }]
+			? [{ label: 'Ask Claude', icon: MessageCircle, keys: 'Ctrl+J', run: () => (side = 'claude') }]
 			: []),
+		{ label: 'Study flashcards', icon: Cards, run: () => (studying = {}) },
+		{ label: 'Flashcards for this page', icon: Cards, keys: 'Ctrl+Shift+K', run: newCard },
 		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
 		{
 			label: settings.get('ui.rail') ? 'Hide the sidebar' : 'Show the sidebar',
@@ -70,6 +79,7 @@
 	]);
 
 	const ready = settings.load().then(() => library.load());
+	attempt(ready.then(() => cards.refresh()));
 	attempt(updates.start());
 	attempt(saveBeforeClosing());
 
@@ -80,13 +90,22 @@
 		library.open(page.id);
 	}
 
+	/** Opens the flashcards panel, with a new card if some text is marked. */
+	function newCard() {
+		seed = markedText();
+		// Typing meant for the card must not replace the marked words while the panel loads.
+		if (seed) (document.activeElement as HTMLElement | null)?.blur();
+		side = 'cards';
+	}
+
 	function keydown(e: KeyboardEvent) {
-		if (dialog) return;
+		if (dialog || studying) return;
 		const mod = e.ctrlKey || e.metaKey;
 		const key = e.key.toLowerCase();
 		if (mod && key === 'n') attempt(newPage());
+		else if (mod && e.shiftKey && key === 'k') newCard();
 		else if (mod && (key === 'k' || key === 'f')) dialog = 'finder';
-		else if (mod && key === 'j' && claude) asking = !asking;
+		else if (mod && key === 'j' && claude) side = side === 'claude' ? null : 'claude';
 		else if (mod && key === ',') dialog = 'settings';
 		else if (mod && key === '\\') settings.set('ui.rail', !settings.get('ui.rail'));
 		else if (!(controller && onCanvas(e) && canvasKey(e, controller))) return;
@@ -141,6 +160,16 @@
 						aria-label="Search"
 						onclick={() => (dialog = 'finder')}><Search size={17} /></button
 					>
+				{/snippet}
+				{#snippet study()}
+					<button
+						class="study"
+						title="Study flashcards from every notebook"
+						onclick={() => (studying = {})}
+					>
+						<Cards size={16} /> Study
+						{#if cards.due > 0}<span aria-label="{cards.due} due">{cards.due}</span>{/if}
+					</button>
 				{/snippet}
 				{#snippet foot()}
 					<button
@@ -223,20 +252,50 @@
 				>
 			{/if}
 			{#if library.page}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
-			{#if claude && !asking && library.page}
-				<button class="ask" title="Ask Claude (Ctrl+J)" onclick={() => (asking = true)}>
-					<MessageCircle size={17} /> Ask Claude
-				</button>
+			{#if !side && library.page}
+				<div class="sides">
+					{#if claude}
+						<button title="Ask Claude (Ctrl+J)" onclick={() => (side = 'claude')}>
+							<MessageCircle size={17} /> Ask Claude
+						</button>
+					{/if}
+					<button title="Flashcards (Ctrl+Shift+K)" onclick={newCard}>
+						<Cards size={17} /> Flashcards
+					</button>
+				</div>
 			{/if}
 			{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
 			{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 		</main>
-		{#if claude && asking && library.page}
+		{#if claude && side === 'claude' && library.page}
 			{#await import('#lib/claude/Panel.svelte') then { default: Panel }}
-				<Panel page={library.page} {controller} onclose={() => (asking = false)} />
+				<Panel page={library.page} {controller} bind:side />
+			{/await}
+		{:else if side === 'cards' && library.page}
+			{#await import('#lib/study/Panel.svelte') then { default: Panel }}
+				<Panel
+					page={library.page}
+					{controller}
+					bind:side
+					bind:seed
+					onstudy={(page_id) => (studying = { page_id })}
+				/>
 			{/await}
 		{/if}
 	</div>
+	{#if studying}
+		{#await import('#lib/study/Review.svelte') then { default: Review }}
+			<Review
+				scope={studying}
+				onclose={() => (studying = null)}
+				onopen={(page, object) => {
+					studying = null;
+					library.open(page);
+					if (object) goal = { page, object };
+				}}
+			/>
+		{/await}
+	{/if}
 	<input
 		bind:this={picker}
 		type="file"
@@ -308,6 +367,26 @@
 		border-radius: 8px;
 		font-weight: 550;
 	}
+	.study {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: calc(100% - 16px);
+		height: 32px;
+		margin: 0 8px 4px;
+		padding: 0 10px;
+		border-radius: 8px;
+		font-weight: 550;
+	}
+	.study:hover {
+		background: var(--hover);
+	}
+	.study span {
+		margin-left: auto;
+		color: var(--ink-soft);
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
 	.new:hover:not(:disabled) {
 		background: var(--hover);
 	}
@@ -341,22 +420,28 @@
 		top: 10px;
 		left: 10px;
 	}
-	.ask {
+	.sides {
 		position: absolute;
 		top: 10px;
 		right: 12px;
 		display: flex;
-		align-items: center;
-		gap: 7px;
-		height: 32px;
-		padding: 0 12px;
-		border-radius: 9px;
+		gap: 2px;
+		padding: 2px;
+		border-radius: 10px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
+	}
+	.sides button {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		height: 30px;
+		padding: 0 11px;
+		border-radius: 8px;
 		font-weight: 550;
 	}
-	.ask:hover {
-		color: var(--accent);
+	.sides button:hover {
+		background: var(--hover);
 	}
 	.empty {
 		display: grid;
