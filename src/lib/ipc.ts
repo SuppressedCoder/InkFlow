@@ -84,6 +84,7 @@ interface Commands {
 	node_patch: [{ table: TableName; id: string; fields: Fields }, Row];
 	page_load: [{ id: string }, { updates: string[] }];
 	page_append: [{ id: string; update: string; index: IndexChanges }, null];
+	page_index: [{ id: string; index: IndexChanges }, null];
 	page_close: [{ id: string }, null];
 	page_recent: [{ limit: number }, string[]];
 	search: [{ query: string; limit: number }, SearchHit[]];

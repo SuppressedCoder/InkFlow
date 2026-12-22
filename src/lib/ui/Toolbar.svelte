@@ -1,18 +1,19 @@
 <script lang="ts">
 	import Eraser from '@lucide/svelte/icons/eraser';
+	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Lasso from '@lucide/svelte/icons/lasso';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Redo from '@lucide/svelte/icons/redo-2';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import Type from '@lucide/svelte/icons/type';
 	import Undo from '@lucide/svelte/icons/undo-2';
-	import type { Snippet } from 'svelte';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { inkOnDark } from '#lib/canvas/color.ts';
 	import { settings, type PenPreset } from '#lib/settings.svelte.ts';
 	import { INK_COLORS, INK_WIDTHS, tools } from '#lib/tools.svelte.ts';
 
-	let { controller, insert }: { controller: PageController | null; insert?: Snippet } = $props();
+	let { controller, oninsert }: { controller: PageController | null; oninsert: () => void } =
+		$props();
 
 	let editingPen = $state<number | null>(null);
 	const NAMES = { pen: 'Pen', pencil: 'Pencil', highlighter: 'Highlighter' };
@@ -95,7 +96,14 @@
 	>
 		<Lasso size={19} />
 	</button>
-	{@render insert?.()}
+	<button
+		class="tool"
+		title="Add images or PDFs"
+		aria-label="Add images or PDFs"
+		onclick={oninsert}
+	>
+		<ImagePlus size={19} />
+	</button>
 	<span class="rule"></span>
 	<button
 		class="tool"

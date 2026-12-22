@@ -1,6 +1,6 @@
 <script lang="ts" module>
-	import { call, type Page } from '#lib/ipc.ts';
-	import { PageDoc, type Storage } from './page-doc.ts';
+	import { assetUrl, call, type Page } from '#lib/ipc.ts';
+	import { PageDoc, type ImageObject, type PdfObject, type Storage } from './page-doc.ts';
 
 	const toBase64 = (bytes: Uint8Array) => {
 		let text = '';
@@ -42,7 +42,9 @@
 	import TextBox from '#lib/editor/TextBox.svelte';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { tools } from '#lib/tools.svelte.ts';
-	import { PageController } from './controller.svelte.ts';
+	import PdfPage from '#lib/pdf/PdfPage.svelte';
+	import { readUnreadText } from '#lib/pdf/text.ts';
+	import { PageController, type Shift } from './controller.svelte.ts';
 	import SelectionFrame from './SelectionFrame.svelte';
 
 	let {
@@ -79,6 +81,7 @@
 				const view = views.get(id);
 				if (view) opened.setCameraSilently(view);
 				controller = opened;
+				readUnreadText(id, doc);
 			},
 			(e: Error) => (failed = e.message)
 		);
@@ -134,6 +137,14 @@
 
 	const shiftOf = (id: string) => (controller?.selection.has(id) ? controller.shift : null);
 
+	function frameOf(object: ImageObject | PdfObject, shift: Shift | null): string {
+		const s = shift ?? { dx: 0, dy: 0, scale: 1, origin: { x: 0, y: 0 } };
+		const x = s.origin.x + (object.x - s.origin.x) * s.scale + s.dx;
+		const y = s.origin.y + (object.y - s.origin.y) * s.scale + s.dy;
+		const size = `width:${object.w * s.scale}px;height:${object.h * s.scale}px`;
+		return `${size};transform:translate(${x}px,${y}px)`;
+	}
+
 	const cursor = $derived(controller ? controller.effectiveTool : 'text');
 	const created = $derived(
 		new Date(page.created_at).toLocaleDateString(undefined, {
@@ -171,6 +182,14 @@
 			{#each controller.placed as item (item.id)}
 				{#if item.object.t === 'text'}
 					<TextBox id={item.id} object={item.object} {controller} shift={shiftOf(item.id)} />
+				{:else}
+					<div class="placed" data-object={item.id} style={frameOf(item.object, shiftOf(item.id))}>
+						{#if item.object.t === 'image'}
+							<img src={assetUrl(item.object.asset)} alt="" draggable="false" decoding="async" />
+						{:else}
+							<PdfPage object={item.object} {controller} />
+						{/if}
+					</div>
 				{/if}
 			{/each}
 			<div class={['heading', { reachable: tools.current === 'text' }]}>
@@ -255,6 +274,18 @@
 		width: 0;
 		height: 0;
 		transform-origin: 0 0;
+	}
+	.placed {
+		position: absolute;
+		top: 0;
+		left: 0;
+	}
+	.placed img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		border-radius: 2px;
+		user-select: none;
 	}
 	.heading {
 		position: absolute;

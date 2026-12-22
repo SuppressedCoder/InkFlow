@@ -73,6 +73,7 @@ export class PageDoc {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private saving: Promise<void> = Promise.resolve();
 	private lastZ = 0;
+	private held: Promise<unknown> = Promise.resolve();
 
 	/** Called with the ids that were added, changed, or removed. */
 	onchange: (ids: Set<string>) => void = () => {};
@@ -222,7 +223,18 @@ export class PageDoc {
 		return this.pending.length > 0;
 	}
 
+	/** Keeps the page open until `work` is done, even if someone has left it. */
+	hold<T>(work: Promise<T>): Promise<T> {
+		const settled = work.then(
+			() => {},
+			() => {}
+		);
+		this.held = Promise.all([this.held, settled]);
+		return work;
+	}
+
 	async close(): Promise<void> {
+		await this.held;
 		await this.save();
 		clearTimeout(this.timer);
 		if (this.unsaved) return;

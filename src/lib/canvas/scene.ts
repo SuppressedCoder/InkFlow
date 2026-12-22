@@ -1,5 +1,5 @@
 import RBush from 'rbush';
-import { contains, intersects, pointInPolygon, type Point, type Rect } from './geometry.ts';
+import { contains, intersects, pointInPolygon, union, type Point, type Rect } from './geometry.ts';
 import type { PageDoc, PageObject, TextObject } from './page-doc.ts';
 import { inkBounds, inkPath, inkTouches, OPACITY, unpackPoints, type Ink } from './stroke.ts';
 import type { Context2D, TileSource } from './tiles.ts';
@@ -114,6 +114,11 @@ export class Scene implements TileSource {
 
 	*all(): Generator<[string, PageObject]> {
 		for (const entry of this.entries.values()) yield [entry.id, entry.object];
+	}
+
+	/** The smallest box around everything on the page. */
+	get extent(): Rect | null {
+		return union([...this.entries.values()].map(boxOf));
 	}
 
 	get size(): number {

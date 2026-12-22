@@ -8,6 +8,7 @@
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
 	import { library } from '#lib/library.svelte.ts';
+	import { ACCEPT, importFiles } from '#lib/import-files.ts';
 	import Rail from '#lib/rail/Rail.svelte';
 	import { settings } from '#lib/settings.svelte.ts';
 	import PenTest from '#lib/ui/PenTest.svelte';
@@ -48,8 +49,22 @@
 
 	function paste(e: ClipboardEvent) {
 		if (!controller || typing(e.target) || !e.clipboardData) return;
+		const files = [...e.clipboardData.files];
+		const text = e.clipboardData.getData('text/plain').trim();
 		if (pasteObjects(e.clipboardData, controller)) e.preventDefault();
+		// Office apps put a picture of copied text next to the text, which is worth more.
+		else if (files.length > 0 && !text) add(files);
+		else if (text) controller.insertText(text);
 	}
+
+	let picker = $state<HTMLInputElement>();
+	let dropping = $state(false);
+
+	function add(files: File[], at?: { clientX: number; clientY: number }) {
+		if (!controller || !library.pageId || files.length === 0) return;
+		attempt(importFiles(files, library.pageId, controller, at && controller.at(at)));
+	}
+	const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
 </script>
 
 <svelte:window
@@ -59,6 +74,8 @@
 	oncopy={(e) => controller && copySelection(e, controller, false)}
 	oncut={(e) => controller && copySelection(e, controller, true)}
 	onpaste={paste}
+	ondragover={(e) => hasFiles(e) && e.preventDefault()}
+	ondrop={(e) => hasFiles(e) && e.preventDefault()}
 />
 
 {#await ready then}
@@ -91,7 +108,24 @@
 				{/snippet}
 			</Rail>
 		{/if}
-		<main>
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<main
+			class={{ dropping }}
+			ondragover={(e) => {
+				if (!hasFiles(e)) return;
+				e.preventDefault();
+				dropping = !!controller;
+			}}
+			ondragleave={(e) => {
+				if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dropping = false;
+			}}
+			ondrop={(e) => {
+				if (!hasFiles(e)) return;
+				e.preventDefault();
+				dropping = false;
+				add([...(e.dataTransfer?.files ?? [])], e);
+			}}
+		>
 			{#key library.pageId}
 				{#if library.page}
 					<PageView
@@ -123,11 +157,22 @@
 					onclick={() => settings.set('ui.rail', true)}><PanelLeft size={18} /></button
 				>
 			{/if}
-			{#if library.page}<Toolbar {controller} />{/if}
+			{#if library.page}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
 			{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
 			{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 		</main>
 	</div>
+	<input
+		bind:this={picker}
+		type="file"
+		multiple
+		accept={ACCEPT}
+		hidden
+		onchange={(e) => {
+			add([...(e.currentTarget.files ?? [])]);
+			e.currentTarget.value = '';
+		}}
+	/>
 	{#if trash}<TrashDialog onclose={() => (trash = false)} />{/if}
 	<Toasts />
 {:catch error}
@@ -135,6 +180,21 @@
 {/await}
 
 <style>
+	main.dropping::after {
+		content: 'Drop to add to this page';
+		position: absolute;
+		z-index: 20;
+		inset: 10px;
+		display: grid;
+		place-items: center;
+		border: 2px solid var(--accent);
+		border-radius: 14px;
+		background: var(--accent-soft);
+		color: var(--accent);
+		font-size: 17px;
+		font-weight: 650;
+		pointer-events: none;
+	}
 	.app {
 		display: flex;
 		height: 100%;

@@ -55,6 +55,10 @@ pub enum Request {
         #[serde(default)]
         index: IndexChanges,
     },
+    PageIndex {
+        id: String,
+        index: IndexChanges,
+    },
     PageClose {
         id: String,
     },
@@ -134,6 +138,10 @@ impl Core {
             Request::PageLoad { id } => json!(pages::load(&conn, &id)?),
             Request::PageAppend { id, update, index } => {
                 pages::append(&mut conn, self.clock.device(), &id, &update, index)?;
+                Value::Null
+            }
+            Request::PageIndex { id, index } => {
+                pages::reindex(&mut conn, &id, index)?;
                 Value::Null
             }
             Request::PageClose { id } => {
