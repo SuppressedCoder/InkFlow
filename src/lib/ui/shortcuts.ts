@@ -19,6 +19,19 @@ function zoomKey(e: KeyboardEvent, controller: PageController): boolean {
 	return true;
 }
 
+/** Keys for the curve that is being placed. */
+function curveKey(e: KeyboardEvent, mod: boolean, controller: PageController): boolean {
+	if (e.key === 'Escape') controller.finishCurve();
+	// Enter still works the buttons below the curve.
+	else if (e.key === 'Enter' && !(e.target as Element).closest('button')) controller.finishCurve();
+	else if (e.key === 'Backspace' || e.key === 'Delete') controller.removeKnot();
+	else if (mod && e.key.toLowerCase() === 'z') {
+		if (controller.curve?.id) controller.dropCurve();
+		else controller.removeKnot();
+	} else return false;
+	return true;
+}
+
 /** Canvas keys. Returns true when the key was used. */
 export function canvasKey(e: KeyboardEvent, controller: PageController): boolean {
 	const mod = e.ctrlKey || e.metaKey;
@@ -30,6 +43,7 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		else if (mod || ['Enter', 'Tab', ' '].includes(e.key)) return zoomKey(e, controller);
 		return true;
 	}
+	if (controller.curve && !typing(e.target) && curveKey(e, mod, controller)) return true;
 	const field = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
 	if (mod && !field) {
 		if (key === 'z') {
@@ -86,6 +100,7 @@ export const TOOL_KEYS: [keys: string[], what: string][] = [
 	[['T'], 'Type'],
 	[['P'], 'Pen, then your next pen'],
 	[['N'], 'Pencil'],
+	[['C'], 'Curve'],
 	[['H'], 'Highlighter'],
 	[['E'], 'Eraser'],
 	[['1', '–', '9'], 'A pen by its place in the toolbar'],
@@ -106,6 +121,7 @@ function toolKey(key: string, held: boolean): boolean {
 	else if (key === 'p') tools.pickKind('pen');
 	else if (key === 'n') tools.pickKind('pencil');
 	else if (key === 'h') tools.pickKind('highlighter');
+	else if (key === 'c') tools.current = 'curve';
 	else if (key === 'e') tools.current = 'eraser';
 	else if (number >= 1 && number <= tools.pens.length) tools.pickPen(number - 1);
 	else return false;

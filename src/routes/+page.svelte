@@ -450,6 +450,7 @@
 		box-shadow: var(--shadow);
 	}
 	main {
+		container-type: inline-size;
 		position: relative;
 		flex: 1;
 		min-width: 0;

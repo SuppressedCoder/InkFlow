@@ -47,6 +47,7 @@
 	import { readUnreadText } from '#lib/pdf/text.ts';
 	import type { Rect } from './geometry.ts';
 	import { PageController, type Shift } from './controller.svelte.ts';
+	import CurveFrame from './CurveFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
 	import { WHOLE } from './crop.ts';
 	import SelectionFrame from './SelectionFrame.svelte';
@@ -102,6 +103,7 @@
 			window.removeEventListener('pagehide', saveNow);
 			if (!own) return;
 			own.finishCrop();
+			own.finishCurve();
 			views.set(id, own.camera);
 			const { page: doc } = own;
 			if (opened === own) opened = null;
@@ -126,6 +128,18 @@
 		const { dark } = settings;
 		const target = controller;
 		untrack(() => target?.setDark(dark));
+	});
+
+	$effect(() => {
+		// Another tool ends the curve, and another pen changes how it looks.
+		const { current } = tools;
+		void tools.pen;
+		const target = controller;
+		untrack(() => {
+			if (!target?.curve) return;
+			if (current === 'curve') target.redraw();
+			else target.finishCurve();
+		});
 	});
 
 	const world = $derived.by(() => {
@@ -265,6 +279,7 @@
 		{:else}
 			<SelectionFrame {controller} />
 		{/if}
+		{#if tools.current === 'curve'}<CurveFrame {controller} />{/if}
 	{/if}
 </div>
 
@@ -295,6 +310,7 @@
 		cursor: text;
 	}
 	.page[data-cursor='ink'],
+	.page[data-cursor='curve'],
 	.page[data-cursor='lasso'] {
 		cursor: crosshair;
 	}
