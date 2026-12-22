@@ -1,6 +1,7 @@
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import type { IndexChanges } from '#lib/ipc.ts';
+import type { Rect } from './geometry.ts';
 import type { Ink } from './stroke.ts';
 
 export interface ImageObject {
@@ -11,6 +12,8 @@ export interface ImageObject {
 	y: number;
 	w: number;
 	h: number;
+	/** The part of the picture that shows, as fractions of it. Missing or null shows all of it. */
+	crop?: Rect | null;
 }
 export interface PdfObject {
 	t: 'pdf';
@@ -42,6 +45,7 @@ export type ObjectPatch = Partial<{
 	s: number;
 	z: number;
 	color: string;
+	crop: Rect | null;
 }>;
 
 export interface Storage {
