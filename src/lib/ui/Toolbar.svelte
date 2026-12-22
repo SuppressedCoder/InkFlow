@@ -3,6 +3,7 @@
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Lasso from '@lucide/svelte/icons/lasso';
 	import MousePointer from '@lucide/svelte/icons/mouse-pointer-2';
+	import PenTool from '@lucide/svelte/icons/pen-tool';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Redo from '@lucide/svelte/icons/redo-2';
 	import Spline from '@lucide/svelte/icons/spline';
@@ -100,12 +101,14 @@
 	</button>
 	<button
 		class="tool"
-		title="Curve: click points to draw a smooth line (C)"
-		aria-label="Curve"
-		aria-pressed={tools.current === 'curve'}
-		onclick={() => (tools.current = 'curve')}
+		title={tools.line === 'curve'
+			? 'Curve: click points to draw a smooth line (C)'
+			: 'Pen tool: draw with points and handles (Shift+P, or C twice)'}
+		aria-label={tools.line === 'curve' ? 'Curve' : 'Pen tool'}
+		aria-pressed={tools.current === tools.line}
+		onclick={() => tools.pickLine(tools.line)}
 	>
-		<Spline size={19} />
+		{#if tools.line === 'curve'}<Spline size={19} />{:else}<PenTool size={19} />{/if}
 	</button>
 	<button
 		class="tool"

@@ -13,7 +13,9 @@ import { grow, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import type { PageDoc } from './page-doc.ts';
 import { Scene, type Placed } from './scene.ts';
-import { segmentAt, smooth } from './curve.ts';
+import { corner, flatten } from './bezier.ts';
+import { anchorsThrough, segmentAt, smooth } from './curve.ts';
+import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
 import { cleanPath, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
@@ -49,6 +51,7 @@ export interface OpenCurve {
 
 type Gesture =
 	| { kind: 'knot'; from: Point; moved: boolean; added: boolean }
+	| { kind: 'path' }
 	| { kind: 'ink' }
 	| { kind: 'erase'; ids: Set<string>; last: Point }
 	| { kind: 'lasso' }
@@ -99,6 +102,7 @@ export class PageController {
 	curve = $state.raw<OpenCurve | null>(null);
 	/** Where the next point of a curve would go. */
 	private ahead: Point | null = null;
+	readonly pen = new PenPath(() => this.redraw());
 	canUndo = $state(false);
 	canRedo = $state(false);
 	width = $state(0);
@@ -160,8 +164,9 @@ export class PageController {
 		on('dblclick', (e) => this.doubleClick(e));
 		on('pointerleave', () => {
 			this.eraser = null;
-			if (!this.ahead) return;
+			if (!this.ahead && !this.pen.ahead) return;
 			this.ahead = null;
+			this.pen.ahead = null;
 			this.redraw();
 		});
 		on('wheel', (e) => this.wheel(e), { passive: false });
@@ -221,6 +226,7 @@ export class PageController {
 		const k = this.camera.z * this.dpr;
 		context.setTransform(k, 0, 0, k, -this.camera.x * k, -this.camera.y * k);
 		if (this.curve) this.drawCurve(context, this.curve);
+		if (this.pen.path) this.drawPath(context, this.pen.path);
 		if (!this.shift) return;
 		const { dx, dy, scale, origin } = this.shift;
 		context.translate(origin.x + dx, origin.y + dy);
@@ -265,6 +271,7 @@ export class PageController {
 		if (this.editing && !this.scene.get(this.editing)) this.editing = null;
 		if (this.cropping && ids.has(this.cropping.id)) this.cropping = null;
 		if (this.curve?.id && ids.has(this.curve.id)) this.dropCurve();
+		if (this.pen.path?.id && ids.has(this.pen.path.id)) this.dropPath();
 		this.redraw();
 	}
 
@@ -396,6 +403,7 @@ export class PageController {
 			(document.activeElement as HTMLElement | null)?.blur();
 		}
 		if (this.curve && tool !== 'curve' && tool !== 'pan') this.finishCurve();
+		if (this.pen.path && tool !== 'path' && tool !== 'pan') this.finishPath();
 		if (e.cancelable) e.preventDefault();
 		window.getSelection()?.removeAllRanges();
 		this.capture(e);
@@ -414,6 +422,9 @@ export class PageController {
 				if (added !== null) this.gesture = { kind: 'knot', from: at, moved: false, added };
 				break;
 			}
+			case 'path':
+				if (this.pressPath(e, 9 / this.camera.z)) this.gesture = { kind: 'path' };
+				break;
 			case 'eraser':
 				this.gesture = { kind: 'erase', ids: new Set(), last: at };
 				this.eraser = this.local(e);
@@ -490,6 +501,7 @@ export class PageController {
 			this.ahead = this.at(e);
 			this.redraw();
 		}
+		if (this.pen.path && !this.gesture) this.pen.hover(this.at(e), e.shiftKey);
 		if (e.pointerId !== this.pointer || !this.gesture) return;
 		const at = this.at(e);
 		this.lastAt = this.local(e);
@@ -515,6 +527,9 @@ export class PageController {
 			case 'knot':
 				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
 				if (gesture.moved) this.moveKnot(at);
+				break;
+			case 'path':
+				this.pen.drag(at, e, 3 / this.camera.z);
 				break;
 			case 'marquee': {
 				const { from } = gesture;
@@ -583,6 +598,9 @@ export class PageController {
 			case 'knot':
 				if (!gesture.moved && !gesture.added) this.clickKnot();
 				break;
+			case 'path':
+				if (this.pen.release()) this.finishPath();
+				break;
 			case 'marquee':
 				this.finishMarquee(gesture.from, this.at(e));
 				break;
@@ -610,6 +628,7 @@ export class PageController {
 		if (gesture?.kind === 'erase') {
 			for (const id of gesture.ids) this.unhide(id);
 		}
+		if (gesture?.kind === 'path') this.pen.cancel();
 		this.lasso = null;
 		if (this.shift) this.dropShift();
 		this.redraw();
@@ -629,6 +648,10 @@ export class PageController {
 			if (settings.get('ink.touch')) return true;
 			this.tapAt = { x: e.clientX, y: e.clientY };
 			if (this.selectionBox && this.inBox(this.selectionBox, this.at(e))) return true;
+			if (tools.current === 'path' && this.pen.holds(this.at(e), 18 / this.camera.z)) {
+				this.tapAt = null;
+				return true;
+			}
 		}
 		this.touches.set(e.pointerId, this.local(e));
 		e.preventDefault();
@@ -650,6 +673,7 @@ export class PageController {
 			this.wet.wipe();
 		} else if (gesture?.kind === 'erase') for (const id of gesture.ids) this.unhide(id);
 		else if (gesture?.kind === 'knot' && gesture.added) this.removeKnot();
+		else if (gesture?.kind === 'path') this.pen.cancel();
 		if (this.shift) this.dropShift();
 		this.redraw();
 	}
@@ -687,16 +711,21 @@ export class PageController {
 			if (this.pressCurve(this.at(e), 18 / this.camera.z) === false) this.clickKnot();
 			return;
 		}
+		if (tools.current === 'path') {
+			if (this.pressPath(e, 18 / this.camera.z) && this.pen.release()) this.finishPath();
+			return;
+		}
 		const under = this.scene.placedAt(this.at(e));
 		this.select(under?.object.t === 'image' ? [under.id] : []);
 		if (tools.current === 'text') this.clickText(e);
 	}
 
-	/** With the Select tool, a double click edits text and crops a picture. */
+	/** With the Select tool, a double click edits text and curves, and crops a picture. */
 	private doubleClick(e: MouseEvent): void {
 		if (tools.current !== 'select' || (e.target as Element).closest('[data-ui]')) return;
 		const under = this.scene.objectAt(this.at(e), 6 / this.camera.z);
 		if (under?.object.t === 'image') return this.startCrop(under.id);
+		if (under && this.hasPoints(under.id)) return this.editPoints(under.id);
 		if (!this.scene.textAt(this.at(e))) return;
 		this.select([]);
 		this.clickText(e);
@@ -812,7 +841,11 @@ export class PageController {
 	 */
 	private pressCurve(at: Point, reach: number): boolean | null {
 		this.ahead = null;
-		const curve = this.curve ?? this.reopenCurve(at, reach);
+		if (!this.curve) {
+			const id = this.scene.inkAt(at, reach).findLast((i) => (this.scene.get(i) as Ink).knots);
+			if (id) this.reopenCurve(id);
+		}
+		const { curve } = this;
 		if (!curve) {
 			this.curve = { id: null, knots: [at], closed: false, active: 0, changed: true, style: null };
 			this.redraw();
@@ -839,13 +872,10 @@ export class PageController {
 		return true;
 	}
 
-	private reopenCurve(at: Point, reach: number): OpenCurve | null {
-		const id = this.scene.inkAt(at, reach).findLast((i) => (this.scene.get(i) as Ink).knots);
-		const ink = id && this.scene.get(id);
-		if (!ink || ink.t !== 'ink' || !ink.knots) return null;
-		this.scene.hidden.add(id);
-		this.tiles.invalidate(this.scene.bounds(id)!);
-		this.redraw();
+	private reopenCurve(id: string): void {
+		const ink = this.scene.get(id);
+		if (ink?.t !== 'ink' || !ink.knots) return;
+		this.hideInk(id);
 		this.curve = {
 			id,
 			knots: ink.knots.map(([x, y]) => ({ x: ink.x + x * ink.s, y: ink.y + y * ink.s })),
@@ -854,7 +884,7 @@ export class PageController {
 			changed: false,
 			style: { tool: ink.tool, color: ink.color, width: ink.width * ink.s }
 		};
-		return this.curve;
+		this.redraw();
 	}
 
 	private moveKnot(to: Point): void {
@@ -896,18 +926,25 @@ export class PageController {
 			if (id) this.page.step(() => this.page.remove([id]));
 			return;
 		}
-		const packed = packPoints(this.curvePoints(knots, closed));
-		const { tool, color, width } = curve.style ?? tools.pen;
+		this.saveLine(curve, smooth(knots, closed), (at) => ({
+			knots: knots.map((k) => [k.x - at.x, k.y - at.y])
+		}));
+	}
+
+	/** Saves an open curve or path, given what to keep so that its points can be changed again. */
+	private saveLine(
+		{ id, closed, style }: Pick<OpenPath, 'id' | 'closed' | 'style'>,
+		line: Point[],
+		points: (at: Point) => Pick<Ink, 'knots' | 'anchors'>
+	): void {
+		const packed = packPoints(asInk(line));
+		const { tool, color, width } = style ?? tools.pen;
 		const z = (id && this.scene.get(id)?.z) || this.page.nextZ();
-		this.page.step(() =>
-			this.page.add(
-				{
-					t: 'ink', z, tool, color, width, sim: false, clean: true, s: 1, ...packed, closed,
-					knots: knots.map((k) => [k.x - packed.x, k.y - packed.y])
-				},
-				id ?? undefined
-			)
-		);
+		const ink: Ink = {
+			t: 'ink', z, tool, color, width, sim: false, clean: true, s: 1, ...packed, closed,
+			...points(packed)
+		};
+		this.page.step(() => this.page.add(ink, id ?? undefined));
 	}
 
 	/** Puts the curve away without saving it. */
@@ -919,21 +956,120 @@ export class PageController {
 		this.redraw();
 	}
 
-	private curvePoints(knots: Point[], closed: boolean): InkPoint[] {
-		return smooth(knots, closed).map(({ x, y }) => [x, y, 0.5]);
+	private drawCurve(context: CanvasRenderingContext2D, curve: OpenCurve): void {
+		const { id, knots, closed, style } = curve;
+		const ahead = !id && this.ahead;
+		const line = ahead ? smooth([...knots, ahead], false) : smooth(knots, closed);
+		this.drawLine(context, line, style, ahead ? 0.4 : 1);
 	}
 
-	private drawCurve(context: CanvasRenderingContext2D, curve: OpenCurve): void {
-		const { id, knots, closed } = curve;
-		const { tool, color, width } = curve.style ?? tools.pen;
+	private drawLine(
+		context: CanvasRenderingContext2D, line: Point[], style: PenStyle | null, strength: number
+	): void {
+		const { tool, color, width } = style ?? tools.pen;
 		context.fillStyle = this.scene.dark ? inkOnDark(color) : color;
-		if (!id && this.ahead) {
-			context.globalAlpha = OPACITY[tool] * 0.4;
-			context.fill(cleanPath(this.curvePoints([...knots, this.ahead], false), width));
-		} else {
-			context.globalAlpha = OPACITY[tool];
-			context.fill(cleanPath(this.curvePoints(knots, closed), width));
+		context.globalAlpha = OPACITY[tool] * strength;
+		context.fill(cleanPath(asInk(line), width));
+	}
+
+	// Paths of the Pen tool
+
+	/** Presses the page with the Pen tool. Returns false when that ended the path. */
+	private pressPath(e: MouseEvent, reach: number): boolean {
+		const at = this.at(e);
+		if (!this.pen.path && (e.ctrlKey || e.metaKey)) {
+			const id = this.scene.inkAt(at, reach).findLast((i) => this.hasPoints(i));
+			if (id) this.reopenPath(id);
+			return false;
 		}
+		if (this.pen.press(at, reach, e)) return true;
+		this.finishPath();
+		return false;
+	}
+
+	/** Whether this is a line whose points can be changed. */
+	hasPoints(id: string): boolean {
+		const object = this.scene.get(id);
+		return object?.t === 'ink' && !!(object.knots ?? object.anchors);
+	}
+
+	/** Opens a finished curve or path with the tool that made it. */
+	editPoints(id: string): void {
+		const object = this.scene.get(id);
+		if (object?.t !== 'ink') return;
+		this.select([]);
+		tools.pickLine(object.anchors ? 'path' : 'curve');
+		if (object.anchors) this.reopenPath(id);
+		else this.reopenCurve(id);
+	}
+
+	/** Opens a finished path. A curve of the Curve tool opens as the same line with handles. */
+	private reopenPath(id: string): void {
+		const ink = this.scene.get(id);
+		if (ink?.t !== 'ink') return;
+		if (ink.knots) {
+			this.reopenCurve(id);
+			this.curveToPath();
+			return;
+		}
+		const { x, y, s, tool, color, width } = ink;
+		this.hideInk(id);
+		this.pen.open({
+			id,
+			anchors: (ink.anchors ?? []).map(([ax, ay, ix, iy, ox, oy]) => ({
+				x: x + ax * s, y: y + ay * s, in: { x: ix * s, y: iy * s }, out: { x: ox * s, y: oy * s }
+			})),
+			closed: !!ink.closed,
+			active: -1,
+			growing: false,
+			changed: false,
+			style: { tool, color, width: width * s }
+		});
+	}
+
+	/** Goes on with the open curve in the Pen tool. */
+	curveToPath(): void {
+		const { curve } = this;
+		if (!curve) return;
+		const { id, knots, closed, active, changed, style } = curve;
+		this.curve = null;
+		this.ahead = null;
+		const anchors = anchorsThrough(knots, closed);
+		this.pen.open({ id, anchors, closed, active, growing: !id, changed, style });
+	}
+
+	finishPath(): void {
+		const { path } = this.pen;
+		if (!path) return;
+		this.dropPath();
+		const { id, anchors, closed, changed } = path;
+		if (!changed) return;
+		if (anchors.length < 2) {
+			if (id) this.page.step(() => this.page.remove([id]));
+			return;
+		}
+		this.saveLine(path, flatten(anchors, closed), (at) => ({
+			anchors: anchors.map((a) => [a.x - at.x, a.y - at.y, a.in.x, a.in.y, a.out.x, a.out.y])
+		}));
+	}
+
+	/** Puts the path away without saving it. */
+	dropPath(): void {
+		const id = this.pen.path?.id;
+		this.pen.open(null);
+		if (id) this.unhide(id);
+	}
+
+	/** Takes the pressed point away, and the path with its last one. */
+	removeAnchor(): void {
+		if (!this.pen.remove()) this.finishPath();
+	}
+
+	private drawPath(context: CanvasRenderingContext2D, path: OpenPath): void {
+		const { anchors, closed, style } = path;
+		const { ahead } = this.pen;
+		if (ahead) this.drawLine(context, flatten([anchors.at(-1)!, corner(ahead)], false), style, 0.4);
+		this.drawLine(context, flatten(anchors, closed), style, 1);
 	}
 
 	// Eraser
@@ -949,8 +1085,7 @@ export class PageController {
 			};
 			for (const id of this.scene.inkAt(at, radius)) {
 				this.gesture.ids.add(id);
-				this.scene.hidden.add(id);
-				this.tiles.invalidate(this.scene.bounds(id)!);
+				this.hideInk(id);
 				this.redraw();
 			}
 		}
@@ -959,6 +1094,11 @@ export class PageController {
 	private finishErase(ids: Set<string>): void {
 		if (ids.size > 0) this.page.step(() => this.page.remove(ids));
 		for (const id of ids) this.scene.hidden.delete(id);
+	}
+
+	private hideInk(id: string): void {
+		this.scene.hidden.add(id);
+		this.tiles.invalidate(this.scene.bounds(id)!);
 	}
 
 	private unhide(id: string): void {
@@ -1022,9 +1162,7 @@ export class PageController {
 	private preview(shift: Shift): void {
 		if (!this.shift) {
 			for (const id of this.selection) {
-				if (this.scene.get(id)?.t !== 'ink') continue;
-				this.scene.hidden.add(id);
-				this.tiles.invalidate(this.scene.bounds(id)!);
+				if (this.scene.get(id)?.t === 'ink') this.hideInk(id);
 			}
 		}
 		this.shift = shift;
@@ -1173,6 +1311,12 @@ export class PageController {
 		return id && !more && this.scene.get(id)?.t === 'image' ? id : null;
 	}
 
+	/** The selected curve or path, if that is all that is selected. */
+	get selectedLine(): string | null {
+		const [id, more] = this.selection;
+		return id && !more && this.hasPoints(id) ? id : null;
+	}
+
 	startCrop(id: string): void {
 		const object = this.scene.get(id);
 		if (object?.t !== 'image') return;
@@ -1262,7 +1406,8 @@ export class PageController {
 	}
 }
 
-const cleanInk = (shape: Shape): InkPoint[] => outline(shape).map(({ x, y }) => [x, y, 0.5]);
+const asInk = (line: Point[]): InkPoint[] => line.map(({ x, y }) => [x, y, 0.5]);
+const cleanInk = (shape: Shape): InkPoint[] => asInk(outline(shape));
 
 function coalesced(e: PointerEvent): PointerEvent[] {
 	const events = e.getCoalescedEvents?.() ?? [];

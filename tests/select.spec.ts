@@ -138,7 +138,7 @@ test('one key picks a tool, and the same key again takes the next in its group',
 	const steps = [
 		['v', 'Select'], ['v', 'Lasso'], ['v', 'Select'], ['q', 'Lasso'],
 		['p', 'Pen 1'], ['p', 'Pen 2'], ['p', 'Pen 3'], ['p', 'Pen 1'],
-		['n', 'Pencil 4'], ['h', 'Highlighter 5'], ['c', 'Curve'], ['e', 'Eraser'], ['t', 'Type']
+		['n', 'Pencil 4'], ['h', 'Highlighter 5'], ['c', 'Curve'], ['c', 'Pen tool'], ['c', 'Curve'], ['e', 'Eraser'], ['t', 'Type']
 	] as const;
 	for (const [key, name] of steps) {
 		await page.keyboard.press(key);

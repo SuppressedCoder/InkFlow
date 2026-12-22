@@ -48,7 +48,7 @@
 	import { readUnreadText } from '#lib/pdf/text.ts';
 	import type { Rect } from './geometry.ts';
 	import { PageController, type Shift } from './controller.svelte.ts';
-	import CurveFrame from './CurveFrame.svelte';
+	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
 	import { WHOLE } from './crop.ts';
 	import SelectionFrame from './SelectionFrame.svelte';
@@ -105,6 +105,7 @@
 			if (!own) return;
 			own.finishCrop();
 			own.finishCurve();
+			own.finishPath();
 			views.set(id, own.camera);
 			const { page: doc } = own;
 			if (opened === own) opened = null;
@@ -137,9 +138,11 @@
 		void tools.pen;
 		const target = controller;
 		untrack(() => {
-			if (!target?.curve) return;
-			if (current === 'curve') target.redraw();
-			else target.finishCurve();
+			if (!target) return;
+			if (current === 'path') target.curveToPath();
+			else if (target.pen.path) target.finishPath();
+			if (target.curve && current !== 'curve') target.finishCurve();
+			target.redraw();
 		});
 	});
 
@@ -283,7 +286,7 @@
 		{#if controller.editing && controller.tableEditor}
 			<TableBar {controller} editor={controller.tableEditor} />
 		{/if}
-		{#if tools.current === 'curve'}<CurveFrame {controller} />{/if}
+		{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}
 	{/if}
 </div>
 
@@ -315,6 +318,7 @@
 	}
 	.page[data-cursor='ink'],
 	.page[data-cursor='curve'],
+	.page[data-cursor='path'],
 	.page[data-cursor='lasso'] {
 		cursor: crosshair;
 	}

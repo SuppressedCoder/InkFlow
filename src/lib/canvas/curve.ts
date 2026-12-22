@@ -1,61 +1,56 @@
+import { corner, flatten, length, minus, nearestOn, times, type Anchor } from './bezier.ts';
 import type { Point } from './geometry.ts';
 
 /** Knots repeated on each side of a closed curve, so that it has no seam where it starts. */
 const WRAP = 8;
-/** Units of page between two points of the drawn curve. */
-const STEP = 3;
 
 /** Points of a smooth curve through every knot, in order. */
 export function smooth(knots: readonly Point[], closed: boolean): Point[] {
-	const n = knots.length;
-	if (n < 3) return [...knots];
-	if (!closed) return sample(knots, 0, n - 1);
-	const wrapped = Array.from({ length: n + 2 * WRAP + 1 }, (_, i) => knots[(((i - WRAP) % n) + n) % n]!);
-	return sample(wrapped, WRAP, WRAP + n);
+	return flatten(anchorsThrough(knots, closed), closed && knots.length > 2);
 }
 
 /** Which side of the curve `at` lies on: the number of the knot before it. Null when it isn't on it. */
 export function segmentAt(
 	knots: readonly Point[], closed: boolean, at: Point, reach: number
 ): number | null {
-	const points = smooth(knots, closed);
-	let best = reach;
-	let found: number | null = null;
-	let segment = 0;
-	for (const p of points) {
-		const next = knots[(segment + 1) % knots.length]!;
-		if (segment < knots.length - 1 && p.x === next.x && p.y === next.y) segment++;
-		const d = Math.hypot(p.x - at.x, p.y - at.y);
-		if (d <= best) [best, found] = [d, segment];
-	}
-	return found;
+	const anchors = anchorsThrough(knots, closed);
+	return nearestOn(anchors, closed && knots.length > 2, at, reach)?.segment ?? null;
 }
 
 /**
- * A cubic spline over the square root of the distance between knots, which keeps it from
- * swinging out where some are close together. Its ends bend like a parabola.
+ * The smooth curve through every knot, as a path with handles. It is a cubic spline over
+ * the square root of the distance between knots, which keeps it from swinging out where
+ * some are close together. Its ends bend like a parabola.
  */
-function sample(knots: readonly Point[], from: number, to: number): Point[] {
-	const steps = knots.slice(1).map((k, i) => Math.sqrt(Math.max(0.01, between(knots[i]!, k))));
-	const bendX = bends(knots.map((k) => k.x), steps);
-	const bendY = bends(knots.map((k) => k.y), steps);
-	const out: Point[] = [knots[from]!];
-	for (let i = from; i < to; i++) {
-		const [a, b, h] = [knots[i]!, knots[i + 1]!, steps[i]!];
-		const pieces = Math.max(8, Math.min(400, Math.ceil(between(a, b) / STEP)));
-		for (let k = 1; k < pieces; k++) {
-			const v = k / pieces;
-			const u = 1 - v;
-			const p = ((u * u * u - u) * h * h) / 6;
-			const q = ((v * v * v - v) * h * h) / 6;
-			out.push({
-				x: u * a.x + v * b.x + p * bendX[i]! + q * bendX[i + 1]!,
-				y: u * a.y + v * b.y + p * bendY[i]! + q * bendY[i + 1]!
-			});
-		}
-		out.push(b);
-	}
-	return out;
+export function anchorsThrough(knots: readonly Point[], closed: boolean): Anchor[] {
+	const n = knots.length;
+	if (n < 3) return knots.map(corner);
+	const around = closed ? WRAP : 0;
+	const line = Array.from({ length: n + 2 * around }, (_, i) => knots[(((i - around) % n) + n) % n]!);
+	const steps = line.slice(1).map((k, i) => Math.sqrt(Math.max(0.01, length(minus(line[i]!, k)))));
+	const slopeX = slopes(line.map((k) => k.x), steps);
+	const slopeY = slopes(line.map((k) => k.y), steps);
+	return knots.map(({ x, y }, k) => {
+		const i = k + around;
+		const slope = { x: slopeX[i]!, y: slopeY[i]! };
+		return {
+			x, y,
+			in: closed || k > 0 ? times(slope, -steps[i - 1]! / 3) : { x: 0, y: 0 },
+			out: closed || k < n - 1 ? times(slope, steps[i]! / 3) : { x: 0, y: 0 }
+		};
+	});
+}
+
+/** How steep the curve is at each knot. */
+function slopes(values: number[], steps: number[]): number[] {
+	const bend = bends(values, steps);
+	const last = values.length - 1;
+	return values.map((value, i) => {
+		// The last knot is seen from the piece before it, and every other from the one after.
+		const [j, way] = i < last ? [i + 1, 1] : [i - 1, -1];
+		const h = steps[Math.min(i, j)]! * way;
+		return (values[j]! - value) / h - (h / 6) * (2 * bend[i]! + bend[j]!);
+	});
 }
 
 /** The second derivative at each knot, with the first and last like their neighbors'. */
@@ -85,5 +80,3 @@ function bends(values: number[], steps: number[]): number[] {
 	out[last] = out[last - 1]!;
 	return out;
 }
-
-const between = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
