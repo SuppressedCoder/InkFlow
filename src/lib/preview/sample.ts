@@ -92,6 +92,7 @@ const START = `Everything here is the real app: write, draw, search, and move th
 - Pick the pen in the toolbar below and draw. A pen writes at once; a mouse works too.
 - Drop a PDF or a picture anywhere on the page, then write on it.
 - Move or resize a picture with the Select tool (the arrow): press it and drag, or pull its corner. Lasso is for drawing a loop around handwriting.
+- Switch tools with one key: V for Select, V again for Lasso, P for your next pen, T to type. Settings has the full list.
 - Click any empty spot and type.
 - Press Ctrl+K and search for a word, even one inside your PDF.
 - Open the Biology notebook and press Flashcards or Ask Claude.

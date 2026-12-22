@@ -18,6 +18,7 @@ const bar = (app: App) => app.page.getByRole('toolbar', { name: 'Selection' });
 for (const key of ['v', 't']) {
 	test(`one drag moves a picture that was not selected (${key})`, async ({ app }) => {
 		const { at, start } = await addPicture(app);
+		await app.page.keyboard.press('t');
 		await app.page.keyboard.press(key);
 		await app.drag([[start.x + 50, start.y + 50], [start.x + 90, start.y + 80]]);
 		await expect.poll(at).toEqual({ ...start, x: start.x + 40, y: start.y + 30 });
@@ -128,4 +129,35 @@ test.describe('with the sidebar', () => {
 		await sidebar.getByRole('button', { name: 'New page', exact: true }).click();
 		await expect(sidebar).toHaveCount(0);
 	});
+});
+
+test('one key picks a tool, and the same key again takes the next in its group', async ({ app }) => {
+	const { page } = app;
+	const inHand = (name: string) =>
+		expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true');
+	const steps = [
+		['v', 'Select'], ['v', 'Lasso'], ['v', 'Select'], ['q', 'Lasso'],
+		['p', 'Pen 1'], ['p', 'Pen 2'], ['p', 'Pen 3'], ['p', 'Pen 1'],
+		['n', 'Pencil 4'], ['h', 'Highlighter 5'], ['e', 'Eraser'], ['t', 'Type']
+	] as const;
+	for (const [key, name] of steps) {
+		await page.keyboard.press(key);
+		await inHand(name);
+	}
+	// While someone types, letters are only letters.
+	await page.mouse.click(400, 300);
+	await page.keyboard.type('vpvq[');
+	await inHand('Type');
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.box')).toHaveText('vpvq[');
+
+	await page.keyboard.press('1');
+	await page.keyboard.press(']');
+	await page.getByLabel('Pen 1').click();
+	await expect(page.getByLabel('Width 3.6')).toHaveAttribute('aria-pressed', 'true');
+
+	await page.keyboard.down('v');
+	for (let i = 0; i < 4; i++) await page.keyboard.down('v');
+	await page.keyboard.up('v');
+	await inHand('Select');
 });

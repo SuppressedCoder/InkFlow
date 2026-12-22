@@ -9,6 +9,7 @@
 	import Dialog from './Dialog.svelte';
 	import Papers from './Papers.svelte';
 	import SyncSettings from './SyncSettings.svelte';
+	import { TOOL_KEYS } from './shortcuts.ts';
 	import { attempt } from './toast.svelte.ts';
 
 	let { onclose, onpentest }: { onclose: () => void; onpentest: () => void } = $props();
@@ -74,6 +75,20 @@
 		</label>
 		<p>When this is off, one finger moves the page and a resting palm leaves no marks.</p>
 		<button class="plain" onclick={onpentest}>Test how fast your pen is</button>
+	</section>
+	<section>
+		<h3>Tool keys</h3>
+		<dl>
+			{#each TOOL_KEYS as [keys, what] (what)}
+				<div>
+					<dt>
+						{#each keys as key (key)}{#if key === '–'}–{:else}<kbd>{key}</kbd>{/if}{/each}
+					</dt>
+					<dd>{what}</dd>
+				</div>
+			{/each}
+		</dl>
+		<p>Press P again and again to go through your pens.</p>
 	</section>
 	<section>
 		<h3>Claude</h3>
@@ -184,6 +199,38 @@
 		margin: 6px 0 0;
 		color: var(--ink-soft);
 		font-size: 13px;
+	}
+	dl {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+		gap: 7px 16px;
+		margin: 0;
+		font-size: 13px;
+	}
+	dl div {
+		display: flex;
+		align-items: baseline;
+		gap: 9px;
+	}
+	dt {
+		display: flex;
+		flex: none;
+		gap: 3px;
+		width: 52px;
+	}
+	dd {
+		margin: 0;
+	}
+	kbd {
+		min-width: 21px;
+		padding: 1px 6px;
+		border: 1px solid var(--line);
+		border-radius: 5px;
+		background: var(--paper);
+		font-size: 12px;
+		font-family: inherit;
+		font-weight: 550;
+		text-align: center;
 	}
 	.choices {
 		display: inline-flex;

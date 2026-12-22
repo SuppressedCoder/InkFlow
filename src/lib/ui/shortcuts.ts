@@ -49,7 +49,7 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		else if (key === 'arrowright') controller.nudge(step, 0);
 		else if (key === 'arrowup') controller.nudge(0, -step);
 		else if (key === 'arrowdown') controller.nudge(0, step);
-		else return toolKey(key);
+		else return toolKey(key, e.repeat);
 		return true;
 	}
 	if (key === ' ') {
@@ -60,17 +60,37 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		controller.goHome();
 		return true;
 	}
-	return toolKey(key);
+	return toolKey(key, e.repeat);
 }
 
-function toolKey(key: string): boolean {
+/** The keys that change tools, as Settings lists them. Pressing one again takes the next in its group. */
+export const TOOL_KEYS: [keys: string[], what: string][] = [
+	[['V'], 'Select, then Lasso'],
+	[['Q'], 'Lasso'],
+	[['T'], 'Type'],
+	[['P'], 'Pen, then your next pen'],
+	[['N'], 'Pencil'],
+	[['H'], 'Highlighter'],
+	[['E'], 'Eraser'],
+	[['1', '–', '9'], 'A pen by its place in the toolbar'],
+	[['[', ']'], 'Thinner or thicker line'],
+	[['Space'], 'Hold and drag to move the page'],
+	[['Esc'], 'Stop typing, so these keys work']
+];
+
+function toolKey(key: string, held: boolean): boolean {
 	const number = Number(key);
-	if (key === 'v') tools.current = 'select';
+	if (key === '[') tools.stepWidth(-1);
+	else if (key === ']') tools.stepWidth(1);
+	// A key that is held down must not run through its group.
+	else if (held) return false;
+	else if (key === 'v') tools.current = tools.current === 'select' ? 'lasso' : 'select';
+	else if (key === 'q' || key === 'l') tools.current = 'lasso';
 	else if (key === 't') tools.current = 'text';
 	else if (key === 'p') tools.pickKind('pen');
+	else if (key === 'n') tools.pickKind('pencil');
 	else if (key === 'h') tools.pickKind('highlighter');
 	else if (key === 'e') tools.current = 'eraser';
-	else if (key === 'l') tools.current = 'lasso';
 	else if (number >= 1 && number <= tools.pens.length) tools.pickPen(number - 1);
 	else return false;
 	return true;
