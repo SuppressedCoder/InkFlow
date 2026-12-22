@@ -12,13 +12,14 @@ import { cropOf, fullRect } from './crop.ts';
 import { grow, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import type { PageDoc, PageObject } from './page-doc.ts';
-import { Scene, type Placed } from './scene.ts';
+import { isSheet, Scene, type Placed } from './scene.ts';
+import { answerArea, heightOf, partAt, shiftAt, type QuestionObject } from '#lib/practice/question.ts';
 import { corner, flatten, length } from './bezier.ts';
 import { anchorsThrough, segmentAt, smooth } from './curve.ts';
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
-import { anchorsOf, asInk, cleanPath, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
+import { anchorsOf, asInk, cleanPath, inkBounds, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
 import { WetInk, type PenStyle } from './wet-ink.ts';
 
@@ -78,6 +79,11 @@ const HOLD_MS = 450;
 const HOLD_DISTANCE = 4;
 /** Smaller drawings, such as letters, never turn into shapes. */
 const LEAST_SHAPE = 36;
+/** Writing this close to the end of an answer space makes it taller, by a few lines. */
+const ANSWER_MARGIN = 48;
+const ANSWER_STEP = 96;
+/** Work this far beside a question belongs to it, and moves along when the question grows. */
+const BESIDE = 640;
 /** Below this width a page opens zoomed out, so a line of text fits. */
 const NARROW = 760;
 const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
@@ -294,6 +300,7 @@ export class PageController {
 	textMeasured(id: string, w: number, h: number): void {
 		this.scene.setTextSize(id, w, h);
 		if (this.selection.has(id)) this.measureSelection();
+		if (this.editing === id) this.makeRoom(this.scene.bounds(id)!, id);
 	}
 
 	// Moving around
@@ -340,7 +347,7 @@ export class PageController {
 		if (this.width >= NARROW) return this.setCamera(HOME);
 		let right = 1;
 		for (const [id, object] of this.scene.all()) {
-			if (object.t === 'pdf' || object.t === 'text') {
+			if (isSheet(object) || object.t === 'text') {
 				right = Math.max(right, object.x + this.scene.bounds(id)!.w);
 			}
 		}
@@ -481,7 +488,7 @@ export class PageController {
 		const held = !!this.selectionBox && this.inBox(this.selectionBox, at);
 		const under = this.scene.objectAt(at, 6 / this.camera.z);
 		if (tool === 'select' && e.shiftKey) {
-			if (!under || under.object.t === 'pdf') return false;
+			if (!under || isSheet(under.object)) return false;
 			const ids = new Set(this.selection);
 			if (!ids.delete(under.id)) ids.add(under.id);
 			this.select(ids);
@@ -491,8 +498,8 @@ export class PageController {
 		const free = tool === 'select' || tool === 'lasso' || e.pointerType === 'touch';
 		if (!(held && free && tool !== 'pan')) {
 			const type = under?.object.t;
-			// A drag that starts on a PDF page picks up the notes written on it.
-			const wanted = tool === 'select' ? type && type !== 'pdf' : type === 'image';
+			// A drag that starts on a PDF page or a question picks up the notes written on it.
+			const wanted = tool === 'select' ? type && !isSheet(under!.object) : type === 'image';
 			// A pen may be writing on the picture, so with the Type tool only a mouse grabs it.
 			if (!wanted || !(tool === 'select' || (tool === 'text' && e.pointerType === 'mouse'))) {
 				return false;
@@ -857,23 +864,75 @@ export class PageController {
 		const points = this.wet.finish();
 		if (points.length > 0) {
 			const pen = tools.pen;
-			this.page.step(() =>
-				this.page.add({
-					t: 'ink',
-					z: this.page.nextZ(),
-					tool: pen.tool,
-					color: pen.color,
-					width: pen.width,
-					sim: this.simulated,
-					...(clean && { clean }),
-					s: 1,
-					...packPoints(points)
-				})
-			);
+			const ink: Ink = {
+				t: 'ink',
+				z: this.page.nextZ(),
+				tool: pen.tool,
+				color: pen.color,
+				width: pen.width,
+				sim: this.simulated,
+				...(clean && { clean }),
+				s: 1,
+				...packPoints(points)
+			};
+			this.page.step(() => this.makeRoom(inkBounds(ink), this.page.add(ink)));
 		}
 		// Finished ink appears and wet ink goes in the same frame, so nothing flickers.
 		this.draw();
 		this.wet.wipe();
+	}
+
+	// Practice questions
+
+	/** A question with everything written on it, which moves and goes away together. */
+	private withWork(id: string): string[] {
+		const q = this.scene.get(id);
+		if (q?.t !== 'question') return [id];
+		return [id, ...this.workOn(q).map(([other]) => other)];
+	}
+
+	/** What lies on a question, by its middle. */
+	private workOn(q: QuestionObject): [id: string, object: PageObject][] {
+		return [...this.scene.all()].filter(([id, object]) => {
+			if (isSheet(object)) return false;
+			const { x, y, w, h } = this.scene.bounds(id)!;
+			return this.inBox(q, { x: x + w / 2, y: y + h / 2 });
+		});
+	}
+
+	/** Makes an answer space taller when what was just written gets near its end. */
+	private makeRoom({ x, y, w, h }: Rect, writing: string): void {
+		for (const [id, q] of this.scene.all()) {
+			if (q.t !== 'question') continue;
+			const part = partAt(q, x + w / 2, y + h / 2);
+			if (part < 0) continue;
+			const area = answerArea(q, part);
+			const short = y + h + ANSWER_MARGIN - (area.y + area.h);
+			if (short <= 0) return;
+			const parts = q.parts.map((p, i) => (i === part ? { ...p, space: p.space + short + ANSWER_STEP } : p));
+			this.reflow(id, q, { ...q, parts }, writing);
+			return;
+		}
+	}
+
+	/** Changes a question as one step for undo. What is on it and below it makes way. */
+	changeQuestion(id: string, change: (q: QuestionObject) => QuestionObject): void {
+		const q = this.scene.get(id);
+		if (q?.t === 'question') this.page.step(() => this.reflow(id, q, change(q)));
+	}
+
+	private reflow(id: string, before: QuestionObject, changed: QuestionObject, writing?: string): void {
+		const after = { ...changed, h: heightOf(changed) };
+		for (const [other, object] of [...this.scene.all()]) {
+			if (other === id || other === writing) continue;
+			const box = this.scene.bounds(other)!;
+			// Another column of the page stays as it is.
+			if (box.x + box.w < before.x - BESIDE || box.x > before.x + before.w + BESIDE) continue;
+			const at = isSheet(object) ? box.y : box.y + box.h / 2;
+			const by = shiftAt(before, after, at - before.y);
+			if (Math.abs(by) > 0.5) this.page.patch(other, { y: object.y + by });
+		}
+		this.page.add(after, id);
 	}
 
 	// Snapping to anchors
@@ -1063,7 +1122,7 @@ export class PageController {
 			t: 'ink', z, tool, color, width, sim: false, clean: true, s: 1, ...packed, closed,
 			...points(packed)
 		};
-		this.page.step(() => this.page.add(ink, id ?? undefined));
+		this.page.step(() => this.makeRoom(inkBounds(ink), this.page.add(ink, id ?? undefined)));
 	}
 
 	/** Puts the curve away without saving it. */
@@ -1253,7 +1312,7 @@ export class PageController {
 
 	private selectAt(at: Point): void {
 		const under = this.scene.objectAt(at, 6 / this.camera.z);
-		this.select(under ? [under.id] : []);
+		this.select(under ? this.withWork(under.id) : []);
 	}
 
 	select(ids: Iterable<string>): void {
@@ -1263,7 +1322,7 @@ export class PageController {
 
 	selectAll(): void {
 		tools.current = 'select';
-		this.select([...this.scene.all()].filter(([, o]) => o.t !== 'pdf').map(([id]) => id));
+		this.select([...this.scene.all()].filter(([, o]) => !isSheet(o)).map(([id]) => id));
 	}
 
 	private measureSelection(): void {
@@ -1322,7 +1381,7 @@ export class PageController {
 				const object = this.scene.get(id);
 				if (!object) continue;
 				const at = shifted(shift, object);
-				if (sx === 1 && sy === 1 && turn === 0) this.page.patch(id, at);
+				if ((sx === 1 && sy === 1 && turn === 0) || object.t === 'question') this.page.patch(id, at);
 				else if (object.t === 'ink') this.page.add(shiftInk(object, shift), id);
 				else if (object.t === 'text') {
 					scaleTables(object.body, sx);
@@ -1390,7 +1449,7 @@ export class PageController {
 
 	/** Whether the sides can be pulled. Text and PDF pages keep their proportions. */
 	get canStretch(): boolean {
-		return !this.selectionHas('text') && !this.selectionHas('pdf');
+		return !this.selectionHas('text') && !this.selectionHas('pdf') && !this.selectionHas('question');
 	}
 
 	/** How thick the selected lines are, or null when something else is selected too. */
@@ -1481,10 +1540,10 @@ export class PageController {
 		this.startEditing(id);
 	}
 
-	/** The first place from here down that covers no text, picture, or ink. PDF pages can be covered. */
+	/** The first place from here down that covers no text, picture, or ink. PDF pages and questions can be covered. */
 	private freeBelow(area: Rect): Point {
 		const taken = (at: Rect) =>
-			!this.scene.isEmpty(at) || this.scene.placedIn(at).some((p) => p.object.t !== 'pdf');
+			!this.scene.isEmpty(at) || this.scene.placedIn(at).some((p) => !isSheet(p.object));
 		let { y } = area;
 		while (taken(grow({ ...area, y }, 12))) y += 24;
 		return { x: area.x, y };

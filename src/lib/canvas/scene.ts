@@ -21,6 +21,9 @@ function inkOrder(a: Entry, b: Entry): number {
 	return rank(a) - rank(b) || a.object.z - b.object.z;
 }
 
+/** What lies under the work on a page, and never moves by accident. */
+export const isSheet = (object: PageObject) => object.t === 'pdf' || object.t === 'question';
+
 export type Placed = Exclude<PageObject, Ink>;
 
 const MAX_PATHS = 6000;
@@ -131,7 +134,7 @@ export class Scene implements TileSource {
 		return this.entries.size;
 	}
 
-	/** Images, PDF pages, and text that touch `area`, bottom one first. */
+	/** Images, PDF pages, questions, and text that touch `area`, bottom one first. */
 	placedIn(area: Rect): { id: string; object: Placed; box: Rect }[] {
 		return this.search(this.placedTree, area)
 			.map((e) => ({ id: e.id, object: e.object as Placed, box: boxOf(e) }))
@@ -216,7 +219,7 @@ export class Scene implements TileSource {
 
 	/**
 	 * What a lasso picked up: ink that is mostly inside it, and images or text that are
-	 * fully inside. PDF pages stay put, so notes on top of them can be circled.
+	 * fully inside. PDF pages and questions stay put, so notes on top of them can be circled.
 	 */
 	inLasso(loop: readonly Point[]): string[] {
 		const xs = loop.map((p) => p.x);
@@ -231,7 +234,7 @@ export class Scene implements TileSource {
 			if (inside * 2 >= points.length) ids.push(entry.id);
 		}
 		for (const entry of this.search(this.placedTree, area)) {
-			if (entry.object.t === 'pdf') continue;
+			if (isSheet(entry.object)) continue;
 			const { minX, minY, maxX, maxY } = entry;
 			const corners = [
 				{ x: minX, y: minY },

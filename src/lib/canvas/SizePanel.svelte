@@ -17,7 +17,7 @@
 	const size = $derived(controller.selectionSize);
 	const line = $derived(controller.selectionLine);
 	/** Text wraps to its width, so its height follows. */
-	const together = $derived(locked || hasText || controller.selectionHas('pdf'));
+	const together = $derived(locked || hasText || controller.selectionHas('pdf') || controller.selectionHas('question'));
 	let panel: HTMLElement;
 
 	/** Uses what was typed and then shows what came of it. */

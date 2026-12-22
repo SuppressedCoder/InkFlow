@@ -49,7 +49,7 @@ export function toClipboard(scene: Scene, ids: Iterable<string>): { html: string
 	return { html: element.outerHTML, text };
 }
 
-const KINDS = new Set(['ink', 'image', 'pdf', 'text']);
+const KINDS = new Set(['ink', 'image', 'pdf', 'text', 'question']);
 
 export function fromClipboard(html: string): { copies: ObjectCopy[]; box: Rect } | null {
 	const json = new DOMParser()

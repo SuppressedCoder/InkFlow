@@ -61,7 +61,7 @@ async function indexAll(pageId: string, asset: string, doc: PageDoc) {
 	await call('page_index', { id: pageId, index: { put, remove: [] } });
 }
 
-async function textOf(page: PDFPageProxy): Promise<string> {
+export async function textOf(page: PDFPageProxy): Promise<string> {
 	const { items } = await page.getTextContent();
 	let text = '';
 	for (const item of items) {

@@ -1,7 +1,7 @@
 //! The core in a browser tab. `src/lib/preview/in-tab.ts` calls it where the desktop app
 //! would use Tauri's IPC. The library lives in memory; the browser keeps files and a copy.
 
-use inkflow_core::{assets, chats, context, latex, prompt, Core, Error, Request};
+use inkflow_core::{assets, chats, context, exam, latex, prompt, Core, Error, Request};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
@@ -14,6 +14,11 @@ fn answer<T: serde::Serialize>(result: Result<T, Error>) -> Result<String, Strin
         Ok(value) => Ok(json!(value).to_string()),
         Err(e) => Err(json!(e).to_string()),
     }
+}
+
+/// The host takes one text, without a separate place for instructions or a schema.
+fn shaped(system: &str, request: &str, schema: &serde_json::Value) -> String {
+    format!("{system}\n\n{request}\n\nAnswer only with JSON that follows this schema: {schema}")
 }
 
 #[wasm_bindgen]
@@ -82,6 +87,21 @@ impl Preview {
     /// Mends the LaTeX in text that Claude returned as JSON.
     pub fn mend_latex(text: &str) -> String {
         latex::mend(text)
+    }
+
+    /// Everything to ask Claude for exam questions, with the shape of the answer.
+    /// `wanted` is an [`exam::Wanted`].
+    pub fn practice_prompt(wanted: &str) -> Result<String, String> {
+        let wanted = serde_json::from_str::<exam::Wanted>(wanted).map_err(Error::from);
+        answer(wanted.map(|w| shaped(exam::WRITER, &w.prompt(), &exam::set_schema())))
+    }
+
+    /// Checks the questions that Claude returned. Null if none can be used.
+    pub fn practice_set(wanted: &str, reply: &str) -> Result<String, String> {
+        answer((|| {
+            let set = serde_json::from_str(reply)?;
+            Ok(exam::clean_set(set, &serde_json::from_str(wanted)?))
+        })())
     }
 
     /// What Claude is told when it answers questions, makes cards or a quiz, or reads math.

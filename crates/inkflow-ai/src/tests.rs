@@ -289,6 +289,7 @@ async fn cards_and_quizzes_are_drafted_from_the_page() {
             visible: true,
         }],
         image: None,
+        images: vec![],
         selection: None,
         existing,
         month_start: 0,
@@ -347,6 +348,7 @@ async fn handwriting_is_read_as_latex_by_the_model_asked_for() {
         title: "Algebra".into(),
         items: vec![],
         image: Some("aW5r".into()),
+        images: vec![],
         selection: None,
         existing: vec![],
         month_start: 0,
@@ -367,4 +369,42 @@ async fn handwriting_is_read_as_latex_by_the_model_asked_for() {
         .push_message_stream(BetaMessage::mock(r#"{"equations":[],"unsure":""}"#));
     let nothing = lab.ai.read_math(make(Tier::Everyday)).await;
     assert_eq!(nothing.unwrap_err().kind, "ai_empty");
+}
+
+#[tokio::test]
+async fn exam_questions_come_from_a_request_and_a_file() {
+    let lab = lab();
+    let ask: Practice = serde_json::from_value(json!({
+        "page_id": lab.page, "title": "Cells", "items": [], "images": ["cGFnZQ==", "cGFnZQ=="],
+        "month_start": 0, "tier": "hard",
+        "wanted": {
+            "request": "", "exam": "AP Biology", "kinds": "both", "count": 3, "keep": true,
+            "file_name": "Set.pdf", "file_text": "1. Which organelle", "from_page": false
+        }
+    }))
+    .unwrap();
+    let question = |kind: &str, choices: Value, answer: &str, parts: Value| {
+        json!({
+            "kind": kind, "stem": "Rates: $\\frac{dV}{dt}$", "figure": "", "missing": "",
+            "calculator": "no", "choices": choices, "answer": answer, "why": "", "sourced": false,
+            "parts": parts
+        })
+    };
+    let reply = json!({ "note": "", "questions": [
+        question("mcq", json!(["(A) One", "(B) Two"]), "B", json!([])),
+        question("frq", json!([]), "", json!([
+            { "label": "(a)", "prompt": "Find it.", "rubric": ["Right value"], "solution": "2" }
+        ])),
+    ]});
+    lab.api
+        .push_message_stream(BetaMessage::mock(reply.to_string()));
+    let set = lab.ai.make_practice(ask).await.unwrap();
+    assert_eq!(set.questions[0].choices, ["One", "Two"]);
+    assert_eq!(set.questions[1].parts[0].label, "a");
+    let sent = lab.sent(0);
+    assert_eq!(sent["model"], Tier::Hard.model());
+    let content = sent["messages"][0]["content"].as_array().unwrap();
+    assert_eq!(content.iter().filter(|c| c["type"] == "image").count(), 2);
+    let asked = content.last().unwrap()["text"].as_str().unwrap();
+    assert!(asked.contains("<file name=\"Set.pdf\">\n1. Which organelle"));
 }

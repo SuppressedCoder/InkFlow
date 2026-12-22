@@ -16,7 +16,7 @@ const elementOf = (id: string) =>
 export function snapshot(controller: PageController, area: Rect): string | null {
 	const { scene, camera } = controller;
 	const placed = scene.placedIn(area);
-	const plain = placed.every((p) => p.object.t === 'text') && scene.isEmpty(area);
+	const plain = placed.every((p) => p.object.t === 'text' || p.object.t === 'question') && scene.isEmpty(area);
 	if (plain || area.w <= 0 || area.h <= 0) return null;
 
 	const k = Math.min(2, MAX_SIDE / Math.max(area.w, area.h));
@@ -34,7 +34,7 @@ export function snapshot(controller: PageController, area: Rect): string | null 
 	for (const { id, object, box } of placed) {
 		const element = elementOf(id);
 		if (!element) continue;
-		if (object.t === 'text') {
+		if (object.t === 'text' || object.t === 'question') {
 			context.fillStyle = '#1c2230';
 			context.textBaseline = 'middle';
 			context.strokeStyle = '#a4a7af';
@@ -130,9 +130,13 @@ export async function pageItems(
 	const view = viewArea(controller);
 	const found = [];
 	for (const [id, object] of controller.scene.all()) {
-		if (object.t !== 'text' && object.t !== 'pdf') continue;
+		if (object.t !== 'text' && object.t !== 'pdf' && object.t !== 'question') continue;
 		const label =
-			object.t === 'text' ? 'Note' : `Page ${object.page + 1} of ${await fileName(object.asset)}`;
+			object.t === 'text'
+				? 'Note'
+				: object.t === 'question'
+					? `Practice question ${object.number}`
+					: `Page ${object.page + 1} of ${await fileName(object.asset)}`;
 		const visible = intersects(controller.scene.bounds(id)!, view);
 		found.push({ id, label, visible, x: object.x, y: object.y });
 	}

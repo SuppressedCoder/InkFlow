@@ -1,6 +1,7 @@
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import type { IndexChanges } from '#lib/ipc.ts';
+import { questionText, type QuestionObject } from '#lib/practice/question.ts';
 import type { Rect } from './geometry.ts';
 import type { Ink } from './stroke.ts';
 
@@ -36,7 +37,7 @@ export interface TextObject {
 	w: number | null;
 	body: Y.XmlFragment;
 }
-export type PageObject = Ink | ImageObject | PdfObject | TextObject;
+export type PageObject = Ink | ImageObject | PdfObject | TextObject | QuestionObject;
 export type ObjectPatch = Partial<{
 	x: number;
 	y: number;
@@ -245,6 +246,8 @@ export class PageDoc {
 			if (!object) index.remove.push(id);
 			else if (object.t === 'text') {
 				index.put.push({ object_id: id, kind: 'text', text: plainText(object.body) });
+			} else if (object.t === 'question') {
+				index.put.push({ object_id: id, kind: 'text', text: questionText(object) });
 			} else if (object.t === 'pdf') {
 				const text = await this.storage.pdfText(object.asset, object.page);
 				// Whoever reads the text adds it to search, so nothing is written here before then.
@@ -304,7 +307,7 @@ function read(value: unknown): PageObject | undefined {
 	}
 	const object = value as PageObject | undefined;
 	// Skip kinds written by a newer version rather than failing on them.
-	return object && ['ink', 'image', 'pdf'].includes(object.t) ? object : undefined;
+	return object && ['ink', 'image', 'pdf', 'question'].includes(object.t) ? object : undefined;
 }
 
 /** One line for a row of a table, with tabs between the cells. */

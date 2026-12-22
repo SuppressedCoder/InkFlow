@@ -335,6 +335,8 @@ export const stopClaude = (page: string) => claude<null>('stop', { page });
 export const hasClaudeKey = () => claude<boolean>('has_key', {});
 /** Mirrors `Make` in `crates/inkflow-ai/src/make.rs`. */
 export interface Make extends Pick<Ask, 'page_id' | 'title' | 'items' | 'image' | 'selection' | 'month_start'> {
+	/** More pictures, such as the pages of an attached file. */
+	images?: string[];
 	existing: string[];
 	tier?: Ask['tier'];
 }
@@ -353,6 +355,54 @@ export interface HandMath {
 }
 /** Reads the handwriting in `image` as LaTeX. */
 export const readMath = (make: Make) => claude<HandMath>('read_math', { make });
+/** Mirrors `Wanted` in `crates/inkflow-core/src/exam.rs`. */
+export interface Wanted {
+	/** A topic, or a whole question that was pasted. */
+	request: string;
+	exam: string;
+	kinds: 'frq' | 'mcq' | 'both';
+	count: number;
+	/** Lays out the questions that were given instead of writing new ones. */
+	keep: boolean;
+	file_name: string;
+	file_text: string;
+	from_page: boolean;
+}
+export interface ExamPart {
+	/** Such as "a" or "b(i)", or empty for a question without parts. */
+	label: string;
+	prompt: string;
+	/** What each point is given for. */
+	rubric: string[];
+	solution: string;
+}
+/** Mirrors `Question` in `crates/inkflow-core/src/exam.rs`. */
+export interface ExamQuestion {
+	kind: 'frq' | 'mcq';
+	/** Everything before the choices or part (a). */
+	stem: string;
+	/** A drawing as SVG, or empty. */
+	figure: string;
+	/** What the source shows that could not be carried over, or empty. */
+	missing: string;
+	calculator: 'yes' | 'no' | '';
+	choices: string[];
+	/** The letter of the right choice, or empty if it isn't known. */
+	answer: string;
+	why: string;
+	/** Whether the answer or the rubric came from the student's source, not from Claude. */
+	sourced: boolean;
+	parts: ExamPart[];
+}
+export interface ExamSet {
+	questions: ExamQuestion[];
+	/** What was left out, or empty. */
+	note: string;
+}
+export const makePractice = (make: Practice) => claude<ExamSet>('make_practice', { make });
+export interface Practice extends Make {
+	wanted: Wanted;
+}
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
 

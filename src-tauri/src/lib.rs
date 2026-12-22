@@ -178,6 +178,7 @@ pub fn run() {
             ai::ai_make_cards,
             ai::ai_make_quiz,
             ai::ai_read_math,
+            ai::ai_make_practice,
             ai::ai_has_key,
             ai::ai_set_key,
             claude_app::connect_claude_app,

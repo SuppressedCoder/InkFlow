@@ -100,17 +100,26 @@ async function addImage(
 }
 
 async function imageSize(file: File, name: string, mime: string): Promise<{ w: number; h: number }> {
+	const { w, h, free } = await imageSource(file, name, mime);
+	free();
+	const scale = Math.min(1 / devicePixelRatio, 640 / w, 800 / h);
+	return { w: w * scale, h: h * scale };
+}
+
+/** Opens a picture. `free` lets go of it. */
+export async function imageSource(
+	file: File,
+	name = file.name,
+	mime = typeOf(file)
+): Promise<{ image: HTMLImageElement; w: number; h: number; free: () => void }> {
 	const image = new Image();
 	image.src = URL.createObjectURL(file.type ? file : new Blob([file], { type: mime }));
+	const free = () => URL.revokeObjectURL(image.src);
 	try {
 		await image.decode();
 	} catch {
+		free();
 		throw new Error(`${name} is damaged or isn’t an image.`);
-	} finally {
-		URL.revokeObjectURL(image.src);
 	}
-	const w = image.naturalWidth || 300;
-	const h = image.naturalHeight || 300;
-	const scale = Math.min(1 / devicePixelRatio, 640 / w, 800 / h);
-	return { w: w * scale, h: h * scale };
+	return { image, w: image.naturalWidth || 300, h: image.naturalHeight || 300, free };
 }

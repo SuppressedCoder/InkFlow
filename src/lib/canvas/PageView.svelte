@@ -46,6 +46,9 @@
 	import { tools } from '#lib/tools.svelte.ts';
 	import PdfPage from '#lib/pdf/PdfPage.svelte';
 	import { readUnreadText } from '#lib/pdf/text.ts';
+	import PinnedStem from '#lib/practice/PinnedStem.svelte';
+	import Question from '#lib/practice/Question.svelte';
+	import type { QuestionObject } from '#lib/practice/question.ts';
 	import type { Rect } from './geometry.ts';
 	import { PageController } from './controller.svelte.ts';
 	import { shifted, STILL, type Shift } from './shift.ts';
@@ -171,7 +174,7 @@
 
 	const shiftOf = (id: string) => (controller?.selection.has(id) ? controller.shift : null);
 
-	function frameOf(object: ImageObject | PdfObject, shift: Shift | null): string {
+	function frameOf(object: ImageObject | PdfObject | QuestionObject, shift: Shift | null): string {
 		const s = shift ?? STILL;
 		const { x, y } = shifted(s, object);
 		const size = `width:${object.w * s.sx}px;height:${object.h * s.sy}px`;
@@ -232,6 +235,10 @@
 			{#each controller.placed as item (item.id)}
 				{#if item.object.t === 'text'}
 					<TextBox id={item.id} object={item.object} {controller} shift={shiftOf(item.id)} />
+				{:else if item.object.t === 'question'}
+					<div class="placed" data-object={item.id} style={frameOf(item.object, shiftOf(item.id))}>
+						<Question id={item.id} object={item.object} {controller} />
+					</div>
 				{:else}
 					{const object = $derived(shown(item.id, item.object))}
 					<div class="placed" data-object={item.id} style={frameOf(object, shiftOf(item.id))}>
@@ -294,6 +301,7 @@
 			<TableBar {controller} editor={controller.tableEditor} />
 		{/if}
 		{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}
+		<PinnedStem {controller} />
 		{#if controller.snap}<SnapMark {controller} snap={controller.snap} />{/if}
 	{/if}
 </div>

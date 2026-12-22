@@ -8,7 +8,7 @@ use anthropic::types::beta::messages::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use inkflow_core::{context, latex, prompt};
+use inkflow_core::{context, exam, latex, prompt};
 
 use crate::{Ai, Error, Item, Result, Tier};
 
@@ -23,6 +23,9 @@ pub struct Make {
     /// A JPEG of what is on screen, in base64.
     #[serde(default)]
     pub image: Option<String>,
+    /// More JPEGs, such as the pages of an attached file.
+    #[serde(default)]
+    pub images: Vec<String>,
     /// Text the student has selected, to make material from that alone.
     #[serde(default)]
     pub selection: Option<String>,
@@ -33,6 +36,14 @@ pub struct Make {
     /// Which model reads or writes. Study material always comes from the everyday one.
     #[serde(default)]
     pub tier: Tier,
+}
+
+/// A request for questions laid out like an AP exam.
+#[derive(Debug, Deserialize)]
+pub struct Practice {
+    #[serde(flatten)]
+    pub make: Make,
+    pub wanted: exam::Wanted,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -244,6 +255,24 @@ impl Ai {
         Ok(math)
     }
 
+    /// Writes exam questions, or lays out the ones given. Nothing is stored.
+    pub async fn make_practice(self: &std::sync::Arc<Self>, ask: Practice) -> Result<exam::Set> {
+        let job = Job {
+            system: exam::WRITER,
+            request: ask.wanted.prompt(),
+            schema: exam::set_schema(),
+            tier: ask.make.tier,
+        };
+        let set: exam::Set = self.make(&ask.make, job).await?;
+        exam::clean_set(set, &ask.wanted).ok_or_else(|| {
+            Error::new(
+                "ai_empty",
+                "Claude found no question there. Say what it should be about, or paste the \
+                 whole question.",
+            )
+        })
+    }
+
     async fn make<T: serde::de::DeserializeOwned>(
         self: &std::sync::Arc<Self>,
         make: &Make,
@@ -258,7 +287,7 @@ impl Ai {
             make.selection.as_deref().unwrap_or(&make.title),
         )?;
         let mut content: Vec<BetaContentBlockParam> = Vec::new();
-        if let Some(image) = &make.image {
+        for image in make.image.iter().chain(&make.images) {
             content.push(
                 BetaImageBlockParam::from_base64(image, BetaBase64ImageSourceMediaType::Jpeg)
                     .into(),
@@ -272,8 +301,9 @@ impl Ai {
         }
         content.push(BetaContentBlockParam::text(job.request));
         let tier = job.tier;
+        let most = MAX_TOKENS.max(tier.max_tokens());
         let params =
-            MessageCreateParams::new(tier.model(), [BetaMessageParam::user(content)], MAX_TOKENS)
+            MessageCreateParams::new(tier.model(), [BetaMessageParam::user(content)], most)
                 .system([
                     BetaTextBlockParam::new(job.system),
                     BetaTextBlockParam::new(page).cache_control(BetaCacheControl::ephemeral()),
@@ -303,7 +333,7 @@ impl Ai {
             Some(BetaStopReason::MaxTokens) => {
                 return Err(Error::new(
                     "ai_empty",
-                    "This page is too much for one go. Select part of it and try again.",
+                    "This is too much for one go. Try again with less of it.",
                 ))
             }
             _ => {}

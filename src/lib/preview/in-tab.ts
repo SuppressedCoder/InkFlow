@@ -4,7 +4,7 @@
  */
 import init, { Preview } from 'web-preview';
 import wasm from 'web-preview/wasm';
-import type { Asset, Ask, Make } from '#lib/ipc.ts';
+import type { Asset, Ask, Make, Practice } from '#lib/ipc.ts';
 import * as claude from './claude.ts';
 import { fillWithSamples } from './sample.ts';
 import { forgetEverything, loadFiles, loadLibrary, saveFile, saveLibrary } from './store.ts';
@@ -111,6 +111,8 @@ async function askClaude(core: Preview, name: string, body: unknown): Promise<Re
 			return Response.json(await claude.makeQuiz(core, body as Make));
 		case 'read_math':
 			return Response.json(await claude.readMath(core, body as Make));
+		case 'make_practice':
+			return Response.json(await claude.makePractice(core, body as Practice));
 		case 'ask':
 			return new Response(
 				new ReadableStream<Uint8Array>({
