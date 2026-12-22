@@ -18,6 +18,10 @@ export interface Ink {
 	y: number;
 	/** True for lines that are exactly where their points say, all in one width. */
 	clean?: boolean;
+	/** The points someone placed with the Curve tool, relative to `x` and `y` like `p`. */
+	knots?: [x: number, y: number][];
+	/** Whether the curve through `knots` ends where it starts. */
+	closed?: boolean;
 	/** Scale applied to the points and the width when a stroke has been resized. */
 	s: number;
 }
