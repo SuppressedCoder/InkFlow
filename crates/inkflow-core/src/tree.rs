@@ -1,4 +1,4 @@
-//! Notebooks, section groups, sections, pages, and flashcards. They share one generic
+//! Notebooks, section groups, sections, pages, flashcards, and quizzes. They share one generic
 //! read/patch path so that per-field clocks and sync work the same for each.
 
 use rusqlite::types::{Value as Sql, ValueRef};
@@ -18,15 +18,17 @@ pub enum Table {
     Section,
     Page,
     Card,
+    Quiz,
 }
 
 impl Table {
-    pub const ALL: [Table; 5] = [
+    pub const ALL: [Table; 6] = [
         Table::Notebook,
         Table::SectionGroup,
         Table::Section,
         Table::Page,
         Table::Card,
+        Table::Quiz,
     ];
     /// What the sidebar shows.
     const TREE: [Table; 4] = [
@@ -43,6 +45,7 @@ impl Table {
             Table::Section => "section",
             Table::Page => "page",
             Table::Card => "card",
+            Table::Quiz => "quiz",
         }
     }
 
@@ -90,6 +93,7 @@ impl Table {
                 "last_review",
                 "deleted_at",
             ],
+            Table::Quiz => &["page_id", "title", "questions", "deleted_at"],
         }
     }
 
@@ -99,6 +103,7 @@ impl Table {
             Table::SectionGroup | Table::Section => &["notebook_id", "sort_key"],
             Table::Page => &["section_id", "sort_key"],
             Table::Card => &["page_id", "front", "back"],
+            Table::Quiz => &["page_id", "title", "questions"],
         }
     }
 }

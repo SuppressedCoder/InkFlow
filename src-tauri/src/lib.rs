@@ -156,6 +156,7 @@ pub fn run() {
             ai::ai_ask,
             ai::ai_stop,
             ai::ai_make_cards,
+            ai::ai_make_quiz,
             ai::ai_has_key,
             ai::ai_set_key,
             update::update_on,

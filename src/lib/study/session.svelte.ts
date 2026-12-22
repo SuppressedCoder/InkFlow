@@ -1,5 +1,8 @@
 import { call, type Card } from '#lib/ipc.ts';
-import { cards, dayEnd, type CardText } from './cards.svelte.ts';
+import { cards } from './cards.svelte.ts';
+import { dayEnd } from './days.ts';
+import { addTime } from './time.ts';
+import type { CardText } from './words.ts';
 
 export interface Scope {
 	page_id?: string;
@@ -59,7 +62,9 @@ export class Session {
 		if (!card || !this.turned || this.busy) return;
 		this.busy = true;
 		try {
-			const after = await cards.review(card.id, rating, Math.round(performance.now() - this.shownAt));
+			const elapsed = Math.round(performance.now() - this.shownAt);
+			const after = await cards.review(card.id, rating, elapsed);
+			void addTime(card.page_id, Math.min(elapsed, 60_000));
 			this.given = [...this.given, { card, rating }];
 			if (after.due < dayEnd()) this.queue = [...this.queue, after];
 			else this.done++;

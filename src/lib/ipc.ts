@@ -101,14 +101,46 @@ export interface Card {
 	/** Milliseconds until the card would return, for each rating from again to easy. */
 	next: [number, number, number, number];
 }
+export interface Question {
+	question: string;
+	/** Empty when the answer is written in the student's own words. */
+	choices: string[];
+	/** The right choice word for word, or a model answer. */
+	answer: string;
+	why: string;
+	/** The object it came from, or empty. */
+	source: string;
+}
+export interface QuizDraft {
+	title: string;
+	questions: Question[];
+}
+export interface Quiz extends QuizDraft {
+	id: string;
+	page_id: string;
+	page: string;
+	created_at: number;
+	/** Right answers out of all, the last time. */
+	last: [number, number] | null;
+	taken_at: number | null;
+}
+export interface StudyStats {
+	/** Answers given on each past day. */
+	answers: number[];
+	/** Cards coming due on each day from today. */
+	ahead: number[];
+	/** Reviews of learned cards in the past 30 days: remembered, and all. */
+	recalled: [number, number];
+	notebooks: { id: string; name: string; color: string; due: number; cards: number; ms: number }[];
+}
 type Fields = Record<string, string | number | null>;
 
 /** Mirrors `Request` in `crates/inkflow-core/src/lib.rs`: arguments, then result. */
 interface Commands {
 	tree_load: [Record<string, never>, Tree];
 	tree_trash: [Record<string, never>, TrashItem[]];
-	node_create: [{ table: TableName | 'card'; fields: Fields }, Row];
-	node_patch: [{ table: TableName | 'card'; id: string; fields: Fields }, Row];
+	node_create: [{ table: TableName | 'card' | 'quiz'; fields: Fields }, Row];
+	node_patch: [{ table: TableName | 'card' | 'quiz'; id: string; fields: Fields }, Row];
 	page_load: [{ id: string }, { updates: string[] }];
 	page_append: [{ id: string; update: string; index: IndexChanges }, null];
 	page_index: [{ id: string; index: IndexChanges }, null];
@@ -123,6 +155,11 @@ interface Commands {
 	card_due_count: [{ until: number }, number];
 	card_review: [{ id: string; rating: number; elapsed_ms: number }, Card];
 	card_unreview: [{ id: string }, Card];
+	quiz_list: [{ page_id?: string }, Quiz[]];
+	quiz_finish: [{ id: string; answers: boolean[] }, null];
+	study_time: [{ page_id: string; day: string; ms: number }, null];
+	/** `past` and `ahead` are the moments days begin, with one more at the end. */
+	study_stats: [{ past: number[]; ahead: number[]; since_day: string }, StudyStats];
 	chat_load: [{ page_id: string; fresh?: boolean }, Chat];
 	/** Millionths of a dollar spent on Claude since a moment. */
 	ai_cost: [{ since: number }, number];
@@ -275,6 +312,7 @@ export interface CardDraft {
 	source: string;
 }
 export const makeCards = (make: Make) => claude<CardDraft[]>('make_cards', { make });
+export const makeQuiz = (make: Make) => claude<QuizDraft>('make_quiz', { make });
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
 

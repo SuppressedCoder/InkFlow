@@ -55,3 +55,13 @@ has only one right answer and makes sense without seeing the page. The back is t
 complete answer, usually under 25 words. Split lists into separate cards, or ask why and how \
 instead of asking to recite. Make as many as the page deserves: a few for a short note, at most \
 30 for a long one, the most important first.";
+
+pub const MAKE_QUIZ: &str = "\
+Write a quiz on this page to find out what the student has not understood yet. Write 5 to 10 \
+questions, fewer for a short note, going from recall to using the ideas in a new situation. \
+Most have four choices with one right answer: make the wrong ones the mistakes students really \
+make, keep all four about the same length, vary which place the right one is in, and avoid \
+'all of the above'. `answer` repeats the right choice word for word. One to three questions have \
+an empty `choices` list and are answered in a sentence or two; there `answer` is a model answer. \
+`why` explains in one or two sentences what makes the answer right, and for choices, where the \
+tempting wrong one goes wrong. The title names the topic in a few words.";

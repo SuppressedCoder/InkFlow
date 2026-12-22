@@ -10,6 +10,7 @@ pub mod error;
 pub mod pages;
 pub mod search;
 pub mod settings;
+pub mod study;
 pub mod tree;
 
 use std::path::{Path, PathBuf};
@@ -25,10 +26,11 @@ use clock::Clock;
 use pages::IndexChanges;
 use tree::{Fields, Table};
 
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     include_str!("schema.sql"),
     include_str!("schema_2_chat.sql"),
     include_str!("schema_3_cards.sql"),
+    include_str!("schema_4_study.sql"),
 ];
 
 pub struct Core {
@@ -100,6 +102,24 @@ pub enum Request {
     },
     CardUnreview {
         id: String,
+    },
+    QuizList {
+        page_id: Option<String>,
+    },
+    QuizFinish {
+        id: String,
+        answers: Vec<bool>,
+    },
+    /// Adds to the time spent on a page on a day such as `2026-01-31`.
+    StudyTime {
+        page_id: String,
+        day: String,
+        ms: i64,
+    },
+    StudyStats {
+        past: Vec<i64>,
+        ahead: Vec<i64>,
+        since_day: String,
     },
     AiCost {
         since: i64,
@@ -214,6 +234,20 @@ impl Core {
                 elapsed_ms
             )?),
             Request::CardUnreview { id } => json!(cards::unreview(&mut conn, &self.clock, &id)?),
+            Request::QuizList { page_id } => json!(study::quizzes(&conn, page_id.as_deref())?),
+            Request::QuizFinish { id, answers } => {
+                study::finish_quiz(&conn, &id, &answers)?;
+                Value::Null
+            }
+            Request::StudyTime { page_id, day, ms } => {
+                study::add_time(&conn, self.clock.device(), &page_id, &day, ms)?;
+                Value::Null
+            }
+            Request::StudyStats {
+                past,
+                ahead,
+                since_day,
+            } => json!(study::stats(&conn, &past, &ahead, &since_day)?),
             Request::AiCost { since } => json!(chats::cost_since(&conn, since)?),
             Request::AssetGet { hash } => json!(assets::get(&conn, &hash)?),
             Request::AssetSetText { hash, pages } => {

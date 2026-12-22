@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	export type Side = 'claude' | 'cards';
+	export type Side = 'claude' | 'cards' | 'quizzes';
 </script>
 
 <script lang="ts">
@@ -15,7 +15,8 @@
 
 	const tabs = $derived<{ id: Side; name: string }[]>([
 		...(settings.get('ai.on') ? [{ id: 'claude' as const, name: 'Ask Claude' }] : []),
-		{ id: 'cards', name: 'Flashcards' }
+		{ id: 'cards', name: 'Flashcards' },
+		...(settings.get('ai.on') ? [{ id: 'quizzes' as const, name: 'Quizzes' }] : [])
 	]);
 	const title = $derived(tabs.find((t) => t.id === side)?.name ?? '');
 

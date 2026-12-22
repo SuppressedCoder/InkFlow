@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use inkflow_ai::{Ai, Ask, CardDraft, Error, Event, KeyStore, Make};
+use inkflow_ai::{Ai, Ask, CardDraft, Error, Event, KeyStore, Make, QuizDraft};
 use inkflow_core::Core;
 use tauri::ipc::Channel;
 use tauri::State;
@@ -56,6 +56,11 @@ pub async fn ai_ask(
 #[tauri::command]
 pub async fn ai_make_cards(ai: State<'_, SharedAi>, make: Make) -> Result<Vec<CardDraft>, Error> {
     ai.make_cards(make).await
+}
+
+#[tauri::command]
+pub async fn ai_make_quiz(ai: State<'_, SharedAi>, make: Make) -> Result<QuizDraft, Error> {
+    ai.make_quiz(make).await
 }
 
 #[tauri::command]

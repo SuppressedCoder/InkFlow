@@ -304,3 +304,66 @@ fn cards_come_back_when_they_are_about_to_be_forgotten() {
     assert_eq!(lib.ok("card_due_count", json!({ "until": tomorrow })), 0);
     assert_eq!(lib.ok("tree_trash", json!({})).as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn quizzes_and_time_reach_the_dashboard() {
+    let lib = lib();
+    let (nb, _, page) = lib.page("Cells");
+    let quiz = lib.create(
+        "quiz",
+        json!({ "page_id": page, "title": "Cells", "questions": "[{\"question\":\"Q\"}]" }),
+    );
+    let card = lib.create(
+        "card",
+        json!({ "page_id": page, "front": "a", "back": "b" }),
+    );
+    lib.create(
+        "card",
+        json!({ "page_id": page, "front": "c", "back": "d" }),
+    );
+    let list = lib.ok("quiz_list", json!({ "page_id": page }));
+    assert_eq!(list[0]["questions"][0]["question"], "Q");
+    assert_eq!(list[0]["last"], Value::Null);
+    for answers in [[false, false, true], [true, false, true]] {
+        lib.ok("quiz_finish", json!({ "id": quiz, "answers": answers }));
+    }
+    assert_eq!(
+        lib.ok("quiz_list", json!({}))[0]["last"],
+        json!([2, 3]),
+        "the newest result counts"
+    );
+    lib.ok(
+        "card_review",
+        json!({ "id": card, "rating": 4, "elapsed_ms": 5 }),
+    );
+    for (day, ms) in [
+        ("2026-01-01", 700),
+        ("2026-01-08", 1000),
+        ("2026-01-08", 500),
+    ] {
+        lib.ok(
+            "study_time",
+            json!({ "page_id": page, "day": day, "ms": ms }),
+        );
+    }
+
+    let day = 24 * 60 * 60 * 1000;
+    let today = clock::now_ms() - day / 2;
+    let days = |from: i64, to: i64| (from..=to).map(|i| today + i * day).collect::<Vec<_>>();
+    let stats = lib.ok(
+        "study_stats",
+        json!({ "past": days(-3, 1), "ahead": days(0, 20), "since_day": "2026-01-02" }),
+    );
+    assert_eq!(stats["answers"], json!([0, 0, 0, 7]));
+    let ahead = stats["ahead"].as_array().unwrap();
+    assert_eq!(ahead[0], 1, "a new card is due today");
+    let total: i64 = ahead.iter().map(|n| n.as_i64().unwrap()).sum();
+    assert_eq!(total, 2, "the reviewed card comes back within weeks");
+    let notebook = &stats["notebooks"][0];
+    assert_eq!(notebook["id"], nb.as_str());
+    assert_eq!(
+        (&notebook["due"], &notebook["cards"]),
+        (&json!(1), &json!(2))
+    );
+    assert_eq!(notebook["ms"], 1500);
+}

@@ -281,12 +281,14 @@
 					'row',
 					row.table,
 					drop?.row.id === row.id && drop.edge,
-					(row.id === library.pageId || row.id === library.sectionId) && 'current',
+					!library.dashboard &&
+						(row.id === library.pageId || row.id === library.sectionId) &&
+						'current',
 					dragged?.id === row.id && 'dragging'
 				]}
 				role="treeitem"
 				tabindex="-1"
-				aria-selected={row.id === library.pageId}
+				aria-selected={!library.dashboard && row.id === library.pageId}
 				aria-expanded={row.table === 'page' ? undefined : !folded.has(row.id)}
 				data-row={row.id}
 				style="--depth:{row.depth};--tab:var(--tab-{row.table === 'section' ||
