@@ -72,6 +72,7 @@ const open = new Set<PageDoc>();
 /** Writes every open page now. Says whether everything is stored. */
 export async function saveOpenPages(): Promise<boolean> {
 	const pages = [...open];
+	for (const page of pages) page.onleave();
 	await Promise.all(pages.map((page) => page.save()));
 	return pages.every((page) => !page.unsaved);
 }
@@ -97,6 +98,8 @@ export class PageDoc {
 	private held: Promise<unknown> = Promise.resolve();
 	private closing = false;
 
+	/** Called when InkFlow is about to close, to put away what is only half made. */
+	onleave: () => void = () => {};
 	/** Called with the ids that were added, changed, or removed. */
 	onchange: (ids: Set<string>) => void = () => {};
 	/** Called when saving fails, and with null once it works again. */

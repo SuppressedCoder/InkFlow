@@ -87,7 +87,9 @@
 				doc.onsaveerror = (e) => {
 					onerror(e ? `Your latest changes aren’t saved yet. InkFlow will keep trying. ${e.message}` : null);
 				};
-				own = new PageController(doc, id);
+				const made = new PageController(doc, id);
+				own = made;
+				doc.onleave = () => made.finishOpen();
 				const view = views.get(id);
 				if (view) own.setCameraSilently(view);
 				controller = own;
@@ -98,15 +100,17 @@
 		);
 		const saveNow = () => void own?.page.save();
 		window.addEventListener('blur', saveNow);
-		window.addEventListener('pagehide', saveNow);
+		const leave = () => {
+			own?.finishOpen();
+			saveNow();
+		};
+		window.addEventListener('pagehide', leave);
 		return () => {
 			gone = true;
 			window.removeEventListener('blur', saveNow);
-			window.removeEventListener('pagehide', saveNow);
+			window.removeEventListener('pagehide', leave);
 			if (!own) return;
-			own.finishCrop();
-			own.finishCurve();
-			own.finishPath();
+			own.finishOpen();
 			views.set(id, own.camera);
 			const { page: doc } = own;
 			if (opened === own) opened = null;
