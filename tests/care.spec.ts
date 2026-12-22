@@ -8,7 +8,7 @@ test.describe('fingers and a pen', () => {
 		await app.call('setting_set', { key: 'ink.touch', value: true });
 		await page.reload();
 		await expect(page.getByLabel('Page title')).toBeVisible();
-		await page.keyboard.press('p');
+		await page.keyboard.press('b');
 		const cdp = await page.context().newCDPSession(page);
 		const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number) =>
 			cdp.send('Input.dispatchMouseEvent', {
@@ -71,7 +71,7 @@ test.describe('with the sidebar', () => {
 
 test('copying from a panel leaves the page alone, and Space still moves it', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await app.pen([[300, 300], [350, 310], [400, 300]]);
 	await page.keyboard.press('v');
 	await page.mouse.click(350, 309);
@@ -100,7 +100,7 @@ test('copying from a panel leaves the page alone, and Space still moves it', asy
 
 test('a curve and a path that are still open are kept when InkFlow closes', async ({ app }) => {
 	const { page } = app;
-	for (const [key, y] of [['c', 300], ['Shift+P', 500]] as const) {
+	for (const [key, y] of [['Shift+Backquote', 300], ['p', 500]] as const) {
 		await page.keyboard.press(key);
 		await page.mouse.click(400, y);
 		await page.mouse.click(500, y);

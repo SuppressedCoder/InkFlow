@@ -28,7 +28,7 @@ for (const key of ['v', 't']) {
 
 test('Select picks things by pressing them, with a box, and with shift', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await app.pen([[300, 200], [340, 210], [380, 200]]);
 	await app.pen([[300, 600], [340, 610], [380, 600]]);
 	const { start } = await addPicture(app);
@@ -53,7 +53,7 @@ test('Select picks things by pressing them, with a box, and with shift', async (
 test('Lasso only draws loops, and a double click with Select edits text', async ({ app }) => {
 	const { page } = app;
 	const { start } = await addPicture(app);
-	await page.keyboard.press('l');
+	await page.keyboard.press('q');
 	await page.mouse.click(start.x + 50, start.y + 50);
 	await expect(bar(app)).toHaveCount(0);
 	await page.keyboard.press('t');
@@ -75,7 +75,7 @@ test.describe('with fingers', () => {
 	test('a tap selects a picture while the pen is in hand, and one finger moves it', async ({ app }) => {
 		const { page } = app;
 		const { at, start } = await addPicture(app);
-		await page.keyboard.press('p');
+		await page.keyboard.press('b');
 		await page.touchscreen.tap(start.x + 60, start.y + 60);
 		await expect(bar(app)).toBeVisible();
 		await expect(page.getByLabel('Pen 1')).toHaveAttribute('aria-pressed', 'true');
@@ -137,8 +137,8 @@ test('one key picks a tool, and the same key again takes the next in its group',
 		expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true');
 	const steps = [
 		['v', 'Select'], ['v', 'Lasso'], ['v', 'Select'], ['q', 'Lasso'],
-		['p', 'Pen 1'], ['p', 'Pen 2'], ['p', 'Pen 3'], ['p', 'Pen 1'],
-		['n', 'Pencil 4'], ['h', 'Highlighter 5'], ['c', 'Curve'], ['c', 'Pen tool'], ['c', 'Curve'], ['e', 'Eraser'], ['t', 'Type']
+		['b', 'Pen 1'], ['b', 'Pen 2'], ['b', 'Pen 3'], ['b', 'Pen 1'],
+		['n', 'Pencil 4'], ['Shift+B', 'Highlighter 5'], ['Shift+Backquote', 'Curve'], ['p', 'Pen tool'], ['Shift+E', 'Eraser'], ['t', 'Type']
 	] as const;
 	for (const [key, name] of steps) {
 		await page.keyboard.press(key);

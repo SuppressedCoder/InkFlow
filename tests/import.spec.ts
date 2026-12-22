@@ -23,7 +23,7 @@ test('a PDF is placed, drawn, searchable, and can be written on', async ({ app }
 	await expect(app.page.getByLabel('PDF page 1', { exact: true })).toBeVisible();
 	await expect.poll(() => painted(app, 1)).toBeGreaterThan(0.03);
 
-	await app.page.keyboard.press('p');
+	await app.page.keyboard.press('b');
 	await app.pen([[200, 300], [300, 320], [400, 300]]);
 	expect(await app.inkIn(190, 280, 220, 60)).toBeGreaterThan(100);
 

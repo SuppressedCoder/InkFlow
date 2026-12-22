@@ -22,7 +22,7 @@
 
 	let pickingTable = $state(false);
 	let editingPen = $state<number | null>(null);
-	const KEYS = { pen: 'P', pencil: 'N', highlighter: 'H' };
+	const KEYS = { pen: 'B', pencil: 'N', highlighter: 'Shift+B' };
 	const NAMES = { pen: 'Pen', pencil: 'Pencil', highlighter: 'Highlighter' };
 
 	function pressPen(index: number) {
@@ -102,8 +102,8 @@
 	<button
 		class="tool"
 		title={tools.line === 'curve'
-			? 'Curve: click points to draw a smooth line (C)'
-			: 'Pen tool: draw with points and handles (Shift+P, or C twice)'}
+			? 'Curve: click points to draw a smooth line (Shift+~)'
+			: 'Pen tool: draw with points and handles (P)'}
 		aria-label={tools.line === 'curve' ? 'Curve' : 'Pen tool'}
 		aria-pressed={tools.current === tools.line}
 		onclick={() => tools.pickLine(tools.line)}
@@ -112,7 +112,7 @@
 	</button>
 	<button
 		class="tool"
-		title="Eraser (E)"
+		title="Eraser (Shift+E)"
 		aria-label="Eraser"
 		aria-pressed={tools.current === 'eraser'}
 		onclick={() => (tools.current = 'eraser')}
@@ -131,7 +131,7 @@
 	<div class="table">
 		<button
 			class="tool"
-			title="Add a table (B for 3 by 3)"
+			title="Add a table (Shift+G for 3 by 3)"
 			aria-label="Add a table"
 			aria-expanded={pickingTable}
 			disabled={!controller}

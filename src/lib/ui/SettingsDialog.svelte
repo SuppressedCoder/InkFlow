@@ -104,7 +104,7 @@
 		</p>
 	</section>
 	<section>
-		<h3>Tool keys</h3>
+		<h3>Keys</h3>
 		<dl>
 			{#each TOOL_KEYS as [keys, what] (what)}
 				<div>
@@ -115,7 +115,7 @@
 				</div>
 			{/each}
 		</dl>
-		<p>Press P again and again to go through your pens.</p>
+		<p>These are Illustrator’s keys wherever InkFlow has the same tool.</p>
 	</section>
 	<section>
 		<h3>Claude</h3>

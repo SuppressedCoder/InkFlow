@@ -7,7 +7,7 @@ test('a drawing gets the exact size, place, turn, and thickness that is typed', 
 		await field(name).fill(value);
 		await field(name).press('Enter');
 	};
-	await page.keyboard.press('Shift+P');
+	await page.keyboard.press('p');
 	for (const at of [[400, 300], [600, 300], [600, 400], [400, 400], [400, 300]] as const) await page.mouse.click(at[0], at[1]);
 	await page.keyboard.press('v');
 	await page.mouse.click(500, 300);
@@ -48,7 +48,7 @@ test('a drawing gets the exact size, place, turn, and thickness that is typed', 
 
 test('pulling a side stretches a drawing and keeps its line as it was', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('c');
+	await page.keyboard.press('Shift+Backquote');
 	for (const at of [[400, 400], [500, 300], [600, 400]] as const) await page.mouse.click(at[0], at[1]);
 	await page.keyboard.press('v');
 	await page.mouse.click(500, 300);

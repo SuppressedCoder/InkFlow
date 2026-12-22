@@ -115,7 +115,7 @@
 			icon: settings.dark ? Sun : Moon,
 			run: flipTheme
 		},
-		{ label: 'Settings', icon: SettingsIcon, keys: 'Ctrl+,', run: () => (dialog = 'settings') },
+		{ label: 'Settings', icon: SettingsIcon, keys: 'Ctrl+K', run: () => (dialog = 'settings') },
 		{ label: 'Trash', icon: Trash, run: () => (dialog = 'trash') }
 	]);
 
@@ -158,9 +158,9 @@
 		const key = e.key.toLowerCase();
 		if (mod && key === 'n') attempt(newPage());
 		else if (mod && e.shiftKey && key === 'k') newCard();
-		else if (mod && (key === 'k' || key === 'f')) dialog = 'finder';
+		else if (mod && key === 'f') dialog = 'finder';
 		else if (mod && key === 'j' && claude) side = side === 'claude' ? null : 'claude';
-		else if (mod && key === ',') dialog = 'settings';
+		else if (mod && (key === 'k' || key === ',')) dialog = 'settings';
 		else if (mod && key === '\\') showRail(!rail);
 		else if (!(controller && onCanvas(e.target) && canvasKey(e, controller))) return;
 		e.preventDefault();
@@ -226,7 +226,7 @@
 					</button>
 					<button
 						class="icon"
-						title="Search (Ctrl+K)"
+						title="Search (Ctrl+F)"
 						aria-label="Search"
 						onclick={() => (dialog = 'finder')}><Search size={17} /></button
 					>
@@ -244,7 +244,7 @@
 				{#snippet foot()}
 					<button
 						class="icon"
-						title="Settings (Ctrl+,)"
+						title="Settings (Ctrl+K)"
 						aria-label="Settings"
 						onclick={() => (dialog = 'settings')}><SettingsIcon size={17} /></button
 					>

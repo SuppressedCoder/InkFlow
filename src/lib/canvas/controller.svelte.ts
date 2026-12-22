@@ -5,7 +5,7 @@ import { textSchema } from '#lib/editor/schema.ts';
 import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
-import { pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
+import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
 import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
@@ -54,7 +54,7 @@ type Gesture =
 	| { kind: 'ink' }
 	| { kind: 'erase'; ids: Set<string>; last: Point }
 	| { kind: 'lasso' }
-	| { kind: 'move'; from: Point; moved: boolean }
+	| { kind: 'move'; from: Point; moved: boolean; copy?: boolean }
 	| { kind: 'marquee'; from: Point }
 	| { kind: 'resize'; from: Point; box: Rect; side: Side }
 	| { kind: 'pan'; last: Point }
@@ -309,6 +309,23 @@ export class PageController {
 		this.setCamera(zoomAt(this.camera, { x: this.width / 2, y: this.height / 2 }, zoom));
 	}
 
+	/** Shows everything on the page at once. */
+	fitAll(): void {
+		const all = this.scene.extent;
+		if (!all) return this.goHome();
+		// The title at the top left belongs to the page too.
+		const { x, y, w, h } = union([all, { x: 0, y: 0, w: 1, h: 1 }])!;
+		// The toolbar covers the bottom of the view.
+		const [left, top, bottom] = [40, 60, 110];
+		const fit = Math.min((this.width - 2 * left) / w, (this.height - top - bottom) / h);
+		const z = Math.max(MIN_ZOOM, Math.min(1, fit));
+		this.setCamera({
+			x: x + w / 2 - this.width / 2 / z,
+			y: y + h / 2 - (top + (this.height - top - bottom) / 2) / z,
+			z
+		});
+	}
+
 	goHome(): void {
 		if (this.width >= NARROW) return this.setCamera(HOME);
 		let right = 1;
@@ -543,9 +560,14 @@ export class PageController {
 				break;
 			}
 			case 'move':
-				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
-				if (!gesture.moved) break;
-				this.preview({ ...STILL, dx: at.x - gesture.from.x, dy: at.y - gesture.from.y });
+				if (!gesture.moved) {
+					if (distance(gesture.from, at) * this.camera.z < 3) break;
+					gesture.moved = true;
+					gesture.copy = e.altKey;
+				}
+				this.preview(
+					{ ...STILL, dx: at.x - gesture.from.x, dy: at.y - gesture.from.y }, gesture.copy
+				);
 				break;
 			case 'resize': {
 				const { box, from, side } = gesture;
@@ -617,7 +639,7 @@ export class PageController {
 				this.finishMarquee(gesture.from, this.at(e));
 				break;
 			case 'move':
-				if (gesture.moved) this.commitShift();
+				if (gesture.moved) this.commitShift(gesture.copy);
 				else if (tools.current === 'select') this.selectAt(gesture.from);
 				break;
 			case 'resize':
@@ -1181,8 +1203,8 @@ export class PageController {
 		this.gesture = { kind: 'move', from: this.at(e), moved: false };
 	}
 
-	private preview(shift: Shift): void {
-		if (!this.shift) {
+	private preview(shift: Shift, copy = false): void {
+		if (!this.shift && !copy) {
 			for (const id of this.selection) {
 				if (this.scene.get(id)?.t === 'ink') this.hideInk(id);
 			}
@@ -1196,11 +1218,17 @@ export class PageController {
 		this.shift = null;
 	}
 
-	private commitShift(): void {
+	private commitShift(copy = false): void {
 		const shift = this.shift;
 		if (!shift) return;
 		const { sx, sy, turn } = shift;
 		this.dropShift();
+		this.last = { shift, copy };
+		if (copy) {
+			// Only moves can leave a copy behind.
+			this.insertCopies(copyObjects(this.scene, this.selection), { x: shift.dx, y: shift.dy });
+			return;
+		}
 		this.page.step(() => {
 			for (const id of this.selection) {
 				const object = this.scene.get(id);
@@ -1220,6 +1248,23 @@ export class PageController {
 			}
 		});
 		this.redraw();
+	}
+
+	/** The last move, resize, or turn, and whether it made a copy. */
+	private last: { shift: Shift; copy: boolean } | null = null;
+
+	/** Does the last move, resize, or turn once more. Before the first one, it makes a copy. */
+	transformAgain(): void {
+		const box = this.selectionSize;
+		if (!this.last || !box) return this.duplicate();
+		const { shift, copy } = this.last;
+		const { sx, sy, turn } = shift;
+		if ((turn !== 0 && this.selectionLine === null) || (sx !== sy && !this.canStretch)) return;
+		// A resize or a turn is about the thing itself, wherever it is now.
+		const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+		const moved = sx === 1 && sy === 1 && turn === 0;
+		this.shift = moved ? shift : { ...shift, dx: 0, dy: 0, origin: turn ? middle : box };
+		this.commitShift(copy);
 	}
 
 	private apply(shift: Partial<Shift>): void {
