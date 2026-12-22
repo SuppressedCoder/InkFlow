@@ -11,10 +11,11 @@ import { grow, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import type { PageDoc } from './page-doc.ts';
 import { Scene, type Placed } from './scene.ts';
+import { segmentAt, smooth } from './curve.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
-import { inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
+import { cleanPath, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
-import { WetInk } from './wet-ink.ts';
+import { WetInk, type PenStyle } from './wet-ink.ts';
 
 export interface Canvases {
 	root: HTMLElement;
@@ -31,7 +32,21 @@ export interface Shift {
 	origin: Point;
 }
 
+/** A curve being placed or changed with the Curve tool. Its knots are in page coordinates. */
+export interface OpenCurve {
+	/** The finished curve that this changes, or null for a new one. */
+	id: string | null;
+	knots: Point[];
+	closed: boolean;
+	/** The knot that was pressed last. */
+	active: number;
+	changed: boolean;
+	/** How a finished curve looks. A new one looks like the pen that was used last. */
+	style: PenStyle | null;
+}
+
 type Gesture =
+	| { kind: 'knot'; from: Point; moved: boolean; added: boolean }
 	| { kind: 'ink' }
 	| { kind: 'erase'; ids: Set<string>; last: Point }
 	| { kind: 'lasso' }
@@ -77,6 +92,9 @@ export class PageController {
 	/** Where the caret should go when a text box opens, in client coordinates. */
 	caret: Point | null = null;
 	eraser = $state.raw<Point | null>(null);
+	curve = $state.raw<OpenCurve | null>(null);
+	/** Where the next point of a curve would go. */
+	private ahead: Point | null = null;
 	canUndo = $state(false);
 	canRedo = $state(false);
 	width = $state(0);
@@ -135,7 +153,12 @@ export class PageController {
 		on('pointerup', (e) => this.up(e));
 		on('pointercancel', (e) => this.cancel(e));
 		on('dblclick', (e) => this.doubleClick(e));
-		on('pointerleave', () => (this.eraser = null));
+		on('pointerleave', () => {
+			this.eraser = null;
+			if (!this.ahead) return;
+			this.ahead = null;
+			this.redraw();
+		});
 		on('wheel', (e) => this.wheel(e), { passive: false });
 		return () => {
 			stop.abort();
@@ -190,10 +213,11 @@ export class PageController {
 		const context = active.getContext('2d')!;
 		context.setTransform(1, 0, 0, 1, 0, 0);
 		context.clearRect(0, 0, active.width, active.height);
-		if (!this.shift) return;
 		const k = this.camera.z * this.dpr;
-		const { dx, dy, scale, origin } = this.shift;
 		context.setTransform(k, 0, 0, k, -this.camera.x * k, -this.camera.y * k);
+		if (this.curve) this.drawCurve(context, this.curve);
+		if (!this.shift) return;
+		const { dx, dy, scale, origin } = this.shift;
 		context.translate(origin.x + dx, origin.y + dy);
 		context.scale(scale, scale);
 		context.translate(-origin.x, -origin.y);
@@ -235,6 +259,7 @@ export class PageController {
 		} else if (this.selection.size > 0) this.measureSelection();
 		if (this.editing && !this.scene.get(this.editing)) this.editing = null;
 		if (this.cropping && ids.has(this.cropping.id)) this.cropping = null;
+		if (this.curve?.id && ids.has(this.curve.id)) this.dropCurve();
 		this.redraw();
 	}
 
@@ -359,6 +384,7 @@ export class PageController {
 			this.editing = null;
 			(document.activeElement as HTMLElement | null)?.blur();
 		}
+		if (this.curve && tool !== 'curve' && tool !== 'pan') this.finishCurve();
 		if (e.cancelable) e.preventDefault();
 		window.getSelection()?.removeAllRanges();
 		this.pointer = e.pointerId;
@@ -373,6 +399,11 @@ export class PageController {
 			case 'ink':
 				this.startInk(e);
 				break;
+			case 'curve': {
+				const added = this.pressCurve(at, 9 / this.camera.z);
+				if (added !== null) this.gesture = { kind: 'knot', from: at, moved: false, added };
+				break;
+			}
 			case 'eraser':
 				this.gesture = { kind: 'erase', ids: new Set(), last: at };
 				this.eraser = this.local(e);
@@ -439,6 +470,10 @@ export class PageController {
 			return;
 		}
 		if (tools.current === 'eraser' && !this.spaceHeld) this.eraser = this.local(e);
+		if (this.curve && !this.gesture) {
+			this.ahead = this.at(e);
+			this.redraw();
+		}
 		if (e.pointerId !== this.pointer || !this.gesture) return;
 		const at = this.at(e);
 		const gesture = this.gesture;
@@ -459,6 +494,10 @@ export class PageController {
 			}
 			case 'lasso':
 				this.lasso = [...(this.lasso ?? []), ...coalesced(e).map((c) => this.at(c))];
+				break;
+			case 'knot':
+				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
+				if (gesture.moved) this.moveKnot(at);
 				break;
 			case 'marquee': {
 				const { from } = gesture;
@@ -524,6 +563,9 @@ export class PageController {
 				break;
 			case 'lasso':
 				this.finishLasso();
+				break;
+			case 'knot':
+				if (!gesture.moved && !gesture.added) this.clickKnot();
 				break;
 			case 'marquee':
 				this.finishMarquee(gesture.from, this.at(e));
@@ -621,6 +663,10 @@ export class PageController {
 		if (distance(at, { x: e.clientX, y: e.clientY }) >= 12) return;
 		if (this.cropping) return this.finishCrop();
 		if (tools.current === 'select') return this.selectAt(this.at(e));
+		if (tools.current === 'curve') {
+			if (this.pressCurve(this.at(e), 18 / this.camera.z) === false) this.clickKnot();
+			return;
+		}
 		const under = this.scene.placedAt(this.at(e));
 		this.select(under?.object.t === 'image' ? [under.id] : []);
 		if (tools.current === 'text') this.clickText(e);
@@ -736,6 +782,138 @@ export class PageController {
 		// Finished ink appears and wet ink goes in the same frame, so nothing flickers.
 		this.draw();
 		this.wet.wipe();
+	}
+
+	// Curves
+
+	/**
+	 * Presses the page with the Curve tool. Says whether that added a point, or null when it
+	 * ended a change to a finished curve.
+	 */
+	private pressCurve(at: Point, reach: number): boolean | null {
+		this.ahead = null;
+		const curve = this.curve ?? this.reopenCurve(at, reach);
+		if (!curve) {
+			this.curve = { id: null, knots: [at], closed: false, active: 0, changed: true, style: null };
+			this.redraw();
+			return true;
+		}
+		const { knots, closed, id } = curve;
+		const near = knots.map((k) => distance(k, at));
+		const nearest = near.indexOf(Math.min(...near));
+		if (near[nearest]! <= reach) {
+			this.curve = { ...curve, active: nearest };
+			return false;
+		}
+		let index = knots.length;
+		if (id) {
+			const segment = segmentAt(knots, closed, at, reach);
+			if (segment === null) {
+				this.finishCurve();
+				return null;
+			}
+			index = segment + 1;
+		}
+		this.curve = { ...curve, knots: knots.toSpliced(index, 0, at), active: index, changed: true };
+		this.redraw();
+		return true;
+	}
+
+	private reopenCurve(at: Point, reach: number): OpenCurve | null {
+		const id = this.scene.inkAt(at, reach).findLast((i) => (this.scene.get(i) as Ink).knots);
+		const ink = id && this.scene.get(id);
+		if (!ink || ink.t !== 'ink' || !ink.knots) return null;
+		this.scene.hidden.add(id);
+		this.tiles.invalidate(this.scene.bounds(id)!);
+		this.redraw();
+		this.curve = {
+			id,
+			knots: ink.knots.map(([x, y]) => ({ x: ink.x + x * ink.s, y: ink.y + y * ink.s })),
+			closed: !!ink.closed,
+			active: -1,
+			changed: false,
+			style: { tool: ink.tool, color: ink.color, width: ink.width * ink.s }
+		};
+		return this.curve;
+	}
+
+	private moveKnot(to: Point): void {
+		const curve = this.curve;
+		if (!curve) return;
+		this.curve = { ...curve, knots: curve.knots.with(curve.active, to), changed: true };
+		this.redraw();
+	}
+
+	/** A click on the last point of a new curve ends it, and one on the first closes it. */
+	private clickKnot(): void {
+		const curve = this.curve;
+		if (!curve || curve.id) return;
+		const { knots, active } = curve;
+		if (active === 0 && knots.length > 2) this.curve = { ...curve, closed: true };
+		else if (active < knots.length - 1) return;
+		this.finishCurve();
+	}
+
+	/** Takes away the point that was pressed last. */
+	removeKnot(): void {
+		const curve = this.curve;
+		if (!curve || curve.active < 0) return;
+		const knots = curve.knots.toSpliced(curve.active, 1);
+		if (knots.length === 0) return this.dropCurve();
+		const active = Math.max(0, curve.active - 1);
+		this.curve = { ...curve, knots, active, changed: true };
+		if (knots.length < 2 && curve.id) this.finishCurve();
+		this.redraw();
+	}
+
+	finishCurve(): void {
+		const curve = this.curve;
+		if (!curve) return;
+		this.dropCurve();
+		const { id, knots, closed, changed } = curve;
+		if (!changed) return;
+		if (knots.length < 2) {
+			if (id) this.page.step(() => this.page.remove([id]));
+			return;
+		}
+		const packed = packPoints(this.curvePoints(knots, closed));
+		const { tool, color, width } = curve.style ?? tools.pen;
+		const z = (id && this.scene.get(id)?.z) || this.page.nextZ();
+		this.page.step(() =>
+			this.page.add(
+				{
+					t: 'ink', z, tool, color, width, sim: false, clean: true, s: 1, ...packed, closed,
+					knots: knots.map((k) => [k.x - packed.x, k.y - packed.y])
+				},
+				id ?? undefined
+			)
+		);
+	}
+
+	/** Puts the curve away without saving it. */
+	dropCurve(): void {
+		const id = this.curve?.id;
+		this.curve = null;
+		this.ahead = null;
+		if (id) this.unhide(id);
+		this.redraw();
+	}
+
+	private curvePoints(knots: Point[], closed: boolean): InkPoint[] {
+		return smooth(knots, closed).map(({ x, y }) => [x, y, 0.5]);
+	}
+
+	private drawCurve(context: CanvasRenderingContext2D, curve: OpenCurve): void {
+		const { id, knots, closed } = curve;
+		const { tool, color, width } = curve.style ?? tools.pen;
+		context.fillStyle = this.scene.dark ? inkOnDark(color) : color;
+		if (!id && this.ahead) {
+			context.globalAlpha = OPACITY[tool] * 0.4;
+			context.fill(cleanPath(this.curvePoints([...knots, this.ahead], false), width));
+		} else {
+			context.globalAlpha = OPACITY[tool];
+			context.fill(cleanPath(this.curvePoints(knots, closed), width));
+		}
 	}
 
 	// Eraser

@@ -5,6 +5,7 @@
 	import MousePointer from '@lucide/svelte/icons/mouse-pointer-2';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Redo from '@lucide/svelte/icons/redo-2';
+	import Spline from '@lucide/svelte/icons/spline';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import Type from '@lucide/svelte/icons/type';
 	import Undo from '@lucide/svelte/icons/undo-2';
@@ -88,6 +89,15 @@
 	</div>
 	<button class="tool small" title="Add a pen" aria-label="Add a pen" onclick={() => tools.addPen()}>
 		<Plus size={16} />
+	</button>
+	<button
+		class="tool"
+		title="Curve: click points to draw a smooth line (C)"
+		aria-label="Curve"
+		aria-pressed={tools.current === 'curve'}
+		onclick={() => (tools.current = 'curve')}
+	>
+		<Spline size={19} />
 	</button>
 	<button
 		class="tool"
@@ -215,15 +225,22 @@
 	}
 	.tool {
 		display: grid;
-		flex: none;
+		flex: 0 1 auto;
 		place-items: center;
 		width: 36px;
+		min-width: 28px;
 		height: 36px;
 		border-radius: 9px;
 		color: var(--ink-soft);
 	}
 	.tool.small {
+		flex: none;
 		width: 26px;
+	}
+	@container (max-width: 480px) {
+		.tool.small {
+			display: none;
+		}
 	}
 	.tool:hover:not(:disabled) {
 		background: var(--hover);
@@ -239,6 +256,8 @@
 	/* Pens stand in the bar like pens in a cup. The one in hand is raised. */
 	.pens {
 		display: flex;
+		/* Pens can scroll, so they give way before the tools do. */
+		flex-shrink: 100;
 		align-self: stretch;
 		min-width: 60px;
 		margin: -14px 0 0;
