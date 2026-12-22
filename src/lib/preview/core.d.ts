@@ -13,6 +13,8 @@ declare module 'web-preview' {
 		chat_forget(message: string): string;
 		static practice_prompt(wanted: string): string;
 		static practice_set(wanted: string, reply: string): string;
+		static check_prompt(work: string): string;
+		static check_marks(work: string, reply: string): string;
 		static mend_latex(text: string): string;
 		static prompt(kind: 'answer' | 'cards' | 'quiz' | 'math'): string;
 	}

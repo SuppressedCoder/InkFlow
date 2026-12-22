@@ -310,7 +310,8 @@
 	.page {
 		position: absolute;
 		inset: 0;
-		overflow: hidden;
+		/* Not hidden, which would let a button that gets the focus scroll the page away from its ink. */
+		overflow: clip;
 		contain: strict;
 		background-color: var(--paper);
 		touch-action: none;

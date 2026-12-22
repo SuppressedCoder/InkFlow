@@ -12,7 +12,7 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use inkflow_ai::{Ai, Ask, CardDraft, HandMath, KeyStore, Make, Practice, QuizDraft};
+use inkflow_ai::{Ai, Ask, CardDraft, HandMath, KeyStore, Make, OnWork, Practice, QuizDraft};
 use inkflow_core::{assets, exam, Core, Error, Request};
 use inkflow_sync::{Project, Sync};
 use serde_json::json;
@@ -193,6 +193,13 @@ async fn ai_make_practice(
     ai.make_practice(make).await.map(Json).map_err(AiFailure)
 }
 
+async fn ai_check_work(
+    State(ai): State<Arc<Ai>>,
+    Json(make): Json<OnWork>,
+) -> Result<Json<exam::Marks>, AiFailure> {
+    ai.check_work(make).await.map(Json).map_err(AiFailure)
+}
+
 async fn ai_stop(State(ai): State<Arc<Ai>>, Json(page): Json<String>) -> Json<()> {
     ai.stop(&page);
     Json(())
@@ -241,6 +248,7 @@ async fn serve(root: String, port: u16) -> Result<(), Box<dyn std::error::Error>
         .route("/ai/make_quiz", post(ai_make_quiz))
         .route("/ai/read_math", post(ai_read_math))
         .route("/ai/make_practice", post(ai_make_practice))
+        .route("/ai/check_work", post(ai_check_work))
         .route("/ai/has_key", post(ai_has_key))
         .route("/ai/set_key", post(ai_set_key))
         .with_state(Arc::new(ai));

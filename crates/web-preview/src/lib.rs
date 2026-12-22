@@ -104,6 +104,20 @@ impl Preview {
         })())
     }
 
+    /// Everything to ask Claude to score an answer. `work` is an [`exam::Work`].
+    pub fn check_prompt(work: &str) -> Result<String, String> {
+        let work = serde_json::from_str::<exam::Work>(work).map_err(Error::from);
+        answer(work.map(|w| shaped(exam::GRADER, &w.check_prompt(), &exam::marks_schema())))
+    }
+
+    /// Checks the score that Claude returned. Null if it doesn't fit the rubric.
+    pub fn check_marks(work: &str, reply: &str) -> Result<String, String> {
+        answer((|| {
+            let marks = serde_json::from_str(reply)?;
+            Ok(exam::clean_marks(marks, &serde_json::from_str(work)?))
+        })())
+    }
+
     /// What Claude is told when it answers questions, makes cards or a quiz, or reads math.
     pub fn prompt(kind: &str) -> String {
         match kind {

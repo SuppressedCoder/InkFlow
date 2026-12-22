@@ -1,6 +1,6 @@
 /** Asks Claude through claude.ai, on the plan of whoever has the preview open. */
 import { Preview } from 'web-preview';
-import type { Ask, AskEvent, CardDraft, ChatMessage, ExamSet, HandMath, Make, Practice, QuizDraft } from '#lib/ipc.ts';
+import type { Ask, AskEvent, CardDraft, ChatMessage, ExamSet, HandMath, Make, OnWork, PartMarks, Practice, QuizDraft } from '#lib/ipc.ts';
 
 interface Options {
 	modelTier?: 'default' | 'complex';
@@ -142,6 +142,14 @@ export async function makePractice(core: Preview, from: Practice): Promise<ExamS
 	const set = JSON.parse(Preview.practice_set(wanted, JSON.stringify(reply))) as ExamSet | null;
 	if (!set) throw { kind: 'ai_empty', message: 'Claude found no question there. Say what it should be about, or paste the whole question.' };
 	return set;
+}
+
+export async function checkWork(from: OnWork): Promise<{ parts: PartMarks[] }> {
+	const work = JSON.stringify(from.work);
+	const reply = await askJson(JSON.parse(Preview.check_prompt(work)) as string, from);
+	const marks = JSON.parse(Preview.check_marks(work, JSON.stringify(reply))) as { parts: PartMarks[] } | null;
+	if (!marks) throw { kind: 'ai_empty', message: 'Claude’s score didn’t fit the rubric. Try once more.' };
+	return marks;
 }
 
 const mend = (text: string) => Preview.mend_latex(text);

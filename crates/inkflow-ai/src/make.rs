@@ -46,6 +46,14 @@ pub struct Practice {
     pub wanted: exam::Wanted,
 }
 
+/// A student's work on an exam question, with a picture for each part written by hand.
+#[derive(Debug, Deserialize)]
+pub struct OnWork {
+    #[serde(flatten)]
+    pub make: Make,
+    pub work: exam::Work,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CardDraft {
     pub front: String,
@@ -269,6 +277,23 @@ impl Ai {
                 "ai_empty",
                 "Claude found no question there. Say what it should be about, or paste the \
                  whole question.",
+            )
+        })
+    }
+
+    /// Scores the work against the rubric. Nothing is stored.
+    pub async fn check_work(self: &std::sync::Arc<Self>, ask: OnWork) -> Result<exam::Marks> {
+        let job = Job {
+            system: exam::GRADER,
+            request: ask.work.check_prompt(),
+            schema: exam::marks_schema(),
+            tier: ask.make.tier,
+        };
+        let marks: exam::Marks = self.make(&ask.make, job).await?;
+        exam::clean_marks(marks, &ask.work).ok_or_else(|| {
+            Error::new(
+                "ai_empty",
+                "Claude's score didn't fit the rubric. Try once more.",
             )
         })
     }

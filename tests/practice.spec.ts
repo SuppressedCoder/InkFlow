@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test, type App } from './app.ts';
 import type { FakeClaude } from './fake-claude.ts';
 import { makePdf } from './files.ts';
-import { CONE, LIMIT, reply } from './questions.ts';
+import { CONE, LIMIT, MARKS, reply } from './questions.ts';
 
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Practice' });
 const space = (page: Page, part: string) => page.getByRole('group', { name: `Answer to part ${part}` });
@@ -150,4 +150,66 @@ test('a question moves and goes away with the work on it', async ({ app, claude 
 	expect(await app.inkIn(x + 90, y + 90, 120, 50)).toBe(0);
 	await page.keyboard.press('Control+z');
 	await expect(page.getByRole('region', { name: 'Question 1' })).toHaveCount(1);
+});
+
+test('Claude scores the work and writes its feedback under each part', async ({ app, claude }) => {
+	const { page } = app;
+	await make(app, claude, CONE, LIMIT);
+	const question = page.getByRole('region', { name: 'Question 1' });
+	await scrollTo(page, space(page, 'a'));
+	const button = question.getByRole('button', { name: 'Check my work' });
+	await scrollTo(page, button, 500);
+	await button.click();
+	await expect(question.getByRole('alert')).toContainText('Write your work in the boxes first');
+	await scrollTo(page, space(page, 'a'));
+	const { x, y } = (await space(page, 'a').boundingBox())!;
+	await page.keyboard.press('b');
+	await app.pen([[x + 40, y + 40], [x + 90, y + 60], [x + 140, y + 40]]);
+	const b = (await space(page, 'b').boundingBox())!;
+	await page.keyboard.press('t');
+	await page.mouse.click(b.x + 40, b.y + 30);
+	await page.keyboard.type('Units are cubic feet per minute');
+	await page.keyboard.press('Escape');
+	const typed = page.locator('[data-object]').filter({ hasText: /^Units are/ });
+	const gap = (await topOf(typed)) - b.y;
+
+	claude.replies.push({ text: [JSON.stringify(MARKS)] });
+	await scrollTo(page, button, 500);
+	await button.click();
+	const feedback = question.getByRole('group', { name: 'Feedback on part b' });
+	await expect(feedback).toContainText('1 of 2 points');
+	await expect(feedback).toContainText('forgot the chain rule');
+	await expect(feedback).toContainText('Hard to read: the exponent');
+	await expect(question.locator('footer')).toContainText('3 of 4 points');
+	const { content } = claude.requests.at(-1).messages[0];
+	expect(content.map((c: { type: string }) => c.type)).toEqual(['image', 'text']);
+	expect(content[1].text).toContain('<answer part="a">\nHandwriting: image 1\n</answer>');
+	expect(content[1].text).toContain('Typed:\nUnits are cubic feet per minute');
+	expect(content[1].text).toContain('1. Chain rule');
+	// The work stays in its box, below the feedback on the part before.
+	expect((await topOf(typed)) - (await topOf(space(page, 'b')))).toBeCloseTo(gap, 0);
+	const tight = await page.locator('[data-block]').evaluateAll((all) => all.filter((e) => e.scrollHeight > e.clientHeight + 1).length);
+	expect(tight).toBe(0);
+
+	await scrollTo(page, feedback, 300);
+	await feedback.getByRole('button', { name: 'Worked answer' }).click();
+	await expect(question).toContainText('Claude worked this answer out');
+	await page.keyboard.press('Control+z');
+	await expect(question).not.toContainText('Claude worked this answer out');
+
+	// Feedback on work that has changed says so.
+	await expect(question).not.toContainText('Your work has changed');
+	await scrollTo(page, space(page, 'b'));
+	const now = (await space(page, 'b').boundingBox())!;
+	await page.keyboard.press('b');
+	await app.pen([[now.x + 40, now.y + 100], [now.x + 90, now.y + 110], [now.x + 140, now.y + 100]]);
+	await expect(feedback).toContainText('Your work has changed since');
+	await expect(question.getByRole('group', { name: 'Feedback on part a' })).not.toContainText('Your work has changed');
+	await page.keyboard.press('Control+z');
+	await expect(feedback).not.toContainText('Your work has changed');
+
+	// One undo takes all of the feedback back.
+	await page.keyboard.press('Control+z');
+	await expect(feedback).toHaveCount(0);
+	expect((await topOf(typed)) - (await topOf(space(page, 'b')))).toBeCloseTo(gap, 0);
 });

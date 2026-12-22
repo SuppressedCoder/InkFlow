@@ -403,6 +403,26 @@ export const makePractice = (make: Practice) => claude<ExamSet>('make_practice',
 export interface Practice extends Make {
 	wanted: Wanted;
 }
+/** Mirrors `Work` in `crates/inkflow-core/src/exam.rs`. */
+export interface Work {
+	number: number;
+	exam: string;
+	question: ExamQuestion;
+	/** One for each part. The pictures of handwriting come in the same order. */
+	answers: { text: string; picture: boolean }[];
+}
+export interface OnWork extends Make {
+	work: Work;
+}
+export interface PartMarks {
+	/** One for each entry of the rubric. */
+	points: { earned: boolean; note: string }[];
+	comment: string;
+	/** What Claude could not read for certain, or empty. */
+	unsure: string;
+}
+/** Scores the work on a free-response question against its rubric. */
+export const checkWork = (make: OnWork) => claude<{ parts: PartMarks[] }>('check_work', { make });
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
 

@@ -11,9 +11,9 @@ import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
 import { grow, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
-import type { PageDoc, PageObject } from './page-doc.ts';
+import { plainText, type PageDoc, type PageObject } from './page-doc.ts';
 import { isSheet, Scene, type Placed } from './scene.ts';
-import { answerArea, heightOf, partAt, shiftAt, type QuestionObject } from '#lib/practice/question.ts';
+import { answerArea, digest, heightOf, partAt, shiftAt, type QuestionObject } from '#lib/practice/question.ts';
 import { corner, flatten, length } from './bezier.ts';
 import { anchorsThrough, segmentAt, smooth } from './curve.ts';
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
@@ -270,7 +270,11 @@ export class PageController {
 		this.redraw();
 	}
 
+	/** Goes up with every change to the page. */
+	private version = $state(0);
+
 	private contentChanged(ids: Set<string>): void {
+		this.version++;
 		const { ink, added, placed } = this.scene.refresh(ids);
 		for (const area of ink) this.tiles.invalidate(area);
 		for (const entry of added) {
@@ -898,6 +902,31 @@ export class PageController {
 			const { x, y, w, h } = this.scene.bounds(id)!;
 			return this.inBox(q, { x: x + w / 2, y: y + h / 2 });
 		});
+	}
+
+	/** The part of a question that something is an answer to, or -1. */
+	private partOf(q: QuestionObject, id: string): number {
+		const { x, y, w, h } = this.scene.bounds(id)!;
+		return partAt(q, x + w / 2, y + h / 2);
+	}
+
+	/** The work in one answer space. */
+	workIn(q: QuestionObject, part: number): [id: string, object: PageObject][] {
+		return this.workOn(q).filter(([id]) => this.partOf(q, id) === part);
+	}
+
+	/**
+	 * A key for the work in each answer space, or an empty one where there is none. It changes
+	 * when the work does, but not when it only moves along with the question.
+	 */
+	workKeys(q: QuestionObject): string[] {
+		// Read so that this is worked out again after every change.
+		void this.version;
+		const found: string[][] = q.parts.map(() => []);
+		for (const [id, object] of this.workOn(q)) {
+			found[this.partOf(q, id)]?.push(object.t === 'text' ? id + plainText(object.body) : id);
+		}
+		return found.map((ids) => (ids.length > 0 ? digest(ids.sort().join('\n')) : ''));
 	}
 
 	/** Makes an answer space taller when what was just written gets near its end. */
