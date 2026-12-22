@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PanelLeft from '@lucide/svelte/icons/panel-left-open';
 	import FilePlus from '@lucide/svelte/icons/file-plus-2';
+	import MessageCircle from '@lucide/svelte/icons/message-circle-question-mark';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 	import Moon from '@lucide/svelte/icons/moon';
@@ -30,6 +31,8 @@
 	let problem = $state<string | null>(null);
 	let testing = $state(false);
 	let dialog = $state<'trash' | 'settings' | 'finder' | null>(null);
+	let asking = $state(false);
+	const claude = $derived(settings.get('ai.on'));
 	const close = () => (dialog = null);
 	/** An object to show once its page is open. */
 	let goal = $state.raw<{ page: string; object: string } | null>(null);
@@ -46,6 +49,9 @@
 	const commands = $derived<Command[]>([
 		{ label: 'New page', icon: FilePlus, keys: 'Ctrl+N', run: () => attempt(newPage()) },
 		{ label: 'New notebook', icon: NotebookPen, run: () => attempt(library.addNotebook('New notebook', 'slate')) },
+		...(claude
+			? [{ label: 'Ask Claude', icon: MessageCircle, keys: 'Ctrl+J', run: () => (asking = true) }]
+			: []),
 		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
 		{
 			label: settings.get('ui.rail') ? 'Hide the sidebar' : 'Show the sidebar',
@@ -77,6 +83,7 @@
 		const key = e.key.toLowerCase();
 		if (mod && key === 'n') attempt(newPage());
 		else if (mod && (key === 'k' || key === 'f')) dialog = 'finder';
+		else if (mod && key === 'j' && claude) asking = !asking;
 		else if (mod && key === ',') dialog = 'settings';
 		else if (mod && key === '\\') settings.set('ui.rail', !settings.get('ui.rail'));
 		else if (!(controller && onCanvas(e) && canvasKey(e, controller))) return;
@@ -206,9 +213,19 @@
 				>
 			{/if}
 			{#if library.page}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
+			{#if claude && !asking && library.page}
+				<button class="ask" title="Ask Claude (Ctrl+J)" onclick={() => (asking = true)}>
+					<MessageCircle size={17} /> Ask Claude
+				</button>
+			{/if}
 			{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
 			{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 		</main>
+		{#if claude && asking && library.page}
+			{#await import('#lib/claude/Panel.svelte') then { default: Panel }}
+				<Panel page={library.page} {controller} onclose={() => (asking = false)} />
+			{/await}
+		{/if}
 	</div>
 	<input
 		bind:this={picker}
@@ -303,6 +320,23 @@
 		position: absolute;
 		top: 10px;
 		left: 10px;
+	}
+	.ask {
+		position: absolute;
+		top: 10px;
+		right: 12px;
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		height: 32px;
+		padding: 0 12px;
+		border-radius: 9px;
+		background: var(--raised);
+		box-shadow: var(--shadow);
+		font-weight: 550;
+	}
+	.ask:hover {
+		color: var(--accent);
 	}
 	.empty {
 		display: grid;

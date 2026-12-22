@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { FakeClaude } from './fake-claude.ts';
 
 const BINARY = join(import.meta.dirname, '../target/debug/dev-bridge');
 
@@ -95,13 +96,21 @@ export class App {
 	}
 }
 
-export const test = base.extend<{ app: App; rail: boolean }>({
+export const test = base.extend<{ app: App; rail: boolean; claude: FakeClaude }>({
+	claude: async ({}, use) => {
+		const claude = await FakeClaude.start();
+		await use(claude);
+		claude.stop();
+	},
 	/** The sidebar is hidden unless a test is about it, so canvas positions stay simple. */
 	rail: [false, { option: true }],
-	app: async ({ page, rail }, use) => {
+	app: async ({ page, rail, claude }, use) => {
 		const library = await mkdtemp(join(tmpdir(), 'inkflow-test-'));
 		const port = await freePort();
-		const process = spawn(BINARY, [library, String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+		const process = spawn(BINARY, [library, String(port)], {
+			stdio: ['ignore', 'pipe', 'inherit'],
+			env: { ...globalThis.process.env, INKFLOW_CLAUDE_URL: claude.url }
+		});
 		await new Promise<void>((resolve, reject) => {
 			process.stdout.once('data', () => resolve());
 			process.once('error', reject);

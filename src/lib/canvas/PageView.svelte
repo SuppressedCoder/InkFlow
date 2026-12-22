@@ -193,7 +193,14 @@
 				{:else}
 					<div class="placed" data-object={item.id} style={frameOf(item.object, shiftOf(item.id))}>
 						{#if item.object.t === 'image'}
-							<img src={assetUrl(item.object.asset)} alt="" draggable="false" decoding="async" />
+							<!-- crossorigin lets the picture be part of what Claude is shown. -->
+							<img
+								src={assetUrl(item.object.asset)}
+								alt=""
+								crossorigin="anonymous"
+								draggable="false"
+								decoding="async"
+							/>
 						{:else}
 							<PdfPage object={item.object} {controller} />
 						{/if}

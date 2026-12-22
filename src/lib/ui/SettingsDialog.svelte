@@ -1,9 +1,23 @@
 <script lang="ts">
+	import { monthStart } from '#lib/claude/chat.svelte.ts';
+	import KeyForm from '#lib/claude/KeyForm.svelte';
+	import { call, hasClaudeKey, setClaudeKey } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import Dialog from './Dialog.svelte';
 	import Papers from './Papers.svelte';
+	import { attempt } from './toast.svelte.ts';
 
 	let { onclose, onpentest }: { onclose: () => void; onpentest: () => void } = $props();
+
+	let hasKey = $state<boolean | null>(null);
+	let spent = $state(0);
+	const load = async () => {
+		spent = (await call('ai_cost', { since: monthStart() })) / 1e6;
+		hasKey = await hasClaudeKey();
+	};
+	attempt(load());
+
+	const CAPS = [1, 2, 5, 10, 20, 50];
 
 	const THEMES = [
 		{ id: 'system', name: 'Match system' },
@@ -47,6 +61,48 @@
 		</label>
 		<p>When this is off, one finger moves the page and a resting palm leaves no marks.</p>
 		<button class="plain" onclick={onpentest}>Test how fast your pen is</button>
+	</section>
+	<section>
+		<h3>Claude</h3>
+		<label>
+			<input
+				type="checkbox"
+				checked={settings.get('ai.on')}
+				onchange={(e) => settings.set('ai.on', e.currentTarget.checked)}
+			/>
+			Use Claude
+		</label>
+		{#if settings.get('ai.on')}
+			<p>
+				When you ask a question, the text of the open page and a picture of what is on screen are
+				sent to Claude. Nothing is sent at other times.
+			</p>
+			<div class="line">
+				<label for="cap">Monthly limit</label>
+				<select
+					id="cap"
+					value={String(settings.get('ai.cap'))}
+					onchange={(e) => {
+						const { value } = e.currentTarget;
+						settings.set('ai.cap', value === 'none' ? 'none' : Number(value));
+					}}
+				>
+					{#each CAPS as cap (cap)}<option value={String(cap)}>${cap}</option>{/each}
+					<option value="none">No limit</option>
+				</select>
+				<span>About ${spent.toFixed(2)} used this month</span>
+			</div>
+			{#if hasKey}
+				<div class="line">
+					<span>Your API key is saved on this computer.</span>
+					<button class="plain" onclick={() => attempt(setClaudeKey(null).then(load))}>
+						Remove key
+					</button>
+				</div>
+			{:else if hasKey === false}
+				<div class="key"><KeyForm onsaved={() => attempt(load())} /></div>
+			{/if}
+		{/if}
 	</section>
 </Dialog>
 
@@ -95,6 +151,29 @@
 		height: 16px;
 		margin: 0;
 		accent-color: var(--accent);
+	}
+	.line {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-top: 12px;
+	}
+	.line span {
+		color: var(--ink-soft);
+		font-size: 13px;
+	}
+	.line .plain {
+		margin: 0 0 0 auto;
+	}
+	.key {
+		margin-top: 14px;
+	}
+	select {
+		height: 30px;
+		padding: 0 8px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		background: var(--paper);
 	}
 	.plain {
 		margin-top: 10px;

@@ -2,7 +2,7 @@
  * The only way the UI reaches Rust. In the desktop app calls go over Tauri IPC; in a
  * browser (development and UI tests) they go to the `dev-bridge` server instead.
  */
-import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 
 export type TableName = 'notebook' | 'section_group' | 'section' | 'page';
 
@@ -74,6 +74,17 @@ export interface IndexChanges {
 	put: { object_id: string; kind: string; text: string }[];
 	remove: string[];
 }
+export interface ChatMessage {
+	id: string;
+	role: 'user' | 'assistant';
+	content: string;
+	model: string;
+	created_at: number;
+}
+export interface Chat {
+	id: string;
+	messages: ChatMessage[];
+}
 type Fields = Record<string, string | number | null>;
 
 /** Mirrors `Request` in `crates/inkflow-core/src/lib.rs`: arguments, then result. */
@@ -91,6 +102,9 @@ interface Commands {
 	asset_get: [{ hash: string }, Asset];
 	asset_set_text: [{ hash: string; pages: [number, string][] }, null];
 	asset_text: [{ hash: string }, [number, string][]];
+	chat_load: [{ page_id: string; fresh?: boolean }, Chat];
+	/** Millionths of a dollar spent on Claude since a moment. */
+	ai_cost: [{ since: number }, number];
 	settings_load: [Record<string, never>, Record<string, unknown>];
 	setting_set: [{ key: string; value: unknown }, null];
 }
@@ -168,3 +182,67 @@ export async function importAsset(name: string, mime: string, data: ArrayBuffer)
 export function assetUrl(hash: string): string {
 	return desktop ? convertFileSrc(hash, 'inkflow') : `${BRIDGE}/asset/${hash}`;
 }
+
+/** Mirrors `Ask` in `crates/inkflow-ai/src/lib.rs`. */
+export interface Ask {
+	page_id: string;
+	title: string;
+	question: string;
+	items: { id: string; label: string; visible: boolean }[];
+	image?: string;
+	selection?: string;
+	tier: 'everyday' | 'hard' | 'best';
+	month_start: number;
+}
+export type AskEvent =
+	| { type: 'started'; question: ChatMessage }
+	| { type: 'model'; model: string }
+	| { type: 'text'; text: string }
+	| { type: 'done'; answer: ChatMessage; cost: number };
+
+/** Asks Claude, reporting the answer as it is written. */
+export async function askClaude(ask: Ask, onevent: (event: AskEvent) => void): Promise<void> {
+	try {
+		if (desktop) {
+			await invoke('ai_ask', { ask, onEvent: new Channel<AskEvent>(onevent) });
+			return;
+		}
+		const response = await fetch(`${BRIDGE}/ai/ask`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(ask)
+		});
+		if (!response.body) return;
+		let rest = '';
+		const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+		for (let part = await reader.read(); !part.done; part = await reader.read()) {
+			const lines = (rest + part.value).split('\n');
+			rest = lines.pop()!;
+			for (const line of lines) {
+				const event = JSON.parse(line) as AskEvent | { error: unknown };
+				if ('error' in event) throw event.error;
+				onevent(event);
+			}
+		}
+	} catch (e) {
+		throw toError(e);
+	}
+}
+
+async function claude<T>(name: string, args: Record<string, unknown>): Promise<T> {
+	try {
+		if (desktop) return await invoke<T>(`ai_${name}`, args);
+		const body = JSON.stringify(Object.values(args)[0] ?? null);
+		return (await bridge(`/ai/${name}`, {
+			headers: { 'content-type': 'application/json' },
+			body
+		})) as T;
+	} catch (e) {
+		throw toError(e);
+	}
+}
+
+export const stopClaude = (page: string) => claude<null>('stop', { page });
+export const hasClaudeKey = () => claude<boolean>('has_key', {});
+/** Checks a key with Claude and stores it, or forgets the stored one. */
+export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
