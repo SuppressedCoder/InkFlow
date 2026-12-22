@@ -124,6 +124,8 @@ export const test = base.extend<{ app: App; rail: boolean; claude: FakeClaude }>
 		await app.call('setting_set', { key: 'ui.rail', value: rail });
 		await app.open();
 		await use(app);
+		// The app goes first, or it would report that the bridge is gone.
+		await page.goto('about:blank');
 		process.kill();
 		await rm(library, { recursive: true, force: true });
 		expect(errors).toEqual([]);
