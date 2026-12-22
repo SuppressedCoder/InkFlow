@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import Square from '@lucide/svelte/icons/square';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
@@ -9,7 +10,9 @@
 	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import Answer from './Answer.svelte';
+	import { claudeApp } from './app.svelte.ts';
 	import { BEST_MODEL, chatFor, MODEL_NAMES } from './chat.svelte.ts';
+	import ClaudeApp from './ClaudeApp.svelte';
 	import KeyForm from './KeyForm.svelte';
 	import { renderAnswer } from './markdown.ts';
 
@@ -107,6 +110,14 @@
 
 <SidePanel bind:side>
 	{#snippet actions()}
+		{#if claudeApp.connected}
+			<button
+				class="icon"
+				title="Ask in the Claude app"
+				aria-label="Ask in the Claude app"
+				onclick={() => attempt(claudeApp.ask(page, chat.draft))}><ArrowUpRight size={18} /></button
+			>
+		{/if}
 		{#if chat.messages.length > 0}
 			<button
 				class="icon"
@@ -122,6 +133,7 @@
 		<div class="setup">
 			<p>Claude can read the page you have open, explain it, quiz you, and draw diagrams.</p>
 			<KeyForm onsaved={checkKey} />
+			<ClaudeApp {page} />
 		</div>
 	{:else if ready}
 		<div

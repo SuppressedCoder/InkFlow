@@ -1,4 +1,5 @@
 mod ai;
+mod claude_app;
 mod update;
 
 use std::sync::Arc;
@@ -159,6 +160,7 @@ pub fn run() {
             ai::ai_make_quiz,
             ai::ai_has_key,
             ai::ai_set_key,
+            claude_app::connect_claude_app,
             update::update_on,
             update::update_fetch,
             update::update_install

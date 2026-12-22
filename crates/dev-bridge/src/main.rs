@@ -1,6 +1,7 @@
 //! Development only. Never shipped: the desktop app talks to the core over Tauri IPC.
 //!
-//! Usage: `dev-bridge <library folder> [port]`
+//! Usage: `dev-bridge <library folder> [port]`, or `dev-bridge mcp <library folder>` for the
+//! connector to the Claude app.
 
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
@@ -142,11 +143,18 @@ async fn ai_set_key(
     ai.set_key(key).await.map(Json).map_err(AiFailure)
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let root = args.next().unwrap_or_else(|| ".dev-data".into());
+    if root == "mcp" {
+        return inkflow_mcp::run(args.next().unwrap_or_default().as_ref());
+    }
     let port: u16 = args.next().map_or(Ok(4317), |p| p.parse())?;
+    serve(root, port)
+}
+
+#[tokio::main]
+async fn serve(root: String, port: u16) -> Result<(), Box<dyn std::error::Error>> {
     let core = Arc::new(Core::open(&root)?);
     let ai = Ai::new(core.clone(), Box::<MemoryKeys>::default())
         .with_base_url(std::env::var("INKFLOW_CLAUDE_URL").ok());

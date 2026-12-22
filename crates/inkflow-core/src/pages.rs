@@ -49,7 +49,7 @@ pub fn load(conn: &Connection, page_id: &str) -> Result<PageContent> {
     })
 }
 
-fn raw_updates(conn: &Connection, page_id: &str) -> Result<Vec<Vec<u8>>> {
+pub fn raw_updates(conn: &Connection, page_id: &str) -> Result<Vec<Vec<u8>>> {
     let mut out = Vec::new();
     let state: Option<Vec<u8>> = conn
         .query_row(
