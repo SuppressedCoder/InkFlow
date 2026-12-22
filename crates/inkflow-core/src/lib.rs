@@ -1,0 +1,207 @@
+//! Everything InkFlow does that isn't drawing on screen. The desktop app and the
+//! development bridge both call [`Core::handle`], so they behave the same.
+
+pub mod assets;
+pub mod backup;
+pub mod clock;
+pub mod error;
+pub mod pages;
+pub mod search;
+pub mod settings;
+pub mod tree;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use rusqlite::Connection;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub use error::{Error, Result};
+
+use clock::Clock;
+use pages::IndexChanges;
+use tree::{Fields, Table};
+
+const MIGRATIONS: [&str; 1] = [include_str!("schema.sql")];
+
+pub struct Core {
+    root: PathBuf,
+    conn: Mutex<Connection>,
+    clock: Clock,
+}
+
+/// One call from the UI. `src/lib/ipc.ts` has the matching TypeScript types.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "cmd", content = "args", rename_all = "snake_case")]
+pub enum Request {
+    TreeLoad {},
+    TreeTrash {},
+    NodeCreate {
+        table: Table,
+        fields: Fields,
+    },
+    NodePatch {
+        table: Table,
+        id: String,
+        fields: Fields,
+    },
+    PageLoad {
+        id: String,
+    },
+    PageAppend {
+        id: String,
+        update: String,
+        #[serde(default)]
+        index: IndexChanges,
+    },
+    PageClose {
+        id: String,
+    },
+    PageRecent {
+        limit: u32,
+    },
+    Search {
+        query: String,
+        limit: u32,
+    },
+    AssetGet {
+        hash: String,
+    },
+    AssetSetText {
+        hash: String,
+        pages: Vec<(u32, String)>,
+    },
+    AssetText {
+        hash: String,
+    },
+    SettingsLoad {},
+    SettingSet {
+        key: String,
+        value: Value,
+    },
+}
+
+impl Core {
+    /// Opens the library in `root`, creating or upgrading it as needed.
+    pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
+        let root = root.into();
+        std::fs::create_dir_all(root.join("assets"))?;
+        let mut conn = Connection::open(root.join("inkflow.db"))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        migrate(&mut conn)?;
+        let device = device_id(&conn)?;
+        let clock = Clock::new(device);
+        observe_stored_clocks(&conn, &clock)?;
+        Ok(Self {
+            root,
+            conn: Mutex::new(conn),
+            clock,
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn conn(&self) -> MutexGuard<'_, Connection> {
+        // A panic while holding the lock rolls its transaction back, so the
+        // connection itself is still good.
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn import_asset(&self, name: &str, mime: &str, data: &[u8]) -> Result<assets::Asset> {
+        assets::import(&self.conn(), &self.root.join("assets"), name, mime, data)
+    }
+
+    pub fn locate_asset(&self, hash: &str) -> Result<(assets::Asset, PathBuf)> {
+        assets::locate(&self.conn(), &self.root.join("assets"), hash)
+    }
+
+    pub fn handle(&self, request: Request) -> Result<Value> {
+        let mut conn = self.conn();
+        Ok(match request {
+            Request::TreeLoad {} => tree::load(&conn)?,
+            Request::TreeTrash {} => json!(tree::trash(&conn)?),
+            Request::NodeCreate { table, fields } => {
+                tree::create(&mut conn, &self.clock, table, fields)?
+            }
+            Request::NodePatch { table, id, fields } => {
+                tree::patch(&mut conn, &self.clock, table, &id, fields)?
+            }
+            Request::PageLoad { id } => json!(pages::load(&conn, &id)?),
+            Request::PageAppend { id, update, index } => {
+                pages::append(&mut conn, self.clock.device(), &id, &update, index)?;
+                Value::Null
+            }
+            Request::PageClose { id } => {
+                pages::compact(&mut conn, &id)?;
+                Value::Null
+            }
+            Request::PageRecent { limit } => json!(pages::recent(&conn, limit)?),
+            Request::Search { query, limit } => json!(search::query(&conn, &query, limit)?),
+            Request::AssetGet { hash } => json!(assets::get(&conn, &hash)?),
+            Request::AssetSetText { hash, pages } => {
+                assets::set_text(&mut conn, &hash, &pages)?;
+                Value::Null
+            }
+            Request::AssetText { hash } => json!(assets::text(&conn, &hash)?),
+            Request::SettingsLoad {} => Value::Object(settings::all(&conn)?),
+            Request::SettingSet { key, value } => {
+                settings::set(&conn, &key, &value)?;
+                Value::Null
+            }
+        })
+    }
+}
+
+fn migrate(conn: &mut Connection) -> Result<()> {
+    let version: usize =
+        conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? as usize;
+    if version > MIGRATIONS.len() {
+        return Err(Error::Invalid(
+            "This library was made by a newer version of InkFlow. Update InkFlow to open it."
+                .into(),
+        ));
+    }
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+fn device_id(conn: &Connection) -> Result<String> {
+    if let Some(Value::String(id)) = settings::get(conn, "device.id")? {
+        return Ok(id);
+    }
+    let id = uuid::Uuid::now_v7().simple().to_string();
+    settings::set(conn, "device.id", &json!(id))?;
+    Ok(id)
+}
+
+/// Starts the clock after everything already stored, even if the system clock was
+/// set back since the last run.
+fn observe_stored_clocks(conn: &Connection, clock: &Clock) -> Result<()> {
+    for table in Table::ALL {
+        let latest: Option<String> = conn.query_row(
+            &format!(
+                "SELECT max(j.value) FROM {} t, json_each(t.clocks) j",
+                table.name()
+            ),
+            [],
+            |r| r.get(0),
+        )?;
+        if let Some(stamp) = latest {
+            clock.observe(&stamp);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
