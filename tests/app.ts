@@ -85,8 +85,10 @@ export class App {
 	}
 }
 
-export const test = base.extend<{ app: App }>({
-	app: async ({ page }, use) => {
+export const test = base.extend<{ app: App; rail: boolean }>({
+	/** The sidebar is hidden unless a test is about it, so canvas positions stay simple. */
+	rail: [false, { option: true }],
+	app: async ({ page, rail }, use) => {
 		const library = await mkdtemp(join(tmpdir(), 'inkflow-test-'));
 		const port = await freePort();
 		const process = spawn(BINARY, [library, String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -100,6 +102,7 @@ export const test = base.extend<{ app: App }>({
 		const errors: string[] = [];
 		page.on('pageerror', (e) => errors.push(e.message));
 		const app = new App(page, bridge);
+		await app.call('setting_set', { key: 'ui.rail', value: rail });
 		await app.open();
 		await use(app);
 		process.kill();
