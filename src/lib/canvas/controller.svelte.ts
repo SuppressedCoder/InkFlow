@@ -1084,6 +1084,13 @@ export class PageController {
 		this.drawLine(context, flatten(anchors, closed), style, 1);
 	}
 
+	/** Keeps the crop, curve, or path that is still open. */
+	finishOpen(): void {
+		this.finishCrop();
+		this.finishCurve();
+		this.finishPath();
+	}
+
 	// Eraser
 
 	private eraseAlong(from: Point, to: Point): void {

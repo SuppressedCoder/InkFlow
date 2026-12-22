@@ -97,3 +97,18 @@ test('copying from a panel leaves the page alone, and Space still moves it', asy
 	const after = (await title.boundingBox())!;
 	expect([after.x - before.x, after.y - before.y].map(Math.round)).toEqual([50, 40]);
 });
+
+test('a curve and a path that are still open are kept when InkFlow closes', async ({ app }) => {
+	const { page } = app;
+	for (const [key, y] of [['c', 300], ['Shift+P', 500]] as const) {
+		await page.keyboard.press(key);
+		await page.mouse.click(400, y);
+		await page.mouse.click(500, y);
+		await page.mouse.click(600, y);
+		await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+		await app.saved();
+		await page.reload();
+		await expect(page.getByLabel('Page title')).toBeVisible();
+		await expect.poll(() => app.inkIn(400, y - 10, 200, 20)).toBeGreaterThan(100);
+	}
+});
