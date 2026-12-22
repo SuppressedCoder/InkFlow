@@ -47,9 +47,22 @@ class Tools {
 		this.current = 'ink';
 	}
 
+	/** Takes up a pen of this kind. With one already in hand, takes the next one. */
 	pickKind(kind: PenPreset['tool']): void {
-		const index = this.pens.findIndex((p) => p.tool === kind);
-		if (index >= 0) this.pickPen(index);
+		const { pens } = this;
+		const from = this.current === 'ink' ? this.penIndex + 1 : this.penIndex;
+		for (let i = 0; i < pens.length; i++) {
+			const index = (from + i) % pens.length;
+			if (pens[index]!.tool === kind) return this.pickPen(index);
+		}
+	}
+
+	/** Makes the pen in hand one step thinner or thicker. */
+	stepWidth(step: 1 | -1): void {
+		const { tool, width } = this.pen;
+		const widths = INK_WIDTHS[tool];
+		const next = step > 0 ? widths.find((w) => w > width) : widths.findLast((w) => w < width);
+		if (next) this.changePen(this.penIndex, { width: next });
 	}
 
 	changePen(index: number, change: Partial<PenPreset>): void {

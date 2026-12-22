@@ -17,6 +17,7 @@
 		$props();
 
 	let editingPen = $state<number | null>(null);
+	const KEYS = { pen: 'P', pencil: 'N', highlighter: 'H' };
 	const NAMES = { pen: 'Pen', pencil: 'Pencil', highlighter: 'Highlighter' };
 
 	function pressPen(index: number) {
@@ -60,7 +61,7 @@
 		{#each tools.pens as pen, i (i)}
 			<button
 				class="pen"
-				title="{NAMES[pen.tool]}. Press again to change it."
+				title="{NAMES[pen.tool]} ({KEYS[pen.tool]}). Click again to change it."
 				aria-label="{NAMES[pen.tool]} {i + 1}"
 				aria-pressed={tools.current === 'ink' && tools.penIndex === i}
 				style="--ink-color:{shown(pen.color)}"
@@ -99,7 +100,7 @@
 	</button>
 	<button
 		class="tool"
-		title="Lasso: draw a loop around things (L)"
+		title="Lasso: draw a loop around things (Q, or V twice)"
 		aria-label="Lasso"
 		aria-pressed={tools.current === 'lasso'}
 		onclick={() => (tools.current = 'lasso')}
