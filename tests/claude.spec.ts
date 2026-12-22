@@ -52,7 +52,10 @@ test('answers cite the page, render math, and can go onto it', async ({ app, cla
 	await expect(page.getByLabel('PDF page 5', { exact: true })).toBeInViewport({ ratio: 0.4 });
 	await page.getByRole('button', { name: 'Add to page' }).click();
 	await expect(page.locator('[data-object] h2')).toHaveText('Osmosis');
-	await expect(page.locator('[data-object]').filter({ hasText: 'gradient' })).toContainText('$\\Psi = \\Psi_s$');
+	await expect(page.locator('[data-object]').filter({ hasText: 'gradient' }).locator('.equation')).toHaveAttribute(
+		'aria-label',
+		'\\Psi = \\Psi_s'
+	);
 
 	await app.saved();
 	await app.open();

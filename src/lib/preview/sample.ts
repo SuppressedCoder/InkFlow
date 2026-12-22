@@ -93,7 +93,7 @@ const START = `Everything here is the real app: write, draw, search, and move th
 - Drop a PDF or a picture anywhere on the page, then write on it.
 - Move or resize a picture with the Select tool (the arrow): press it and drag, or pull its corner. Lasso is for drawing a loop around handwriting.
 - Switch tools with one key: V for Select, V again for Lasso, P for your next pen, T to type. Settings has the full list.
-- Click any empty spot and type.
+- Click any empty spot and type. Math such as y = x^2 - 3 turns into an equation.
 - Press Ctrl+K and search for a word, even one inside your PDF.
 - Open the Biology notebook and press Flashcards or Ask Claude.
 
@@ -128,16 +128,18 @@ In the stroma. Rubisco adds CO₂ to RuBP. Three turns make one G3P, the start o
 | Takes in | O₂ | CO₂ |
 | Gives off | CO₂ | O₂ |`;
 
-const DERIVATIVES = `The derivative is the slope of the tangent: how fast f changes at one point.
+const DERIVATIVES = String.raw`The derivative is the slope of the tangent: how fast $f$ changes at one point.
 
-f ′(a) = lim (h → 0) of (f(a + h) − f(a)) / h
+$$f'(a) = \lim_{h \to 0} \frac{f(a + h) - f(a)}{h}$$
 
 ## Rules
-- Power: (xⁿ)′ = n xⁿ⁻¹
-- Product: (uv)′ = u′v + uv′
-- Chain: (f(g(x)))′ = f ′(g(x)) · g′(x)
+- Power: $(x^n)' = n x^{n-1}$
+- Product: $(uv)' = u'v + uv'$
+- Chain: $(f(g(x)))' = f'(g(x)) \cdot g'(x)$
 
-For f(x) = x² the slope at a is 2a, so the curve gets steeper to the right.`;
+For $f(x) = x^2$ the slope at $a$ is $2a$, so the curve gets steeper to the right.
+
+Click an equation to change it, or type one of your own, such as y = x^2 - 3, and go on writing.`;
 
 const CARDS = [
 	['Where does glycolysis happen?', 'In the cytoplasm'],

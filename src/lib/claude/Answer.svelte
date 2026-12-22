@@ -1,5 +1,4 @@
 <script lang="ts">
-	import 'katex/dist/katex.min.css';
 	import { openLink } from '#lib/open-link.ts';
 	import { renderAnswer } from './markdown.ts';
 

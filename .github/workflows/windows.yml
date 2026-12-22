@@ -38,3 +38,28 @@ jobs:
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 14
+      # The plan's limit is 150 MB. This is the figure Task Manager shows, added up over
+      # the app and its web view, with a new library open and no graphics card.
+      - name: Measure memory
+        shell: pwsh
+        run: |
+          $app = Start-Process target/release/InkFlow.exe -PassThru
+          Start-Sleep 45
+          if ($app.HasExited) { throw "InkFlow closed by itself with code $($app.ExitCode)" }
+          $all = Get-CimInstance Win32_Process
+          $ids = @($app.Id)
+          do {
+            $before = $ids.Count
+            $ids += ($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids }).ProcessId
+          } while ($ids.Count -gt $before)
+          $rows = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -in $ids }
+          $out = @('| Process | Private MB |', '| --- | --- |')
+          foreach ($row in $rows) {
+            $line = ($all | Where-Object ProcessId -eq $row.IDProcess).CommandLine
+            $type = if ($line -match '--type=(\S+)') { " ($($Matches[1]))" } else { '' }
+            $out += "| $($row.Name)$type | $([math]::Round($row.WorkingSetPrivate / 1MB, 1)) |"
+          }
+          $total = ($rows | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+          $out += "| **Total** | **$([math]::Round($total, 1))** |"
+          $out | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          Stop-Process -Id $app.Id

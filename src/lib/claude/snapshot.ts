@@ -37,9 +37,21 @@ export function snapshot(controller: PageController, area: Rect): string | null 
 		if (object.t === 'text') {
 			context.fillStyle = '#1c2230';
 			context.textBaseline = 'middle';
-			context.font = '16px Inter Variable, sans-serif';
-			for (const { text, rect } of textRuns(element)) {
+			for (const { text, rect, font } of textRuns(element)) {
+				context.font = font;
 				context.fillText(text, toPageX(rect.x), toPageY(rect.y + rect.height / 2), rect.width / camera.z + 2);
+			}
+			for (const { path, rect, view } of mathShapes(element)) {
+				const [x, y, w, h] = [toPageX(rect.x), toPageY(rect.y), rect.width / camera.z, rect.height / camera.z];
+				context.save();
+				context.beginPath();
+				context.rect(x, y, w, h);
+				context.clip();
+				context.translate(x, y);
+				const scale = view ? Math.max(w / view.w, h / view.h) : 1;
+				context.scale(scale, scale);
+				context.fill(path ?? new Path2D(`M0 0h${w}v${h}h${-w}z`));
+				context.restore();
 			}
 		} else {
 			const picture = element.querySelector<HTMLCanvasElement | HTMLImageElement>('canvas, img');
@@ -59,25 +71,43 @@ export function snapshot(controller: PageController, area: Rect): string | null 
 	return canvas.toDataURL('image/jpeg', 0.85).split(',')[1]!;
 }
 
+/** The parts of typeset math that are not letters: fraction bars, roots, and tall brackets. */
+function* mathShapes(
+	root: HTMLElement
+): Generator<{ rect: DOMRect; path?: Path2D; view?: { w: number; h: number } }> {
+	for (const bar of root.querySelectorAll('.katex :is(.frac-line, .overline-line, .underline-line)')) {
+		yield { rect: bar.getBoundingClientRect() };
+	}
+	for (const svg of root.querySelectorAll<SVGSVGElement>('.katex svg')) {
+		const { width: w, height: h } = svg.viewBox.baseVal;
+		// A root sign is drawn far wider than it is shown.
+		const shown = svg.closest('.hide-tail')?.getBoundingClientRect() ?? svg.getBoundingClientRect();
+		for (const path of svg.querySelectorAll('path')) {
+			yield { rect: shown, path: new Path2D(path.getAttribute('d')!), view: { w, h } };
+		}
+	}
+}
+
 /** Visible text split where lines wrap, with each piece's place on screen. */
-function* textRuns(root: HTMLElement): Generator<{ text: string; rect: DOMRect }> {
+function* textRuns(root: HTMLElement): Generator<{ text: string; rect: DOMRect; font: string }> {
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 	const range = document.createRange();
 	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
 		const text = node.textContent ?? '';
+		const { font } = getComputedStyle(node.parentElement!);
 		let start = 0;
 		let rect: DOMRect | null = null;
 		for (const word of text.matchAll(/\S+\s*/g)) {
 			range.setStart(node, start);
 			range.setEnd(node, word.index + word[0].trimEnd().length);
 			if (rect && range.getClientRects().length > 1) {
-				yield { text: text.slice(start, word.index).trimEnd(), rect };
+				yield { text: text.slice(start, word.index).trimEnd(), rect, font };
 				start = word.index;
 				range.setStart(node, start);
 			}
 			rect = range.getBoundingClientRect();
 		}
-		if (rect) yield { text: text.slice(start).trimEnd(), rect };
+		if (rect) yield { text: text.slice(start).trimEnd(), rect, font };
 	}
 }
 
