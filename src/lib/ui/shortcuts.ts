@@ -1,0 +1,95 @@
+import { fromClipboard, toClipboard } from '#lib/canvas/clipboard.ts';
+import type { PageController } from '#lib/canvas/controller.svelte.ts';
+import { tools } from '#lib/tools.svelte.ts';
+
+/** Whether a key press belongs to a text field rather than the canvas. */
+export function typing(target: EventTarget | null): boolean {
+	return (
+		target instanceof HTMLElement &&
+		(target.isContentEditable || target.matches('input, textarea, select'))
+	);
+}
+
+/** Canvas keys. Returns true when the key was used. */
+export function canvasKey(e: KeyboardEvent, controller: PageController): boolean {
+	const mod = e.ctrlKey || e.metaKey;
+	const key = e.key.toLowerCase();
+	const field = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+	if (mod && !field) {
+		if (key === 'z') {
+			if (e.shiftKey) controller.redo();
+			else controller.undo();
+			return true;
+		}
+		if (key === 'y') {
+			controller.redo();
+			return true;
+		}
+	}
+	if (mod) {
+		if (key === '=' || key === '+') controller.zoomTo(controller.camera.z * 1.25);
+		else if (key === '-') controller.zoomTo(controller.camera.z / 1.25);
+		else if (key === '0') controller.zoomTo(1);
+		else if (key === 'a' && !typing(e.target)) controller.selectAll();
+		else if (key === 'd' && controller.selection.size > 0) controller.duplicate();
+		else return false;
+		return true;
+	}
+	if (e.key === 'Escape') {
+		if (controller.editing) controller.stopEditing();
+		else if (controller.selection.size > 0) controller.select([]);
+		else return false;
+		return true;
+	}
+	if (typing(e.target) || e.altKey) return false;
+	if (controller.selection.size > 0) {
+		const step = e.shiftKey ? 20 : 4;
+		if (key === 'delete' || key === 'backspace') controller.deleteSelection();
+		else if (key === 'arrowleft') controller.nudge(-step, 0);
+		else if (key === 'arrowright') controller.nudge(step, 0);
+		else if (key === 'arrowup') controller.nudge(0, -step);
+		else if (key === 'arrowdown') controller.nudge(0, step);
+		else return toolKey(key);
+		return true;
+	}
+	if (key === ' ') {
+		controller.holdSpace(true);
+		return true;
+	}
+	if (key === 'home') {
+		controller.goHome();
+		return true;
+	}
+	return toolKey(key);
+}
+
+function toolKey(key: string): boolean {
+	const number = Number(key);
+	if (key === 't') tools.current = 'text';
+	else if (key === 'p') tools.pickKind('pen');
+	else if (key === 'h') tools.pickKind('highlighter');
+	else if (key === 'e') tools.current = 'eraser';
+	else if (key === 'l') tools.current = 'lasso';
+	else if (number >= 1 && number <= tools.pens.length) tools.pickPen(number - 1);
+	else return false;
+	return true;
+}
+
+export function copySelection(e: ClipboardEvent, controller: PageController, cut: boolean): void {
+	if (typing(e.target) || controller.selection.size === 0 || !e.clipboardData) return;
+	const { html, text } = toClipboard(controller.scene, controller.selection);
+	e.clipboardData.setData('text/html', html);
+	e.clipboardData.setData('text/plain', text);
+	e.preventDefault();
+	if (cut) controller.deleteSelection();
+}
+
+/** Pastes objects copied from InkFlow. Returns false if the clipboard holds something else. */
+export function pasteObjects(data: DataTransfer, controller: PageController): boolean {
+	const found = fromClipboard(data.getData('text/html'));
+	if (!found) return false;
+	const { copies, box } = found;
+	const { x, y } = controller.center;
+	controller.insertCopies(copies, { x: x - box.x - box.w / 2, y: y - box.y - box.h / 2 });
+	return true;
+}

@@ -1,0 +1,294 @@
+<script lang="ts" module>
+	import { call, type Page } from '#lib/ipc.ts';
+	import { PageDoc, type Storage } from './page-doc.ts';
+
+	const toBase64 = (bytes: Uint8Array) => {
+		let text = '';
+		for (let i = 0; i < bytes.length; i += 0x8000) {
+			text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+		}
+		return btoa(text);
+	};
+	const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+	const pdfTexts = new Map<string, Promise<Map<number, string>>>();
+
+	export function storageFor(id: string): Storage {
+		return {
+			async load() {
+				return (await call('page_load', { id })).updates.map(fromBase64);
+			},
+			async append(update, index) {
+				await call('page_append', { id, update: toBase64(update), index });
+			},
+			async pdfText(asset, page) {
+				let pages = pdfTexts.get(asset);
+				if (!pages) {
+					pages = call('asset_text', { hash: asset }).then((rows) => new Map(rows));
+					pdfTexts.set(asset, pages);
+					// Kept only while one save is asking for many pages of the same file.
+					void pages.finally(() => setTimeout(() => pdfTexts.delete(asset), 5000));
+				}
+				return (await pages).get(page) ?? '';
+			}
+		};
+	}
+
+	const views = new Map<string, { x: number; y: number; z: number }>();
+</script>
+
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import TextBox from '#lib/editor/TextBox.svelte';
+	import { settings } from '#lib/settings.svelte.ts';
+	import { tools } from '#lib/tools.svelte.ts';
+	import { PageController } from './controller.svelte.ts';
+	import SelectionFrame from './SelectionFrame.svelte';
+
+	let {
+		page,
+		controller = $bindable(null),
+		onrename,
+		onerror
+	}: {
+		page: Page;
+		controller?: PageController | null;
+		onrename: (title: string) => void;
+		onerror: (message: string | null) => void;
+	} = $props();
+
+	let failed = $state<string | null>(null);
+	let titleInput = $state<HTMLInputElement>();
+
+	// This component is created anew for each page, so the id never changes under it.
+	// svelte-ignore state_referenced_locally
+	const id = page.id;
+
+	$effect(() => {
+		let gone = false;
+		let opened: PageController | null = null;
+		PageDoc.open(storageFor(id)).then(
+			(doc) => {
+				if (gone) return void doc.close();
+				doc.onsaveerror = (e) => {
+					onerror(e ? `Your latest changes aren’t saved yet. InkFlow will keep trying. ${e.message}` : null);
+				};
+				opened = new PageController(doc);
+				const view = views.get(id);
+				if (view) opened.setCameraSilently(view);
+				controller = opened;
+			},
+			(e: Error) => (failed = e.message)
+		);
+		const saveNow = () => void opened?.page.save();
+		window.addEventListener('blur', saveNow);
+		window.addEventListener('pagehide', saveNow);
+		return () => {
+			gone = true;
+			window.removeEventListener('blur', saveNow);
+			window.removeEventListener('pagehide', saveNow);
+			if (!opened) return;
+			views.set(id, opened.camera);
+			const { page: doc } = opened;
+			if (controller === opened) controller = null;
+			void doc.close().then(() => call('page_close', { id }).catch(() => {}));
+		};
+	});
+
+	let root = $state<HTMLElement>();
+	let ink = $state<HTMLCanvasElement>();
+	let active = $state<HTMLCanvasElement>();
+	let wet = $state<HTMLCanvasElement>();
+
+	$effect(() => {
+		const target = controller;
+		if (target && root && ink && active && wet) {
+			const canvases = { root, ink, active, wet };
+			// Attaching reads the camera, which must not attach again on every pan.
+			return untrack(() => target.attach(canvases));
+		}
+	});
+	$effect(() => {
+		const { dark } = settings;
+		const target = controller;
+		untrack(() => target?.setDark(dark));
+	});
+
+	const world = $derived.by(() => {
+		if (!controller) return '';
+		const { x, y, z } = controller.camera;
+		return `transform:translate(${-x * z}px,${-y * z}px) scale(${z})`;
+	});
+
+	/** The page pattern. Lines spread out when zoomed far out so they never turn to gray. */
+	const paper = $derived.by(() => {
+		if (!controller || page.template === 'blank') return '';
+		const { x, y, z } = controller.camera;
+		let gap = page.template === 'lined' ? 32 : 24;
+		while (gap * z < 12) gap *= 2;
+		const step = gap * z;
+		return `--step:${step}px;background-position:${-x * z}px ${-y * z}px`;
+	});
+
+	const shiftOf = (id: string) => (controller?.selection.has(id) ? controller.shift : null);
+
+	const cursor = $derived(controller ? controller.effectiveTool : 'text');
+	const created = $derived(
+		new Date(page.created_at).toLocaleDateString(undefined, {
+			weekday: 'long',
+			year: 'numeric',
+			month: 'long',
+			day: 'numeric'
+		})
+	);
+
+	export function focusTitle() {
+		titleInput?.focus();
+		titleInput?.select();
+	}
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<div
+	class="page {page.template}"
+	data-cursor={cursor}
+	role="application"
+	aria-label="Page canvas"
+	bind:this={root}
+	style={paper}
+	onclick={(e) => controller?.tap(e)}
+	oncontextmenu={(e) => e.preventDefault()}
+>
+	{#if failed}
+		<div class="notice" role="alert" data-ui>
+			<p>InkFlow couldn’t open this page. Nothing in it was changed.</p>
+			<p>{failed}</p>
+		</div>
+	{/if}
+	{#if controller}
+		<div class="world" style={world}>
+			{#each controller.placed as item (item.id)}
+				{#if item.object.t === 'text'}
+					<TextBox id={item.id} object={item.object} {controller} shift={shiftOf(item.id)} />
+				{/if}
+			{/each}
+			<div class={['heading', { reachable: tools.current === 'text' }]}>
+				<input
+					bind:this={titleInput}
+					data-ui={tools.current === 'text' ? '' : undefined}
+					value={page.title}
+					placeholder="Untitled page"
+					aria-label="Page title"
+					spellcheck="true"
+					onchange={(e) => onrename(e.currentTarget.value.trim())}
+					onkeydown={(e) => {
+						if (e.key === 'Enter') e.currentTarget.blur();
+						if (e.key === 'Escape') {
+							e.currentTarget.value = page.title;
+							e.currentTarget.blur();
+						}
+					}}
+				/>
+				<time datetime={new Date(page.created_at).toISOString()}>{created}</time>
+			</div>
+		</div>
+	{/if}
+	<canvas bind:this={ink}></canvas>
+	<canvas bind:this={active}></canvas>
+	<canvas bind:this={wet}></canvas>
+	{#if controller}
+		<SelectionFrame {controller} />
+	{/if}
+</div>
+
+<style>
+	.page {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		contain: strict;
+		background-color: var(--paper);
+		touch-action: none;
+	}
+	.page.lined {
+		background-image: linear-gradient(var(--grid) 1px, transparent 1px);
+		background-size: 100% var(--step);
+	}
+	.page.grid {
+		background-image:
+			linear-gradient(var(--grid) 1px, transparent 1px),
+			linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+		background-size: var(--step) var(--step);
+	}
+	.page.dotted {
+		background-image: radial-gradient(circle at 1px 1px, var(--ink-faint) 1px, transparent 1.4px);
+		background-size: var(--step) var(--step);
+	}
+	.page[data-cursor='text'] {
+		cursor: text;
+	}
+	.page[data-cursor='ink'],
+	.page[data-cursor='lasso'] {
+		cursor: crosshair;
+	}
+	.page[data-cursor='eraser'] {
+		cursor: none;
+	}
+	.page[data-cursor='pan'] {
+		cursor: grab;
+	}
+	.page[data-cursor='pan']:active {
+		cursor: grabbing;
+	}
+	canvas {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+	}
+	.world {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 0;
+		height: 0;
+		transform-origin: 0 0;
+	}
+	.heading {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 640px;
+		pointer-events: none;
+	}
+	.heading.reachable input {
+		pointer-events: auto;
+	}
+	.heading input {
+		width: 100%;
+		padding: 0 0 4px;
+		border: 0;
+		background: none;
+		font-size: 28px;
+		font-weight: 650;
+		line-height: 1.25;
+		letter-spacing: -0.02em;
+		outline: none;
+		pointer-events: none;
+	}
+	.heading input::placeholder {
+		color: var(--ink-faint);
+	}
+	.heading time {
+		color: var(--ink-faint);
+		font-size: 13px;
+	}
+	.notice {
+		position: absolute;
+		inset: 30% 0 auto;
+		width: min(420px, 90%);
+		margin: 0 auto;
+		text-align: center;
+	}
+</style>

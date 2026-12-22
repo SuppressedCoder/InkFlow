@@ -1,0 +1,244 @@
+<script lang="ts">
+	import { Editor } from '@tiptap/core';
+	import Collaboration from '@tiptap/extension-collaboration';
+	import type { PageController, Shift } from '#lib/canvas/controller.svelte.ts';
+	import type { TextObject } from '#lib/canvas/page-doc.ts';
+	import { desktop } from '#lib/ipc.ts';
+	import { tools } from '#lib/tools.svelte.ts';
+	import { untrack } from 'svelte';
+	import { renderText, textExtensions } from './schema.ts';
+
+	let {
+		id,
+		object,
+		controller,
+		shift
+	}: { id: string; object: TextObject; controller: PageController; shift: Shift | null } = $props();
+
+	const editing = $derived(controller.editing === id);
+	const style = $derived.by(() => {
+		const s = shift ?? { dx: 0, dy: 0, scale: 1, origin: { x: 0, y: 0 } };
+		const x = s.origin.x + (object.x - s.origin.x) * s.scale + s.dx;
+		const y = s.origin.y + (object.y - s.origin.y) * s.scale + s.dy;
+		const base = object.w ?? (s.scale === 1 ? null : (controller.scene.bounds(id)?.w ?? null));
+		const width = base === null ? '' : `width:${Math.max(60, base * s.scale)}px;`;
+		return `${width}transform:translate(${x}px,${y}px)`;
+	});
+
+	let box: HTMLElement;
+
+	$effect(() => {
+		const observer = new ResizeObserver(() => {
+			controller.textMeasured(id, box.offsetWidth, box.offsetHeight);
+		});
+		observer.observe(box);
+		return () => observer.disconnect();
+	});
+
+	// `object` is replaced on every change but its body stays the same, so the editor and
+	// the still view must not be rebuilt each time.
+	const body = untrack(() => object.body);
+
+	/** Shows finished text, and follows changes made by undo or another device. */
+	function still(host: HTMLElement) {
+		const show = () => renderText(body, host);
+		show();
+		body.observeDeep(show);
+		return () => body.unobserveDeep(show);
+	}
+
+	function live(host: HTMLElement) {
+		const { page } = controller;
+		const caret = controller.caret;
+		const editor = new Editor({
+			element: host,
+			extensions: [
+				...textExtensions,
+				Collaboration.configure({ fragment: body, yUndoOptions: { undoManager: page.undo } })
+			],
+			editorProps: { attributes: { 'aria-label': 'Text box', spellcheck: 'true' } }
+		});
+		const at = caret && editor.view.posAtCoords({ left: caret.x, top: caret.y });
+		editor.commands.focus(at ? at.pos : 'end', { scrollIntoView: false });
+		return () => {
+			const empty = editor.isEmpty;
+			editor.destroy();
+			// A click that led to no typing leaves nothing behind.
+			if (empty) page.remove([id]);
+			page.undo.stopCapturing();
+		};
+	}
+
+	async function openLink(e: MouseEvent) {
+		const link = (e.target as Element).closest('a');
+		if (!link) return;
+		e.preventDefault();
+		if (editing && !(e.ctrlKey || e.metaKey)) return;
+		if (desktop) {
+			const { openUrl } = await import('@tauri-apps/plugin-opener');
+			await openUrl(link.href);
+		} else window.open(link.href, '_blank', 'noopener');
+	}
+
+	let widthFrom: { x: number; w: number } | null = null;
+	function resizeStart(e: PointerEvent) {
+		widthFrom = { x: e.clientX, w: box.offsetWidth };
+		(e.currentTarget as Element).setPointerCapture(e.pointerId);
+		e.preventDefault();
+	}
+	function resizeMove(e: PointerEvent) {
+		if (!widthFrom) return;
+		const w = Math.max(60, widthFrom.w + (e.clientX - widthFrom.x) / controller.camera.z);
+		controller.page.patch(id, { w: Math.round(w) });
+	}
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div
+	class={['box', { editing, reachable: tools.current === 'text', auto: object.w === null }]}
+	bind:this={box}
+	{style}
+	data-object={id}
+	data-ui={editing ? '' : undefined}
+	onclick={openLink}
+>
+		{#if editing}
+			<div class="grip" title="Drag to move" onpointerdown={(e) => controller.startMove(e, id)}></div>
+			<div class="prose" {@attach live}></div>
+			<div
+				class="edge"
+				title="Drag to change the width"
+				onpointerdown={resizeStart}
+				onpointermove={resizeMove}
+				onpointerup={() => (widthFrom = null)}
+			></div>
+		{:else}
+			<div class="prose" {@attach still}></div>
+		{/if}
+</div>
+
+<style>
+	.box {
+		position: absolute;
+		top: 0;
+		left: 0;
+		padding: 2px 6px;
+		border-radius: 3px;
+		pointer-events: none;
+		cursor: text;
+	}
+	.box.reachable {
+		pointer-events: auto;
+	}
+	.box.auto {
+		width: max-content;
+		min-width: 24px;
+		max-width: 560px;
+	}
+	.box.reachable:not(.editing):hover {
+		box-shadow: 0 0 0 1px var(--line);
+	}
+	.box.editing {
+		box-shadow: 0 0 0 1px var(--accent);
+		min-width: 120px;
+	}
+	.grip {
+		position: absolute;
+		inset: -13px -1px auto -1px;
+		height: 12px;
+		border-radius: 4px 4px 0 0;
+		background: var(--accent)
+			radial-gradient(circle, var(--on-accent) 1px, transparent 1.4px) center / 6px 6px;
+		background-clip: padding-box;
+		cursor: move;
+		touch-action: none;
+	}
+	.edge {
+		position: absolute;
+		inset: 0 -7px 0 auto;
+		width: 12px;
+		cursor: ew-resize;
+		touch-action: none;
+	}
+	.prose {
+		font-size: 16px;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+	.editing .prose {
+		user-select: text;
+		-webkit-user-select: text;
+	}
+	.prose :global {
+		& .ProseMirror {
+			outline: none;
+			white-space: pre-wrap;
+		}
+		& > :first-child,
+		& .ProseMirror > :first-child {
+			margin-top: 0;
+		}
+		& > :last-child,
+		& .ProseMirror > :last-child {
+			margin-bottom: 0;
+		}
+		& p {
+			margin: 0;
+			white-space: pre-wrap;
+		}
+		& h1,
+		& h2,
+		& h3 {
+			margin: 0.5em 0 0.2em;
+			line-height: 1.25;
+			font-weight: 650;
+		}
+		& h1 {
+			font-size: 1.6em;
+			letter-spacing: -0.015em;
+		}
+		& h2 {
+			font-size: 1.3em;
+			letter-spacing: -0.01em;
+		}
+		& h3 {
+			font-size: 1.1em;
+		}
+		& ul,
+		& ol {
+			margin: 0.15em 0;
+			padding-left: 1.5em;
+		}
+		& blockquote {
+			margin: 0.3em 0;
+			padding-left: 0.8em;
+			border-left: 3px solid var(--line);
+			color: var(--ink-soft);
+		}
+		& code {
+			padding: 0.1em 0.3em;
+			border-radius: 4px;
+			background: var(--hover);
+			font: 0.9em var(--mono);
+		}
+		& pre {
+			margin: 0.3em 0;
+			padding: 0.6em 0.8em;
+			border-radius: 6px;
+			background: var(--hover);
+			white-space: pre-wrap;
+		}
+		& pre code {
+			padding: 0;
+			background: none;
+		}
+		& hr {
+			margin: 0.8em 0;
+			border: 0;
+			border-top: 1px solid var(--line);
+		}
+		& a {
+			color: var(--accent);
+		}
+	}
+</style>

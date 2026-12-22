@@ -1,0 +1,26 @@
+import { getSchema, type Extensions } from '@tiptap/core';
+import { DOMSerializer } from '@tiptap/pm/model';
+import StarterKit from '@tiptap/starter-kit';
+import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
+import type { XmlFragment } from 'yjs';
+
+/** What a text box can hold. Undo is off here because the whole page shares one history. */
+export const textExtensions: Extensions = [
+	StarterKit.configure({
+		undoRedo: false,
+		trailingNode: false,
+		dropcursor: false,
+		gapcursor: false,
+		link: { openOnClick: false, protocols: ['http', 'https', 'mailto'], defaultProtocol: 'https' }
+	})
+];
+
+export const textSchema = getSchema(textExtensions);
+const serializer = DOMSerializer.fromSchema(textSchema);
+
+/** Fills `host` with the finished text. Much lighter than keeping an editor open. */
+export function renderText(body: XmlFragment, host: HTMLElement): void {
+	const root = yXmlFragmentToProseMirrorRootNode(body, textSchema);
+	host.replaceChildren(serializer.serializeFragment(root.content));
+	for (const block of host.querySelectorAll('p:empty')) block.append(document.createElement('br'));
+}
