@@ -1,0 +1,224 @@
+import RBush from 'rbush';
+import { contains, intersects, pointInPolygon, type Point, type Rect } from './geometry.ts';
+import type { PageDoc, PageObject, TextObject } from './page-doc.ts';
+import { inkBounds, inkPath, inkTouches, OPACITY, unpackPoints, type Ink } from './stroke.ts';
+import type { Context2D, TileSource } from './tiles.ts';
+import { inkOnDark } from './color.ts';
+
+interface Entry {
+	minX: number;
+	minY: number;
+	maxX: number;
+	maxY: number;
+	id: string;
+	object: PageObject;
+	path?: Path2D;
+}
+
+export type Placed = Exclude<PageObject, Ink>;
+
+const MAX_PATHS = 6000;
+/** A guess used until a text box has been on screen and measured. */
+const TEXT_GUESS = { w: 240, h: 28 };
+
+const boxOf = (e: Entry): Rect => ({ x: e.minX, y: e.minY, w: e.maxX - e.minX, h: e.maxY - e.minY });
+
+/** Where everything on the page is, kept in step with the document. */
+export class Scene implements TileSource {
+	private entries = new Map<string, Entry>();
+	private inkTree = new RBush<Entry>();
+	private placedTree = new RBush<Entry>();
+	private sizes = new Map<string, { w: number; h: number }>();
+	private paths = 0;
+	/** Left out of the picture while a tool is moving or erasing them. */
+	readonly hidden = new Set<string>();
+	dark = false;
+
+	constructor(private page: PageDoc) {
+		for (const [id, object] of page.entries()) this.insert(id, object);
+	}
+
+	/** Re-reads the given objects and returns the areas of ink that need repainting. */
+	refresh(ids: Iterable<string>): { ink: Rect[]; added: Entry[]; placed: boolean } {
+		const ink: Rect[] = [];
+		const added: Entry[] = [];
+		let placed = false;
+		for (const id of ids) {
+			const before = this.entries.get(id);
+			const object = this.page.get(id);
+			if (before) {
+				this.drop(before);
+				if (before.object.t === 'ink') ink.push(boxOf(before));
+				else placed = true;
+			}
+			if (!object) {
+				this.sizes.delete(id);
+				continue;
+			}
+			const entry = this.insert(id, object);
+			if (object.t !== 'ink') placed = true;
+			else if (before) ink.push(boxOf(entry));
+			else added.push(entry);
+		}
+		return { ink, added, placed };
+	}
+
+	private insert(id: string, object: PageObject): Entry {
+		const box = this.measure(id, object);
+		const entry: Entry = {
+			minX: box.x,
+			minY: box.y,
+			maxX: box.x + box.w,
+			maxY: box.y + box.h,
+			id,
+			object
+		};
+		this.entries.set(id, entry);
+		(object.t === 'ink' ? this.inkTree : this.placedTree).insert(entry);
+		return entry;
+	}
+
+	private drop(entry: Entry): void {
+		this.entries.delete(entry.id);
+		(entry.object.t === 'ink' ? this.inkTree : this.placedTree).remove(entry);
+	}
+
+	private measure(id: string, object: PageObject): Rect {
+		if (object.t === 'ink') return inkBounds(object);
+		if (object.t === 'text') {
+			const size = this.sizes.get(id) ?? TEXT_GUESS;
+			return { x: object.x, y: object.y, w: object.w ?? size.w, h: size.h };
+		}
+		return { x: object.x, y: object.y, w: object.w, h: object.h };
+	}
+
+	/** Records how large a text box turned out to be on screen. */
+	setTextSize(id: string, w: number, h: number): void {
+		const known = this.sizes.get(id);
+		if (known && Math.abs(known.w - w) < 0.5 && Math.abs(known.h - h) < 0.5) return;
+		this.sizes.set(id, { w, h });
+		const entry = this.entries.get(id);
+		if (!entry) return;
+		this.drop(entry);
+		this.insert(id, entry.object);
+	}
+
+	get(id: string): PageObject | undefined {
+		return this.entries.get(id)?.object;
+	}
+
+	bounds(id: string): Rect | undefined {
+		const entry = this.entries.get(id);
+		return entry && boxOf(entry);
+	}
+
+	*all(): Generator<[string, PageObject]> {
+		for (const entry of this.entries.values()) yield [entry.id, entry.object];
+	}
+
+	get size(): number {
+		return this.entries.size;
+	}
+
+	/** Images, PDF pages, and text that touch `area`, bottom one first. */
+	placedIn(area: Rect): { id: string; object: Placed; box: Rect }[] {
+		return this.search(this.placedTree, area)
+			.map((e) => ({ id: e.id, object: e.object as Placed, box: boxOf(e) }))
+			.sort((a, b) => a.object.z - b.object.z);
+	}
+
+	private search(tree: RBush<Entry>, area: Rect): Entry[] {
+		return tree.search({
+			minX: area.x,
+			minY: area.y,
+			maxX: area.x + area.w,
+			maxY: area.y + area.h
+		});
+	}
+
+	isEmpty(area: Rect): boolean {
+		return !this.search(this.inkTree, area).some((e) => !this.hidden.has(e.id));
+	}
+
+	paint(context: Context2D, area: Rect): void {
+		const found = this.search(this.inkTree, area).filter((e) => !this.hidden.has(e.id));
+		// Highlighter goes under every pen, whichever came first.
+		const rank = (e: Entry) => ((e.object as Ink).tool === 'highlighter' ? 0 : 1);
+		found.sort((a, b) => rank(a) - rank(b) || a.object.z - b.object.z);
+		for (const entry of found) this.paintInk(context, entry);
+	}
+
+	paintInk(context: Context2D, entry: Entry): void {
+		const ink = entry.object as Ink;
+		if (!entry.path) {
+			if (this.paths >= MAX_PATHS) {
+				for (const e of this.entries.values()) delete e.path;
+				this.paths = 0;
+			}
+			entry.path = inkPath(ink);
+			this.paths++;
+		}
+		context.globalAlpha = OPACITY[ink.tool];
+		context.fillStyle = this.dark ? inkOnDark(ink.color) : ink.color;
+		context.fill(entry.path);
+	}
+
+	inkAt(at: Point, radius: number): string[] {
+		const area = { x: at.x - radius, y: at.y - radius, w: radius * 2, h: radius * 2 };
+		return this.search(this.inkTree, area)
+			.filter((e) => !this.hidden.has(e.id) && inkTouches(e.object as Ink, at, radius))
+			.map((e) => e.id);
+	}
+
+	/** The topmost image, PDF page, or text box at a point. */
+	placedAt(at: Point): { id: string; object: Placed } | undefined {
+		const found = this.placedIn({ x: at.x, y: at.y, w: 0.01, h: 0.01 });
+		const text = found.findLast((f) => f.object.t === 'text');
+		return text ?? found.at(-1);
+	}
+
+	textAt(at: Point): { id: string; object: TextObject } | undefined {
+		const found = this.placedAt(at);
+		return found?.object.t === 'text' ? { id: found.id, object: found.object } : undefined;
+	}
+
+	/**
+	 * What a lasso picked up: ink that is mostly inside it, and images or text that are
+	 * fully inside. PDF pages stay put, so notes on top of them can be circled.
+	 */
+	inLasso(loop: readonly Point[]): string[] {
+		const xs = loop.map((p) => p.x);
+		const ys = loop.map((p) => p.y);
+		const area = { x: Math.min(...xs), y: Math.min(...ys), w: 0, h: 0 };
+		area.w = Math.max(...xs) - area.x;
+		area.h = Math.max(...ys) - area.y;
+		const ids: string[] = [];
+		for (const entry of this.search(this.inkTree, area)) {
+			const points = unpackPoints(entry.object as Ink);
+			const inside = points.filter(([x, y]) => pointInPolygon({ x, y }, loop)).length;
+			if (inside * 2 >= points.length) ids.push(entry.id);
+		}
+		for (const entry of this.search(this.placedTree, area)) {
+			if (entry.object.t === 'pdf') continue;
+			const { minX, minY, maxX, maxY } = entry;
+			const corners = [
+				{ x: minX, y: minY },
+				{ x: maxX, y: minY },
+				{ x: maxX, y: maxY },
+				{ x: minX, y: maxY }
+			];
+			if (corners.every((c) => pointInPolygon(c, loop))) ids.push(entry.id);
+		}
+		return ids;
+	}
+
+	touches(id: string, area: Rect): boolean {
+		const box = this.bounds(id);
+		return !!box && intersects(box, area);
+	}
+
+	covers(id: string, at: Point): boolean {
+		const box = this.bounds(id);
+		return !!box && contains(box, at);
+	}
+}

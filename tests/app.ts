@@ -1,0 +1,110 @@
+/// <reference types="node" />
+import { test as base, expect, type Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const BINARY = join(import.meta.dirname, '../target/debug/dev-bridge');
+
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const server = createServer();
+		server.once('error', reject);
+		server.listen(0, '127.0.0.1', () => {
+			const address = server.address();
+			server.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
+		});
+	});
+}
+
+type Point = [x: number, y: number];
+
+/** InkFlow running on an empty library of its own. */
+export class App {
+	constructor(
+		readonly page: Page,
+		readonly bridge: string
+	) {}
+
+	async open(): Promise<void> {
+		await this.page.goto('/');
+		await expect(this.page.getByRole('application')).toBeVisible();
+		await expect(this.page.getByLabel('Page title')).toBeVisible();
+	}
+
+	async call<T = unknown>(cmd: string, args: unknown = {}): Promise<T> {
+		const response = await this.page.request.post(`${this.bridge}/invoke`, { data: { cmd, args } });
+		expect(response.ok(), await response.text()).toBe(true);
+		return (await response.json()) as T;
+	}
+
+	/** Draws with a pressure-sensitive pen, as a Surface would report it. */
+	async pen(points: Point[], options: { buttons?: number } = {}): Promise<void> {
+		const cdp = await this.page.context().newCDPSession(this.page);
+		const send = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', [x, y]: Point, force: number) =>
+			cdp.send('Input.dispatchMouseEvent', {
+				type, x, y, force, pointerType: 'pen', button: 'left',
+				buttons: type === 'mouseReleased' ? 0 : (options.buttons ?? 1), clickCount: 1
+			});
+		await send('mousePressed', points[0]!, 0.3);
+		for (const [i, point] of points.entries()) await send('mouseMoved', point, 0.3 + 0.5 * (i / points.length));
+		await send('mouseReleased', points.at(-1)!, 0);
+		await cdp.detach();
+	}
+
+	async drag(points: Point[]): Promise<void> {
+		await this.page.mouse.move(...points[0]!);
+		await this.page.mouse.down();
+		for (const point of points.slice(1)) await this.page.mouse.move(...point, { steps: 4 });
+		await this.page.mouse.up();
+	}
+
+	/** Number of painted pixels of finished ink inside a rectangle of the window. */
+	inkIn(x: number, y: number, w: number, h: number): Promise<number> {
+		return this.page.evaluate(
+			([x, y, w, h]) => {
+				const canvas = document.querySelector('canvas')!;
+				const box = canvas.getBoundingClientRect();
+				const data = canvas
+					.getContext('2d')!
+					.getImageData((x - box.x) * devicePixelRatio, (y - box.y) * devicePixelRatio, w * devicePixelRatio, h * devicePixelRatio).data;
+				let n = 0;
+				for (let i = 3; i < data.length; i += 4) if (data[i]! > 40) n++;
+				return n;
+			},
+			[x, y, w, h] as const
+		);
+	}
+
+	/** Waits until every change is on disk. */
+	async saved(): Promise<void> {
+		await this.page.evaluate(() => window.dispatchEvent(new Event('blur')));
+		await this.page.waitForLoadState('networkidle');
+	}
+}
+
+export const test = base.extend<{ app: App }>({
+	app: async ({ page }, use) => {
+		const library = await mkdtemp(join(tmpdir(), 'inkflow-test-'));
+		const port = await freePort();
+		const process = spawn(BINARY, [library, String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+		await new Promise<void>((resolve, reject) => {
+			process.stdout.once('data', () => resolve());
+			process.once('error', reject);
+			process.once('exit', (code) => reject(new Error(`The bridge stopped with code ${code}`)));
+		});
+		const bridge = `http://127.0.0.1:${port}`;
+		await page.addInitScript((url) => Object.assign(globalThis, { INKFLOW_BRIDGE: url }), bridge);
+		const errors: string[] = [];
+		page.on('pageerror', (e) => errors.push(e.message));
+		const app = new App(page, bridge);
+		await app.open();
+		await use(app);
+		process.kill();
+		await rm(library, { recursive: true, force: true });
+		expect(errors).toEqual([]);
+	}
+});
+export { expect };

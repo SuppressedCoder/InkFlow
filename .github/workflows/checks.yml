@@ -40,3 +40,26 @@ jobs:
       # The app window needs WebKit on Linux, so it is checked by the Windows build instead.
       - run: cargo clippy --workspace --exclude inkflow --all-targets --locked -- -D warnings
       - run: cargo test --workspace --exclude inkflow --locked
+
+  behavior:
+    name: UI behavior in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p dev-bridge --locked
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ui-test-results
+          path: test-results
+          retention-days: 7

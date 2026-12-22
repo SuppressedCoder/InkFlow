@@ -1,0 +1,76 @@
+import { call } from './ipc.ts';
+
+/** Preferences, stored by the core and read once at startup. */
+interface Values {
+	theme: 'system' | 'light' | 'dark';
+	/** Lets a finger draw. Off by default, so a finger pans and a resting palm does nothing. */
+	'ink.touch': boolean;
+	'ink.pens': PenPreset[] | null;
+	'ui.rail': boolean;
+	'ui.railWidth': number;
+	'page.last': string | null;
+	'page.template': Template;
+}
+
+export type Template = 'blank' | 'lined' | 'grid' | 'dotted';
+
+export interface PenPreset {
+	tool: 'pen' | 'pencil' | 'highlighter';
+	color: string;
+	width: number;
+}
+
+const DEFAULTS: Values = {
+	theme: 'system',
+	'ink.touch': false,
+	'ink.pens': null,
+	'ui.rail': true,
+	'ui.railWidth': 264,
+	'page.last': null,
+	'page.template': 'blank'
+};
+
+class Settings {
+	private values = $state<Values>({ ...DEFAULTS });
+	private systemDark = $state(false);
+
+	constructor() {
+		const query = matchMedia('(prefers-color-scheme: dark)');
+		this.systemDark = query.matches;
+		query.addEventListener('change', (e) => {
+			this.systemDark = e.matches;
+			this.showTheme();
+		});
+	}
+
+	async load(): Promise<void> {
+		const stored = await call('settings_load', {});
+		for (const key of Object.keys(DEFAULTS) as (keyof Values)[]) {
+			if (key in stored) Object.assign(this.values, { [key]: stored[key] });
+		}
+		this.showTheme();
+	}
+
+	get<K extends keyof Values>(key: K): Values[K] {
+		return this.values[key];
+	}
+
+	set<K extends keyof Values>(key: K, value: Values[K]): void {
+		this.values[key] = value;
+		if (key === 'theme') this.showTheme();
+		void call('setting_set', { key, value: $state.snapshot(value) }).catch(() => {
+			// The choice still applies until InkFlow closes.
+		});
+	}
+
+	get dark(): boolean {
+		const theme = this.values.theme;
+		return theme === 'dark' || (theme === 'system' && this.systemDark);
+	}
+
+	private showTheme(): void {
+		document.documentElement.dataset.theme = this.dark ? 'dark' : 'light';
+	}
+}
+
+export const settings = new Settings();

@@ -105,7 +105,9 @@ export class CoreError extends Error {
 	}
 }
 
-const BRIDGE = import.meta.env.VITE_BRIDGE ?? 'http://127.0.0.1:4317';
+/** UI tests give each page its own bridge through this global. */
+const BRIDGE =
+	(globalThis as { INKFLOW_BRIDGE?: string }).INKFLOW_BRIDGE ?? 'http://127.0.0.1:4317';
 export const desktop = isTauri();
 
 function toError(e: unknown): CoreError {

@@ -1,0 +1,272 @@
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
+import * as Y from 'yjs';
+import type { IndexChanges } from '#lib/ipc.ts';
+import type { Ink } from './stroke.ts';
+
+export interface ImageObject {
+	t: 'image';
+	z: number;
+	asset: string;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+export interface PdfObject {
+	t: 'pdf';
+	z: number;
+	asset: string;
+	/** Page of the file, counted from 0. */
+	page: number;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+/** Text lives in a nested Yjs type so that edits on two devices merge by character. */
+export interface TextObject {
+	t: 'text';
+	z: number;
+	x: number;
+	y: number;
+	/** Null until someone sets a width; the box then fits its content. */
+	w: number | null;
+	body: Y.XmlFragment;
+}
+export type PageObject = Ink | ImageObject | PdfObject | TextObject;
+export type ObjectPatch = Partial<{
+	x: number;
+	y: number;
+	w: number | null;
+	h: number;
+	s: number;
+	z: number;
+	color: string;
+}>;
+
+export interface Storage {
+	load(): Promise<Uint8Array[]>;
+	append(update: Uint8Array, index: IndexChanges): Promise<void>;
+	/** Text of one page of an imported PDF, for search. */
+	pdfText(asset: string, page: number): Promise<string>;
+}
+
+/** Marks changes made on this device by a tool, as opposed to loading or sync. */
+const TOOL = 'tool';
+const SAVE_AFTER_MS = 400;
+
+export function newId(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(9));
+	return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_');
+}
+
+/** The content of one page: a map of objects in a Yjs document, saved as it changes. */
+export class PageDoc {
+	readonly doc = new Y.Doc();
+	private objects = this.doc.getMap<unknown>('objects');
+	readonly undo = new Y.UndoManager(this.objects, {
+		trackedOrigins: new Set([TOOL, ySyncPluginKey]),
+		captureTimeout: 600
+	});
+	private pending: Uint8Array[] = [];
+	private touched = new Set<string>();
+	private timer: ReturnType<typeof setTimeout> | undefined;
+	private saving: Promise<void> = Promise.resolve();
+	private lastZ = 0;
+
+	/** Called with the ids that were added, changed, or removed. */
+	onchange: (ids: Set<string>) => void = () => {};
+	/** Called when saving fails, and with null once it works again. */
+	onsaveerror: (error: Error | null) => void = () => {};
+
+	private constructor(private storage: Storage) {}
+
+	static async open(storage: Storage): Promise<PageDoc> {
+		const page = new PageDoc(storage);
+		const updates = await storage.load();
+		page.doc.transact(() => {
+			for (const update of updates) Y.applyUpdate(page.doc, update, 'load');
+		}, 'load');
+		for (const [, object] of page.entries()) page.lastZ = Math.max(page.lastZ, object.z);
+		page.doc.on('update', (update: Uint8Array, origin: unknown) => {
+			if (origin === 'load' || origin === 'remote') return;
+			page.pending.push(update);
+			page.schedule();
+		});
+		page.objects.observeDeep((events) => {
+			const ids = new Set<string>();
+			for (const event of events) {
+				if (event.path.length > 0) ids.add(String(event.path[0]));
+				else for (const key of event.changes.keys.keys()) ids.add(key);
+			}
+			for (const id of ids) page.touched.add(id);
+			page.onchange(ids);
+		});
+		return page;
+	}
+
+	get(id: string): PageObject | undefined {
+		return read(this.objects.get(id));
+	}
+
+	*entries(): Generator<[string, PageObject]> {
+		for (const [id, value] of this.objects.entries()) {
+			const object = read(value);
+			if (object) yield [id, object];
+		}
+	}
+
+	nextZ(): number {
+		this.lastZ = Math.max(this.lastZ + 0.001, Date.now());
+		return this.lastZ;
+	}
+
+	/** Runs a tool's changes as one step for undo. */
+	step<T>(work: () => T): T {
+		this.undo.stopCapturing();
+		const result = this.doc.transact(work, TOOL);
+		this.undo.stopCapturing();
+		return result;
+	}
+
+	add(object: Exclude<PageObject, TextObject>, id = newId()): string {
+		this.doc.transact(() => this.objects.set(id, object), TOOL);
+		return id;
+	}
+
+	addText(x: number, y: number, w: number | null = null): string {
+		const id = newId();
+		this.doc.transact(() => {
+			const map = new Y.Map<unknown>();
+			map.set('t', 'text');
+			map.set('z', this.nextZ());
+			map.set('x', x);
+			map.set('y', y);
+			map.set('w', w);
+			map.set('body', new Y.XmlFragment());
+			this.objects.set(id, map);
+		}, TOOL);
+		return id;
+	}
+
+	patch(id: string, fields: ObjectPatch): void {
+		const value = this.objects.get(id);
+		if (!value) return;
+		this.doc.transact(() => {
+			if (value instanceof Y.Map) {
+				for (const [key, v] of Object.entries(fields)) value.set(key, v);
+			} else {
+				this.objects.set(id, { ...(value as object), ...fields });
+			}
+		}, TOOL);
+	}
+
+	remove(ids: Iterable<string>): void {
+		this.doc.transact(() => {
+			for (const id of ids) this.objects.delete(id);
+		}, TOOL);
+	}
+
+	/** Applies a change that arrived from another device. */
+	receive(update: Uint8Array): void {
+		Y.applyUpdate(this.doc, update, 'remote');
+	}
+
+	private schedule(): void {
+		clearTimeout(this.timer);
+		this.timer = setTimeout(() => void this.save(), SAVE_AFTER_MS);
+	}
+
+	/** Writes everything not yet stored. Calls run one after another. */
+	save(): Promise<void> {
+		clearTimeout(this.timer);
+		this.saving = this.saving.then(() => this.write());
+		return this.saving;
+	}
+
+	private async write(): Promise<void> {
+		if (this.pending.length === 0) return;
+		const updates = this.pending;
+		const touched = [...this.touched];
+		this.pending = [];
+		this.touched.clear();
+		try {
+			await this.storage.append(Y.mergeUpdates(updates), await this.indexFor(touched));
+			this.onsaveerror(null);
+		} catch (e) {
+			// Put everything back and try again, so a full disk never loses a stroke.
+			this.pending.unshift(...updates);
+			for (const id of touched) this.touched.add(id);
+			this.onsaveerror(e instanceof Error ? e : new Error(String(e)));
+			clearTimeout(this.timer);
+			this.timer = setTimeout(() => void this.save(), 3000);
+		}
+	}
+
+	private async indexFor(ids: string[]): Promise<IndexChanges> {
+		const index: IndexChanges = { put: [], remove: [] };
+		for (const id of ids) {
+			const object = this.get(id);
+			if (!object) index.remove.push(id);
+			else if (object.t === 'text') {
+				index.put.push({ object_id: id, kind: 'text', text: plainText(object.body) });
+			} else if (object.t === 'pdf') {
+				const text = await this.storage.pdfText(object.asset, object.page);
+				index.put.push({ object_id: id, kind: 'pdf', text });
+			}
+		}
+		return index;
+	}
+
+	get unsaved(): boolean {
+		return this.pending.length > 0;
+	}
+
+	async close(): Promise<void> {
+		await this.save();
+		clearTimeout(this.timer);
+		if (this.unsaved) return;
+		this.undo.destroy();
+		this.doc.destroy();
+	}
+}
+
+function read(value: unknown): PageObject | undefined {
+	if (value instanceof Y.Map) {
+		const body = value.get('body');
+		if (value.get('t') !== 'text' || !(body instanceof Y.XmlFragment)) return undefined;
+		return {
+			t: 'text',
+			z: Number(value.get('z')),
+			x: Number(value.get('x')),
+			y: Number(value.get('y')),
+			w: (value.get('w') as number | null) ?? null,
+			body
+		};
+	}
+	const object = value as PageObject | undefined;
+	// Skip kinds written by a newer version rather than failing on them.
+	return object && ['ink', 'image', 'pdf'].includes(object.t) ? object : undefined;
+}
+
+/** Text of a rich-text body with one line per block. */
+export function plainText(node: Y.XmlFragment | Y.XmlElement): string {
+	const lines: string[] = [];
+	let line = '';
+	for (const child of node.toArray()) {
+		if (child instanceof Y.XmlText) {
+			for (const part of child.toDelta() as { insert: unknown }[]) {
+				if (typeof part.insert === 'string') line += part.insert;
+			}
+		} else if (child instanceof Y.XmlElement) {
+			if (child.nodeName === 'hardBreak') line += '\n';
+			else {
+				if (line) lines.push(line);
+				line = '';
+				lines.push(plainText(child));
+			}
+		}
+	}
+	if (line) lines.push(line);
+	return lines.join('\n');
+}

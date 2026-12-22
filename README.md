@@ -29,6 +29,7 @@ npm run dev
 ```sh
 npm run check && npm test
 cargo test -p inkflow-core
+cargo build -p dev-bridge && npm run test:ui   # needs `npx playwright install chromium` once
 ```
 
 ## Where things are
