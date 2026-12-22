@@ -122,6 +122,8 @@ async function make<T>(core: Preview, kind: 'cards' | 'quiz', make: Make): Promi
 	}
 }
 
+const mend = (text: string) => Preview.mend_latex(text);
+
 /** The whole id of the object Claude cites, because it only sees the start of each. */
 const source = (from: Make, short: string) =>
 	(short && from.items.find((item) => item.id.startsWith(short.replace(/[[\]]/g, '')))?.id) || '';
@@ -130,12 +132,25 @@ export async function makeCards(core: Preview, from: Make): Promise<CardDraft[]>
 	const { cards } = await make<{ cards: CardDraft[] }>(core, 'cards', from);
 	const good = cards.filter((c) => c.front.trim() && c.back.trim());
 	if (!good.length) throw { kind: 'ai_empty', message: 'Claude found nothing on this page to make cards from.' };
-	return good.map((card) => ({ ...card, source: source(from, card.source) }));
+	return good.map((card) => ({
+		front: mend(card.front),
+		back: mend(card.back),
+		source: source(from, card.source)
+	}));
 }
 
 export async function makeQuiz(core: Preview, from: Make): Promise<QuizDraft> {
 	const { title, questions } = await make<QuizDraft>(core, 'quiz', from);
 	const good = questions.filter((q) => !q.choices.length || q.choices.includes(q.answer));
 	if (!good.length) throw { kind: 'ai_empty', message: 'Claude found nothing on this page to ask about.' };
-	return { title, questions: good.map((q) => ({ ...q, source: source(from, q.source) })) };
+	return {
+		title: mend(title),
+		questions: good.map((q) => ({
+			question: mend(q.question),
+			choices: q.choices.map(mend),
+			answer: mend(q.answer),
+			why: mend(q.why),
+			source: source(from, q.source)
+		}))
+	};
 }

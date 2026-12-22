@@ -1,7 +1,7 @@
 //! The core in a browser tab. `src/lib/preview/in-tab.ts` calls it where the desktop app
 //! would use Tauri's IPC. The library lives in memory; the browser keeps files and a copy.
 
-use inkflow_core::{assets, chats, context, prompt, Core, Error, Request};
+use inkflow_core::{assets, chats, context, latex, prompt, Core, Error, Request};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
@@ -77,6 +77,11 @@ impl Preview {
     /// Forgets a question that got no answer.
     pub fn chat_forget(&self, message: &str) -> Result<String, String> {
         answer(chats::remove(&self.0.conn(), message))
+    }
+
+    /// Mends the LaTeX in text that Claude returned as JSON.
+    pub fn mend_latex(text: &str) -> String {
+        latex::mend(text)
     }
 
     /// What Claude is told when it answers questions, makes cards, or makes a quiz.

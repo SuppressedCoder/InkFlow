@@ -89,6 +89,21 @@
 		<button class="plain" onclick={onpentest}>Test how fast your pen is</button>
 	</section>
 	<section>
+		<h3>Math</h3>
+		<label>
+			<input
+				type="checkbox"
+				checked={settings.get('text.math')}
+				onchange={(e) => settings.set('text.math', e.currentTarget.checked)}
+			/>
+			Turn typed math into equations
+		</label>
+		<p>
+			Type y = x^2 - 3 and go on writing. Ctrl+Z turns one back. LaTeX between dollar signs always
+			works, and Alt+= starts an equation or converts what you marked.
+		</p>
+	</section>
+	<section>
 		<h3>Tool keys</h3>
 		<dl>
 			{#each TOOL_KEYS as [keys, what] (what)}

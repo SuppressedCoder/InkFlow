@@ -66,10 +66,10 @@ pub fn text_box(markdown: &str) -> (String, IndexChanges) {
 }
 
 fn parse(markdown: &str) -> Vec<Node> {
-    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_MATH;
     let mut open = vec![("", None, Vec::new())];
     let mut marks: Vec<(&'static str, Any)> = Vec::new();
-    for event in Parser::new_ext(markdown, options) {
+    for event in Parser::new_ext(&one_line_math(markdown), options) {
         match event {
             Event::Start(tag) => match tag {
                 Tag::Paragraph => start(&mut open, "paragraph", None),
@@ -129,6 +129,11 @@ fn parse(markdown: &str) -> Vec<Node> {
                 push_text(&mut open, &text, &marks);
             }
             Event::Code(text) => push_text(&mut open, &text, &[("code", empty())]),
+            // The editor finds equations by their dollar signs.
+            Event::InlineMath(tex) => push_text(&mut open, &format!("${}$", tex.trim()), &[]),
+            Event::DisplayMath(tex) => {
+                push_text(&mut open, &format!("$${}$$", tex.trim()), &[]);
+            }
             Event::SoftBreak => push_text(&mut open, " ", &marks),
             Event::HardBreak => push(&mut open, block("hardBreak")),
             Event::Rule => push(&mut open, block("horizontalRule")),
@@ -141,6 +146,20 @@ fn parse(markdown: &str) -> Vec<Node> {
         nodes.push(block("paragraph"));
     }
     nodes
+}
+
+/// Puts each $$...$$ on one line. A line of it that starts with + or - would be a list.
+fn one_line_math(markdown: &str) -> String {
+    let parts: Vec<&str> = markdown.split("$$").collect();
+    let whole = parts.len() % 2 == 1;
+    let lines = parts.iter().enumerate().map(|(i, part)| {
+        if whole && i % 2 == 1 && !part.contains("```") && !part.contains("\n\n") {
+            part.split_whitespace().collect::<Vec<_>>().join(" ")
+        } else {
+            (*part).to_string()
+        }
+    });
+    lines.collect::<Vec<_>>().join("$$")
 }
 
 type Open = (&'static str, Option<(&'static str, Any)>, Vec<Node>);
@@ -337,7 +356,23 @@ fn key_after(key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::key_after;
+    use super::{key_after, parse, plain};
+
+    #[test]
+    fn math_keeps_its_latex() {
+        let nodes =
+            parse("So $a_1 b_1 \\{x\\}$ holds.\n\n$$\nx \\\\\n+ y\n$$\n\nIt costs $5 or $6.");
+        let mut lines = Vec::new();
+        plain(&nodes, &mut lines);
+        assert_eq!(
+            lines,
+            [
+                "So $a_1 b_1 \\{x\\}$ holds.",
+                "$$x \\\\ + y$$",
+                "It costs $5 or $6."
+            ]
+        );
+    }
 
     #[test]
     fn the_next_key_always_sorts_after() {

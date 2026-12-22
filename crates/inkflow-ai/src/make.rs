@@ -8,7 +8,7 @@ use anthropic::types::beta::messages::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use inkflow_core::{context, prompt};
+use inkflow_core::{context, latex, prompt};
 
 use crate::{Ai, Error, Item, Result, Tier};
 
@@ -135,6 +135,8 @@ impl Ai {
         let mut cards = made.cards;
         cards.retain(|c| !c.front.trim().is_empty() && !c.back.trim().is_empty());
         for card in &mut cards {
+            card.front = latex::mend(&card.front);
+            card.back = latex::mend(&card.back);
             card.source = make.source(&card.source);
         }
         if cards.is_empty() {
@@ -151,6 +153,19 @@ impl Ai {
         let mut quiz: QuizDraft = self
             .make(&make, prompt::MAKE_QUIZ.into(), quiz_schema())
             .await?;
+        quiz.title = latex::mend(&quiz.title);
+        for question in &mut quiz.questions {
+            for text in [
+                &mut question.question,
+                &mut question.answer,
+                &mut question.why,
+            ] {
+                *text = latex::mend(text);
+            }
+            for choice in &mut question.choices {
+                *choice = latex::mend(choice);
+            }
+        }
         // A question whose answer isn't among its choices can't be answered right.
         quiz.questions
             .retain(|q| q.choices.is_empty() || q.choices.iter().any(|c| c == &q.answer));

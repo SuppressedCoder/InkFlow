@@ -9,6 +9,7 @@ pub mod clock;
 pub mod compose;
 pub mod context;
 pub mod error;
+pub mod latex;
 pub mod pages;
 pub mod prompt;
 pub mod search;
