@@ -8,7 +8,9 @@ use anthropic::types::beta::messages::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::{context, prompt, Ai, Error, Item, Result, Tier};
+use inkflow_core::{context, prompt};
+
+use crate::{Ai, Error, Item, Result, Tier};
 
 const MAX_TOKENS: i64 = 16_000;
 

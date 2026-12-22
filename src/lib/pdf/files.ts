@@ -1,7 +1,8 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import rendererSrc from 'pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url';
-import { assetUrl, call } from '#lib/ipc.ts';
+import { asset as inApp } from '$app/paths';
+import { call, readAsset } from '#lib/ipc.ts';
 
 const KEEP_OPEN = 3;
 const CHUNK = 1 << 18;
@@ -59,15 +60,11 @@ function closeUnused(): void {
 
 async function open(hash: string): Promise<PDFDocumentProxy> {
 	const [pdfjs, asset] = await Promise.all([load(), call('asset_get', { hash })]);
-	const url = assetUrl(hash);
 	// Only the parts of a file that are needed are read from disk.
 	const range = new pdfjs.PDFDataRangeTransport(asset.bytes, null);
 	range.requestDataRange = (begin, end) => {
-		fetch(url, { headers: { Range: `bytes=${begin}-${end - 1}` } })
-			.then(async (response) => {
-				if (!response.ok) throw new Error(`The file couldn’t be read (${response.status}).`);
-				range.onDataRange(begin, new Uint8Array(await response.arrayBuffer()));
-			})
+		readAsset(hash, begin, end)
+			.then((data) => range.onDataRange(begin, data))
 			.catch((e) => {
 				console.error(e);
 				// pdf.js can't retry a read, so the file is opened afresh the next time.
@@ -75,7 +72,8 @@ async function open(hash: string): Promise<PDFDocumentProxy> {
 				void task.destroy();
 			});
 	};
-	const base = new URL('/pdfjs/', location.href).href;
+	// Next to the app's icon, wherever the app is served from.
+	const base = new URL('pdfjs/', new URL(inApp('favicon.svg'), location.href)).href;
 	const task = pdfjs.getDocument({
 		range,
 		rangeChunkSize: CHUNK,

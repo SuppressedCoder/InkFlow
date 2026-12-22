@@ -6,5 +6,9 @@ export async function openLink(href: string): Promise<void> {
 	if (desktop) {
 		const { openUrl } = await import('@tauri-apps/plugin-opener');
 		await openUrl(href);
-	} else window.open(href, '_blank', 'noopener');
+		return;
+	}
+	const link = document.createElement('a');
+	Object.assign(link, { href, target: '_blank', rel: 'noopener' });
+	link.click();
 }

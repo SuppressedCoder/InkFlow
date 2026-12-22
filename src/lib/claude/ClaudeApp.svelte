@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { openLink } from '#lib/open-link.ts';
-	import type { Page } from '#lib/ipc.ts';
+	import { preview, type Page } from '#lib/ipc.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { claudeApp } from './app.svelte.ts';
 
@@ -11,30 +11,32 @@
 	const connect = () => attempt(claudeApp.connect().then(() => (opened = true)));
 </script>
 
-<div class="app">
-	<h4>Claude app</h4>
-	{#if claudeApp.connected}
-		<p>Your Claude app can read these notes and add pages and flashcards when you ask it to.</p>
-		<div class="row">
-			{#if page}
-				<button class="main" onclick={() => attempt(claudeApp.ask(page, ''))}>
-					Ask about this page
-				</button>
-			{/if}
-			<button onclick={connect}>Connect again</button>
-		</div>
-	{:else}
-		<p>
-			Have a Claude plan? Connect the Claude app on this computer and study your notes there, with
-			no API key. What Claude reads is sent to Anthropic, like anything else in a chat.
-		</p>
-		<div class="row">
-			<button class="main" onclick={connect}>Connect the Claude app</button>
-			<button onclick={() => openLink('https://claude.ai/download')}>Get the app</button>
-		</div>
-		{#if opened}<p role="status">Choose Install in the Claude app, then come back here.</p>{/if}
-	{/if}
-</div>
+{#if !preview}
+	<div class="app">
+		<h4>Claude app</h4>
+		{#if claudeApp.connected}
+			<p>Your Claude app can read these notes and add pages and flashcards when you ask it to.</p>
+			<div class="row">
+				{#if page}
+					<button class="main" onclick={() => attempt(claudeApp.ask(page, ''))}>
+						Ask about this page
+					</button>
+				{/if}
+				<button onclick={connect}>Connect again</button>
+			</div>
+		{:else}
+			<p>
+				Have a Claude plan? Connect the Claude app on this computer and study your notes there, with
+				no API key. What Claude reads is sent to Anthropic, like anything else in a chat.
+			</p>
+			<div class="row">
+				<button class="main" onclick={connect}>Connect the Claude app</button>
+				<button onclick={() => openLink('https://claude.ai/download')}>Get the app</button>
+			</div>
+			{#if opened}<p role="status">Choose Install in the Claude app, then come back here.</p>{/if}
+		{/if}
+	</div>
+{/if}
 
 <style>
 	.app {

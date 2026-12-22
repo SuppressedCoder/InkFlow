@@ -1,12 +1,14 @@
 /**
  * The only way the UI reaches Rust. In the desktop app calls go over Tauri IPC; in a
- * browser (development and UI tests) they go to the `dev-bridge` server instead.
+ * browser (development and UI tests) they go to the `dev-bridge` server instead. The
+ * preview build has the core inside the page.
  */
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import { urls } from './preview/urls.ts';
 
 export type TableName = 'notebook' | 'section_group' | 'section' | 'page';
 
-interface Row {
+export interface Row {
 	id: string;
 	sort_key: string;
 	created_at: number;
@@ -184,6 +186,19 @@ export class CoreError extends Error {
 const BRIDGE =
 	(globalThis as { INKFLOW_BRIDGE?: string }).INKFLOW_BRIDGE ?? 'http://127.0.0.1:4317';
 export const desktop = isTauri();
+/** Whether this is the preview, which has no computer around it. */
+export const preview = import.meta.env.MODE === 'preview';
+
+async function send(path: string, init: RequestInit): Promise<Response> {
+	if (import.meta.env.MODE === 'preview') {
+		return (await import('./preview/in-tab.ts')).answer(path, init);
+	}
+	return fetch(BRIDGE + path, init);
+}
+/** Throws the preview's notes away and brings the sample notes back. */
+export async function startOver(): Promise<void> {
+	if (import.meta.env.MODE === 'preview') await (await import('./preview/in-tab.ts')).startOver();
+}
 
 function toError(e: unknown): CoreError {
 	if (e && typeof e === 'object' && 'message' in e) {
@@ -193,7 +208,7 @@ function toError(e: unknown): CoreError {
 }
 
 async function bridge(path: string, init: RequestInit): Promise<unknown> {
-	const response = await fetch(BRIDGE + path, { method: 'POST', ...init });
+	const response = await send(path, { method: 'POST', ...init });
 	if (!response.ok) {
 		const body = await response.text();
 		let parsed: unknown = body;
@@ -239,7 +254,16 @@ export async function importAsset(name: string, mime: string, data: ArrayBuffer)
 	}
 }
 
+/** Part of a file, from one byte up to another. */
+export async function readAsset(hash: string, begin: number, end: number): Promise<Uint8Array> {
+	const init = { headers: { Range: `bytes=${begin}-${end - 1}` } };
+	const response = desktop ? await fetch(assetUrl(hash), init) : await send(`/asset/${hash}`, init);
+	if (!response.ok) throw new Error(`The file couldn’t be read (${response.status}).`);
+	return new Uint8Array(await response.arrayBuffer());
+}
+
 export function assetUrl(hash: string): string {
+	if (preview) return urls.get(hash) ?? '';
 	return desktop ? convertFileSrc(hash, 'inkflow') : `${BRIDGE}/asset/${hash}`;
 }
 
@@ -262,7 +286,7 @@ export type AskEvent =
 
 /** Reads one JSON event per line from the development bridge. */
 async function stream<T>(path: string, body: unknown, onevent: (event: T) => void): Promise<void> {
-	const response = await fetch(BRIDGE + path, {
+	const response = await send(path, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(body)
