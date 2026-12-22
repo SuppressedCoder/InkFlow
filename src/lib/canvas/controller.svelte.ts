@@ -1,6 +1,8 @@
 import { DOMParser as ProseMirrorParser } from '@tiptap/pm/model';
 import { flushSync } from 'svelte';
+import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
+import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
@@ -89,8 +91,10 @@ export class PageController {
 	editing = $state<string | null>(null);
 	/** A picture being cropped: all of it, and the part to keep. Both are in page coordinates. */
 	cropping = $state.raw<{ id: string; full: Rect; keep: Rect } | null>(null);
-	/** Where the caret should go when a text box opens, in client coordinates. */
-	caret: Point | null = null;
+	/** Where the caret should go when a text box opens, in client coordinates. Null is the end. */
+	caret: Point | 'start' | null = null;
+	/** The open text box's editor, while the caret is in a table. */
+	tableEditor = $state.raw<Editor | null>(null);
 	eraser = $state.raw<Point | null>(null);
 	curve = $state.raw<OpenCurve | null>(null);
 	/** Where the next point of a curve would go. */
@@ -1032,8 +1036,13 @@ export class PageController {
 				if (scale === 1) this.page.patch(id, { x, y });
 				else if (object.t === 'ink') this.page.patch(id, { x, y, s: object.s * scale });
 				else if (object.t === 'text') {
-					const w = Math.max(60, (this.scene.bounds(id)?.w ?? 240) * scale);
-					this.page.patch(id, { x, y, w });
+					scaleTables(object.body, scale);
+					// A box that fits its table keeps doing so.
+					if (object.w === null && hasTable(object.body)) this.page.patch(id, { x, y });
+					else {
+						const w = Math.max(60, (this.scene.bounds(id)?.w ?? 240) * scale);
+						this.page.patch(id, { x, y, w });
+					}
 				} else this.page.patch(id, { x, y, w: object.w * scale, h: object.h * scale });
 			}
 		});
@@ -1078,13 +1087,27 @@ export class PageController {
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
 
+	/** Adds an empty table at the middle of the view, ready to type in its first cell. */
+	insertTable(rows: number, columns: number): void {
+		const { x, y } = this.center;
+		const content = emptyTable(rows, columns);
+		const at = { x: x - tableWidth(columns) / 2, y: y - rows * 17 };
+		const copy = { t: 'text' as const, z: 0, ...at, w: null, content };
+		const id = this.page.step(() => pasteObject(this.page, copy, { x: 0, y: 0 }));
+		this.select([]);
+		tools.current = 'text';
+		this.caret = 'start';
+		this.draw();
+		this.startEditing(id);
+	}
+
 	/** Adds formatted text in a new box beside what is in view. */
-	insertHtml(html: string): void {
+	insertHtml(html: string, w: number | null = 520): void {
 		const holder = document.createElement('div');
 		holder.innerHTML = html;
 		const content = ProseMirrorParser.fromSchema(textSchema).parse(holder).toJSON();
 		const { x, y } = toPage(this.camera, { x: 60, y: 80 });
-		const copy = { t: 'text' as const, z: 0, x, y, w: 520, content };
+		const copy = { t: 'text' as const, z: 0, x, y, w, content };
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
 
