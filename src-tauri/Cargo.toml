@@ -14,7 +14,7 @@ name = "InkFlow"
 path = "src/main.rs"
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 inkflow-ai.workspace = true
@@ -22,6 +22,8 @@ inkflow-core.workspace = true
 keyring = "4.2.0"
 serde.workspace = true
 serde_json.workspace = true
-tauri = "2"
+tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tokio = { workspace = true, features = ["fs"] }

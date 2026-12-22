@@ -3,6 +3,7 @@
 	import KeyForm from '#lib/claude/KeyForm.svelte';
 	import { call, hasClaudeKey, setClaudeKey } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
+	import { updates } from '#lib/updates.svelte.ts';
 	import Dialog from './Dialog.svelte';
 	import Papers from './Papers.svelte';
 	import { attempt } from './toast.svelte.ts';
@@ -13,9 +14,18 @@
 	let spent = $state(0);
 	const load = async () => {
 		spent = (await call('ai_cost', { since: monthStart() })) / 1e6;
-		hasKey = await hasClaudeKey();
+		// A password store that can't be read is reported when someone saves a key.
+		hasKey = await hasClaudeKey().catch(() => false);
 	};
 	attempt(load());
+
+	/** Set after a check that found nothing. */
+	let newest = $state(false);
+	async function checkForUpdates() {
+		newest = false;
+		await updates.check();
+		newest = !updates.ready;
+	}
 
 	const CAPS = [1, 2, 5, 10, 20, 50];
 
@@ -104,6 +114,30 @@
 			{/if}
 		{/if}
 	</section>
+	{#if updates.version}
+		<section>
+			<h3>Updates</h3>
+			<div class="line">
+				<span>
+					InkFlow {updates.version}.
+					{#if !updates.on}This copy was built from source and doesn’t update itself.
+					{:else if updates.ready}Version {updates.ready} is ready.
+					{:else if updates.checking}Checking for updates…
+					{:else if newest}This is the newest version.
+					{:else}New versions download in the background.{/if}
+				</span>
+				{#if updates.ready}
+					<button class="plain" onclick={() => attempt(updates.restart())}>Restart to update</button>
+				{:else if updates.on}
+					<button
+						class="plain"
+						disabled={updates.checking}
+						onclick={() => attempt(checkForUpdates())}>Check now</button
+					>
+				{/if}
+			</div>
+		</section>
+	{/if}
 </Dialog>
 
 <style>
