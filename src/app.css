@@ -18,6 +18,19 @@
 	--ease: cubic-bezier(0.2, 0, 0, 1);
 	--font: 'Inter Variable', system-ui, sans-serif;
 	--mono: ui-monospace, 'Cascadia Code', 'SF Mono', monospace;
+
+	--tab-blue: #4a78e0;
+	--tab-teal: #2f9a98;
+	--tab-amber: #d99a1c;
+	--tab-rose: #d65d7e;
+	--tab-violet: #8565d6;
+	--tab-green: #4f9d58;
+	--tab-orange: #df7a33;
+	--tab-sky: #4aa3d1;
+	--tab-plum: #a3538f;
+	--tab-olive: #8a8f35;
+	--tab-brick: #b5533f;
+	--tab-slate: #6f7789;
 }
 
 :root[data-theme='dark'] {
@@ -37,6 +50,19 @@
 	--danger: #ff8a80;
 	--grid: rgb(236 234 230 / 0.12);
 	--shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.4);
+
+	--tab-blue: #7ea2ff;
+	--tab-teal: #55c0bc;
+	--tab-amber: #eebb52;
+	--tab-rose: #ee86a3;
+	--tab-violet: #aa8ff0;
+	--tab-green: #7bc484;
+	--tab-orange: #f39d62;
+	--tab-sky: #7cc6ee;
+	--tab-plum: #ca80b8;
+	--tab-olive: #b7bc60;
+	--tab-brick: #dc8270;
+	--tab-slate: #9aa2b4;
 }
 
 *,

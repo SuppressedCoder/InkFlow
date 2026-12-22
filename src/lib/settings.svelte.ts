@@ -8,6 +8,8 @@ interface Values {
 	'ink.pens': PenPreset[] | null;
 	'ui.rail': boolean;
 	'ui.railWidth': number;
+	/** Ids of notebooks and section groups folded shut in the rail. */
+	'ui.folded': string[];
 	'page.last': string | null;
 	'page.template': Template;
 }
@@ -26,6 +28,7 @@ const DEFAULTS: Values = {
 	'ink.pens': null,
 	'ui.rail': true,
 	'ui.railWidth': 264,
+	'ui.folded': [],
 	'page.last': null,
 	'page.template': 'blank'
 };

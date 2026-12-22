@@ -1,0 +1,96 @@
+import type { Locator } from '@playwright/test';
+import { expect, test, type App } from './app.ts';
+
+test.use({ rail: true });
+
+const row = (app: App, name: string): Locator =>
+	app.page.getByRole('treeitem').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) });
+
+const names = (app: App) => app.page.locator('[data-row] .name').allTextContents();
+
+async function newPage(app: App, title: string): Promise<void> {
+	await app.page.getByRole('button', { name: 'New page', exact: true }).click();
+	await expect(app.page.getByLabel('Page title')).toBeFocused();
+	await app.page.keyboard.type(title);
+	await app.page.keyboard.press('Enter');
+	await expect(row(app, title)).toBeVisible();
+}
+
+async function nameIt(app: App, name: string): Promise<void> {
+	const field = app.page.getByLabel('Name', { exact: true });
+	await expect(field).toBeFocused();
+	await field.fill(name);
+	await field.press('Enter');
+}
+
+/** Drags one row onto a point of another. `down` runs from 0 (top) to 1 (bottom). */
+async function drag(app: App, from: string, to: string, down: number, right = 0): Promise<void> {
+	const a = (await row(app, from).boundingBox())!;
+	const b = (await row(app, to).boundingBox())!;
+	const x = a.x + 60;
+	await app.page.mouse.move(x, a.y + a.height / 2);
+	await app.page.mouse.down();
+	await app.page.mouse.move(x + right, b.y + b.height * down, { steps: 6 });
+	await app.page.mouse.up();
+}
+
+test('pages reorder, nest, and stay that way', async ({ app }) => {
+	for (const title of ['One', 'Two', 'Three']) await newPage(app, title);
+	expect(await names(app)).toEqual(['My notebook', 'Notes', 'Untitled page', 'One', 'Two', 'Three']);
+	await drag(app, 'Three', 'One', 0.1);
+	await expect.poll(() => names(app)).toEqual(['My notebook', 'Notes', 'Untitled page', 'Three', 'One', 'Two']);
+	await drag(app, 'Two', 'Three', 0.9, 40);
+	await expect.poll(() => names(app)).toEqual(['My notebook', 'Notes', 'Untitled page', 'Three', 'Two', 'One']);
+	await app.open();
+	expect(await names(app)).toEqual(['My notebook', 'Notes', 'Untitled page', 'Three', 'Two', 'One']);
+	const tree = await app.call<{ page: { title: string; id: string; parent_page_id: string }[] }>('tree_load');
+	const find = (t: string) => tree.page.find((p) => p.title === t)!;
+	expect(find('Two').parent_page_id).toBe(find('Three').id);
+});
+
+test('a page moves to a section in another notebook with its content', async ({ app }) => {
+	await newPage(app, 'Travels');
+	await app.page.mouse.click(700, 400);
+	await app.page.keyboard.type('Packed notes');
+	await app.page.keyboard.press('Escape');
+	await app.page.getByRole('button', { name: 'New notebook' }).click();
+	await nameIt(app, 'Second');
+	await row(app, 'Second').hover();
+	await app.page.getByLabel('New section in Second').click();
+	await nameIt(app, 'Target');
+	await row(app, 'Notes').first().click();
+	await drag(app, 'Travels', 'Target', 0.5);
+	await row(app, 'Target').click();
+	await expect(row(app, 'Travels')).toBeVisible();
+	await expect(app.page.locator('[data-object]')).toHaveText('Packed notes');
+});
+
+test('deleting can be undone, or restored later from the trash', async ({ app }) => {
+	await newPage(app, 'Keep me');
+	await row(app, 'Keep me').click({ button: 'right' });
+	await app.page.getByRole('menuitem', { name: 'Move to trash' }).click();
+	await expect(row(app, 'Keep me')).toHaveCount(0);
+	await app.page.getByRole('button', { name: 'Undo', exact: true }).last().click();
+	await expect(row(app, 'Keep me')).toBeVisible();
+
+	await row(app, 'Keep me').locator('.main').press('Delete');
+	await expect(row(app, 'Keep me')).toHaveCount(0);
+	await app.page.getByLabel('Trash').click();
+	await app.page.getByRole('button', { name: 'Restore' }).click();
+	await expect(row(app, 'Keep me')).toBeVisible();
+});
+
+test('sections take a color, a group, and a new name', async ({ app }) => {
+	await row(app, 'My notebook').click({ button: 'right' });
+	await app.page.getByRole('menuitem', { name: 'New section group' }).click();
+	await nameIt(app, 'Semester 1');
+	await drag(app, 'Notes', 'Semester 1', 0.5);
+	await expect.poll(() => names(app)).toEqual(['My notebook', 'Semester 1', 'Notes', 'Untitled page']);
+	await row(app, 'Notes').click({ button: 'right' });
+	await app.page.getByLabel('Color rose').click();
+	await row(app, 'Notes').locator('.main').press('F2');
+	await nameIt(app, 'Biology');
+	await expect(row(app, 'Biology')).toBeVisible();
+	await row(app, 'Semester 1').click();
+	await expect(row(app, 'Biology')).toHaveCount(0);
+});

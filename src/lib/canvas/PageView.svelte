@@ -47,18 +47,20 @@
 
 	let {
 		page,
+		naming = false,
 		controller = $bindable(null),
 		onrename,
 		onerror
 	}: {
 		page: Page;
+		/** True for a page that was just made, whose title should take the keyboard. */
+		naming?: boolean;
 		controller?: PageController | null;
 		onrename: (title: string) => void;
 		onerror: (message: string | null) => void;
 	} = $props();
 
 	let failed = $state<string | null>(null);
-	let titleInput = $state<HTMLInputElement>();
 
 	// This component is created anew for each page, so the id never changes under it.
 	// svelte-ignore state_referenced_locally
@@ -142,10 +144,9 @@
 		})
 	);
 
-	export function focusTitle() {
-		titleInput?.focus();
-		titleInput?.select();
-	}
+	const title = (input: HTMLInputElement) => {
+		if (untrack(() => naming)) input.focus({ preventScroll: true });
+	};
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -174,7 +175,7 @@
 			{/each}
 			<div class={['heading', { reachable: tools.current === 'text' }]}>
 				<input
-					bind:this={titleInput}
+					{@attach title}
 					data-ui={tools.current === 'text' ? '' : undefined}
 					value={page.title}
 					placeholder="Untitled page"

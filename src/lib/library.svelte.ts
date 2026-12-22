@@ -1,4 +1,3 @@
-import { generateKeyBetween } from 'fractional-indexing';
 import {
 	call,
 	type Notebook,
@@ -9,26 +8,7 @@ import {
 	type TableName
 } from './ipc.ts';
 import { settings, type Template } from './settings.svelte.ts';
-
-type Sortable = { id: string; sort_key: string };
-
-/** Sort keys compare by character code, exactly as SQLite compares them. */
-const byKey = (a: Sortable, b: Sortable) =>
-	a.sort_key < b.sort_key ? -1 : a.sort_key > b.sort_key ? 1 : a.id < b.id ? -1 : 1;
-
-/** A key that places an item before `next` in an ordered list, or at the end. */
-export function keyBefore(list: readonly Sortable[], next: string | null, moving?: string): string {
-	const others = list.filter((item) => item.id !== moving);
-	const at = next === null ? others.length : others.findIndex((item) => item.id === next);
-	const index = at < 0 ? others.length : at;
-	const low = others[index - 1]?.sort_key ?? null;
-	let high = others[index]?.sort_key ?? null;
-	// Two devices can create the same key; step past the tie rather than fail.
-	for (let i = index; high !== null && low !== null && high <= low; i++) {
-		high = others[i + 1]?.sort_key ?? null;
-	}
-	return generateKeyBetween(low, high);
-}
+import { byKey, keyBefore, type Place } from './sort-key.ts';
 
 /** The tree of notebooks, sections, and pages, held in memory and saved on every change. */
 class Library {
@@ -218,6 +198,50 @@ class Library {
 		const template: Template = settings.get('page.template');
 		const sort_key = keyBefore(list, null);
 		return this.create('page', { section_id, parent_page_id, template, sort_key });
+	}
+
+	/** Moves a page, with its subpages, next to or under another page. */
+	async movePage(id: string, to: Place & { section: string; parent: string | null }): Promise<void> {
+		const page = this.pageById.get(id);
+		if (!page) return;
+		const list = this.rows.page
+			.filter((p) => p.section_id === to.section && p.parent_page_id === to.parent)
+			.sort(byKey);
+		const changesSection = page.section_id !== to.section;
+		const below = changesSection ? this.descendants(id) : [];
+		const fields = {
+			section_id: to.section,
+			parent_page_id: to.parent,
+			sort_key: keyBefore(list, to.before, id)
+		};
+		await this.patch('page', id, fields);
+		for (const child of below) await this.patch('page', child, { section_id: to.section });
+		if (this.pageId && [id, ...below].includes(this.pageId)) this.sectionId = to.section;
+	}
+
+	private descendants(page: string): string[] {
+		const direct = this.rows.page.filter((p) => p.parent_page_id === page).map((p) => p.id);
+		return direct.flatMap((id) => [id, ...this.descendants(id)]);
+	}
+
+	async moveSection(id: string, to: Place & { notebook: string; group: string | null }): Promise<void> {
+		const sort_key = keyBefore(this.sectionsIn(to.notebook, to.group), to.before, id);
+		await this.patch('section', id, { notebook_id: to.notebook, group_id: to.group, sort_key });
+	}
+
+	async moveGroup(id: string, to: Place & { notebook: string }): Promise<void> {
+		const group = this.rows.section_group.find((g) => g.id === id);
+		if (!group) return;
+		const inside = this.sectionsIn(group.notebook_id, id);
+		const sort_key = keyBefore(this.groupsOf(to.notebook), to.before, id);
+		const moved = group.notebook_id !== to.notebook;
+		await this.patch('section_group', id, { notebook_id: to.notebook, sort_key });
+		if (!moved) return;
+		for (const s of inside) await this.patch('section', s.id, { notebook_id: to.notebook });
+	}
+
+	async moveNotebook(id: string, before: string | null): Promise<void> {
+		await this.patch('notebook', id, { sort_key: keyBefore(this.notebooks, before, id) });
 	}
 
 	/** Deletes softly, so it can be brought back. Returns how to undo it. */
