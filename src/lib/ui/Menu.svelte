@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import type { Component } from 'svelte';
+	import type { Template } from '#lib/settings.svelte.ts';
 
 	export interface MenuItem {
 		label: string;
@@ -13,10 +14,14 @@
 		items: MenuItem[];
 		/** Color names to offer as a row of swatches. */
 		colors?: { list: readonly string[]; current: string; pick: (name: string) => void };
+		/** Offers the page patterns. */
+		paper?: { current: string; pick: (paper: Template) => void };
 	}
 </script>
 
 <script lang="ts">
+	import Papers from './Papers.svelte';
+
 	let { at, onclose }: { at: MenuAt; onclose: () => void } = $props();
 
 	let width = $state(0);
@@ -92,6 +97,19 @@
 			{/each}
 		</div>
 	{/if}
+	{#if at.paper}
+		<div class="paper">
+			<Papers
+				role="menuitemradio"
+				current={at.paper.current}
+				onpick={(paper) => {
+					const pick = at.paper?.pick;
+					onclose();
+					pick?.(paper);
+				}}
+			/>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -105,7 +123,8 @@
 		box-shadow: var(--shadow);
 		outline: none;
 	}
-	button {
+	button[role='menuitem'],
+	.colors button {
 		display: flex;
 		align-items: center;
 		gap: 9px;
@@ -121,6 +140,11 @@
 	}
 	.danger {
 		color: var(--danger);
+	}
+	.paper {
+		margin-top: 5px;
+		padding: 6px 2px 0;
+		border-top: 1px solid var(--line);
 	}
 	.colors {
 		display: grid;

@@ -30,7 +30,6 @@ const typeOf = (file: File) =>
 /** Adds files to the open page. Images go around `at`; PDFs go below everything else. */
 export async function importFiles(
 	files: readonly File[],
-	pageId: string,
 	controller: PageController,
 	at: Point = controller.center
 ): Promise<void> {
@@ -43,7 +42,7 @@ export async function importFiles(
 			const mime = typeOf(file);
 			if (mime === 'application/pdf') {
 				await page.hold(addPdf(file, name, controller));
-				readUnreadText(pageId, page);
+				readUnreadText(controller.pageId, page);
 			} else {
 				const offset = images.length * 24;
 				images.push(
