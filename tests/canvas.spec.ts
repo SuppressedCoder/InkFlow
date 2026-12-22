@@ -22,6 +22,17 @@ test('pen ink appears, survives a reload, and can be undone', async ({ app }) =>
 	await expect.poll(() => app.inkIn(290, 480, 230, 40)).toBeGreaterThan(100);
 });
 
+test('a pen writes at once while the text tool is in use, and a tap still types', async ({ app }) => {
+	const { page } = app;
+	await app.pen([[400, 300]]);
+	await page.keyboard.type('typed');
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('application').getByText('typed')).toBeVisible();
+	await app.pen(line(300, 400, 200, 0));
+	await expect.poll(() => app.inkIn(290, 380, 230, 40)).toBeGreaterThan(100);
+	await expect(page.getByLabel('Pen 1')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the eraser takes whole strokes, and one undo brings them back', async ({ app }) => {
 	await app.page.keyboard.press('p');
 	await app.pen(line(300, 300, 200, 0));

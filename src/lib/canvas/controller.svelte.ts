@@ -36,7 +36,7 @@ type Gesture =
 	| { kind: 'move'; from: Point }
 	| { kind: 'resize'; from: Point; box: Rect }
 	| { kind: 'pan'; last: Point }
-	| { kind: 'click'; from: Point; time: number };
+	| { kind: 'click'; from: Point; start: PointerEvent };
 
 const HOME: Camera = { x: -72, y: -56, z: 1 };
 const ERASER_RADIUS = 9;
@@ -353,7 +353,7 @@ export class PageController {
 				this.gesture = { kind: 'pan', last: this.local(e) };
 				break;
 			case 'text':
-				this.gesture = { kind: 'click', from: this.local(e), time: performance.now() };
+				this.gesture = { kind: 'click', from: this.local(e), start: e };
 				break;
 		}
 	}
@@ -422,6 +422,12 @@ export class PageController {
 				break;
 			}
 			case 'click':
+				// A pen that moves is writing, whichever tool the keyboard was using.
+				if (e.pointerType === 'pen' && distance(gesture.from, this.local(e)) >= TAP_DISTANCE) {
+					tools.current = 'ink';
+					this.startInk(gesture.start);
+					this.extendInk(e, true);
+				}
 				break;
 		}
 	}
