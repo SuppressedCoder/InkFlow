@@ -1,5 +1,6 @@
 import { viewRect } from '#lib/canvas/camera.ts';
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
+import { WHOLE } from '#lib/canvas/crop.ts';
 import { intersects, type Rect } from '#lib/canvas/geometry.ts';
 
 /** Longest side of the picture. Claude shrinks anything larger. */
@@ -42,9 +43,15 @@ export function snapshot(controller: PageController, area: Rect): string | null 
 			}
 		} else {
 			const picture = element.querySelector<HTMLCanvasElement | HTMLImageElement>('canvas, img');
+			if (!picture) continue;
+			const { x, y, w, h } = (object.t === 'image' && object.crop) || WHOLE;
+			const isImage = picture instanceof HTMLImageElement;
+			const width = isImage ? picture.naturalWidth : picture.width;
+			const height = isImage ? picture.naturalHeight : picture.height;
 			// A picture that could not be loaded can't be drawn, and must not stop the question.
-			if (picture instanceof HTMLImageElement && picture.naturalWidth === 0) continue;
-			if (picture) context.drawImage(picture, box.x, box.y, box.w, box.h);
+			if (!width || !height) continue;
+			const part = [x * width, y * height, w * width, h * height] as const;
+			context.drawImage(picture, ...part, box.x, box.y, box.w, box.h);
 		}
 	}
 	const { dark } = scene;

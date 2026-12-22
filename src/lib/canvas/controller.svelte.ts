@@ -6,6 +6,7 @@ import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
 import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
+import { cropOf, fullRect } from './crop.ts';
 import { grow, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import type { PageDoc } from './page-doc.ts';
@@ -64,6 +65,8 @@ export class PageController {
 	shift = $state.raw<Shift | null>(null);
 	lasso = $state.raw<Point[] | null>(null);
 	editing = $state<string | null>(null);
+	/** A picture being cropped: all of it, and the part to keep. Both are in page coordinates. */
+	cropping = $state.raw<{ id: string; full: Rect; keep: Rect } | null>(null);
 	/** Where the caret should go when a text box opens, in client coordinates. */
 	caret: Point | null = null;
 	eraser = $state.raw<Point | null>(null);
@@ -225,6 +228,7 @@ export class PageController {
 			this.select([...this.selection].filter((id) => this.scene.get(id)));
 		} else if (this.selection.size > 0) this.measureSelection();
 		if (this.editing && !this.scene.get(this.editing)) this.editing = null;
+		if (this.cropping && ids.has(this.cropping.id)) this.cropping = null;
 		this.redraw();
 	}
 
@@ -342,6 +346,12 @@ export class PageController {
 		if (e.pointerType === 'touch' && !this.touchDown(e)) return;
 		if (this.pointer !== null) return;
 		if (e.pointerType === 'mouse' && e.button === 2) return;
+		if (this.cropping && !this.spaceHeld && e.button !== 1) {
+			// A press beside the picture ends the crop and does nothing else.
+			e.preventDefault();
+			this.finishCrop();
+			return;
+		}
 
 		const tool = this.toolFor(e);
 		const at = this.at(e);
@@ -616,15 +626,18 @@ export class PageController {
 		this.tapAt = null;
 		if (!at || (e.target as Element).closest('[data-ui]')) return;
 		if (distance(at, { x: e.clientX, y: e.clientY }) >= 12) return;
+		if (this.cropping) return this.finishCrop();
 		if (tools.current === 'select') return this.selectAt(this.at(e));
 		const under = this.scene.placedAt(this.at(e));
 		this.select(under?.object.t === 'image' ? [under.id] : []);
 		if (tools.current === 'text') this.clickText(e);
 	}
 
-	/** With the Select tool, a double click on text edits it. */
+	/** With the Select tool, a double click edits text and crops a picture. */
 	private doubleClick(e: MouseEvent): void {
 		if (tools.current !== 'select' || (e.target as Element).closest('[data-ui]')) return;
+		const under = this.scene.objectAt(this.at(e), 6 / this.camera.z);
+		if (under?.object.t === 'image') return this.startCrop(under.id);
 		if (!this.scene.textAt(this.at(e))) return;
 		this.select([]);
 		this.clickText(e);
@@ -871,6 +884,39 @@ export class PageController {
 		if (object?.t !== 'pdf') return;
 		const same = [...this.scene.all()].filter(([, o]) => o.t === 'pdf' && o.asset === object.asset);
 		this.select(same.map(([id]) => id));
+	}
+
+	/** The selected picture, if that is all that is selected. */
+	get selectedImage(): string | null {
+		const [id, more] = this.selection;
+		return id && !more && this.scene.get(id)?.t === 'image' ? id : null;
+	}
+
+	startCrop(id: string): void {
+		const object = this.scene.get(id);
+		if (object?.t !== 'image') return;
+		this.select([id]);
+		const { x, y, w, h } = object;
+		this.cropping = { id, full: fullRect(object), keep: { x, y, w, h } };
+	}
+
+	setCrop(keep: Rect): void {
+		if (this.cropping) this.cropping = { ...this.cropping, keep };
+	}
+
+	/** The rest of the picture stays in the file, so it can be cropped again later. */
+	finishCrop(): void {
+		const cropping = this.cropping;
+		this.cropping = null;
+		const object = cropping && this.scene.get(cropping.id);
+		if (object?.t !== 'image') return;
+		const { id, full, keep } = cropping!;
+		const same = (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(object[k] - keep[k]) < 0.01);
+		if (!same) this.page.step(() => this.page.patch(id, { ...keep, crop: cropOf(full, keep) }));
+	}
+
+	cancelCrop(): void {
+		this.cropping = null;
 	}
 
 	recolorSelection(color: string): void {

@@ -10,10 +10,26 @@ export function typing(target: EventTarget | null): boolean {
 	);
 }
 
+function zoomKey(e: KeyboardEvent, controller: PageController): boolean {
+	if (!(e.ctrlKey || e.metaKey)) return false;
+	if (e.key === '=' || e.key === '+') controller.zoomTo(controller.camera.z * 1.25);
+	else if (e.key === '-') controller.zoomTo(controller.camera.z / 1.25);
+	else if (e.key === '0') controller.zoomTo(1);
+	else return false;
+	return true;
+}
+
 /** Canvas keys. Returns true when the key was used. */
 export function canvasKey(e: KeyboardEvent, controller: PageController): boolean {
 	const mod = e.ctrlKey || e.metaKey;
 	const key = e.key.toLowerCase();
+	if (controller.cropping && !typing(e.target)) {
+		// Enter and Tab still work the buttons beside the picture.
+		if (e.key === 'Escape' || (mod && key === 'z')) controller.cancelCrop();
+		else if (e.key === 'Enter' && !(e.target as Element).closest('button')) controller.finishCrop();
+		else if (mod || ['Enter', 'Tab', ' '].includes(e.key)) return zoomKey(e, controller);
+		return true;
+	}
 	const field = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
 	if (mod && !field) {
 		if (key === 'z') {
@@ -27,10 +43,8 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		}
 	}
 	if (mod) {
-		if (key === '=' || key === '+') controller.zoomTo(controller.camera.z * 1.25);
-		else if (key === '-') controller.zoomTo(controller.camera.z / 1.25);
-		else if (key === '0') controller.zoomTo(1);
-		else if (key === 'a' && !typing(e.target)) controller.selectAll();
+		if (zoomKey(e, controller)) return true;
+		if (key === 'a' && !typing(e.target)) controller.selectAll();
 		else if (key === 'd' && controller.selection.size > 0) controller.duplicate();
 		else return false;
 		return true;
@@ -53,7 +67,9 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 	if (controller.selection.size > 0) {
 		const step = e.shiftKey ? 20 : 4;
 		if (key === 'delete' || key === 'backspace') controller.deleteSelection();
-		else if (key === 'arrowleft') controller.nudge(-step, 0);
+		else if (key === 'enter' && controller.selectedImage && !(e.target as Element).closest('button')) {
+			controller.startCrop(controller.selectedImage);
+		} else if (key === 'arrowleft') controller.nudge(-step, 0);
 		else if (key === 'arrowright') controller.nudge(step, 0);
 		else if (key === 'arrowup') controller.nudge(0, -step);
 		else if (key === 'arrowdown') controller.nudge(0, step);
