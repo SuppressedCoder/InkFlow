@@ -60,11 +60,18 @@
 		});
 		const at = caret && editor.view.posAtCoords({ left: caret.x, top: caret.y });
 		editor.commands.focus(at ? at.pos : 'end', { scrollIntoView: false });
+		// Tiptap waits a frame before it takes the keyboard, and the first key would be lost.
+		editor.view.focus();
+		const fresh = editor.isEmpty;
 		return () => {
 			const empty = editor.isEmpty;
 			editor.destroy();
-			// A click that led to no typing leaves nothing behind.
+			// Closing an editor stops the page's undo history, which other tools still need.
+			const { undo } = page as { undo: { restore?: () => void } };
+			if (!fresh) undo.restore?.();
+			// A click that led to no typing leaves nothing behind, not even a step to undo.
 			if (empty) page.remove([id]);
+			undo.restore?.();
 			page.undo.stopCapturing();
 		};
 	}
