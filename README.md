@@ -42,6 +42,10 @@ cargo build -p dev-bridge && npm run test:ui   # needs `npx playwright install c
 | `src-tauri/` | The desktop app around the core |
 | `crates/dev-bridge/` | Serves the core to a browser during development |
 
+## Release it
+
+See [docs/releasing.md](docs/releasing.md).
+
 ## How changes land
 
 Work goes into `latest` through small pull requests. `main` changes only through one

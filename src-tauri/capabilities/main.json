@@ -3,5 +3,5 @@
   "identifier": "main",
   "description": "What the InkFlow window may do",
   "windows": ["main"],
-  "permissions": ["core:default", "opener:allow-open-url"]
+  "permissions": ["core:default", "core:window:allow-destroy", "opener:allow-open-url"]
 }

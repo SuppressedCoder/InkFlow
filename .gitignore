@@ -172,3 +172,4 @@ playwright-report/
 *.db-*
 *.key
 .dev-data/
+/release-key.json

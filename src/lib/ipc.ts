@@ -246,3 +246,17 @@ export const stopClaude = (page: string) => claude<null>('stop', { page });
 export const hasClaudeKey = () => claude<boolean>('has_key', {});
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
+
+async function update<T>(name: string): Promise<T> {
+	try {
+		return await invoke<T>(`update_${name}`);
+	} catch (e) {
+		throw toError(e);
+	}
+}
+
+export const updatesOn = () => update<boolean>('on');
+/** Downloads the newest version if there is one, and says which version is ready. */
+export const fetchUpdate = () => update<string | null>('fetch');
+/** Installs the downloaded version and starts it. */
+export const installUpdate = () => update<null>('install');

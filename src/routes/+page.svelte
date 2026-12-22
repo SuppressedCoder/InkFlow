@@ -21,6 +21,7 @@
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import { canvasKey, copySelection, pasteObjects, typing } from '#lib/ui/shortcuts.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
+	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
 	import Toasts from '#lib/ui/Toasts.svelte';
 	import Toolbar from '#lib/ui/Toolbar.svelte';
 	import TrashDialog from '#lib/ui/TrashDialog.svelte';
@@ -69,6 +70,8 @@
 	]);
 
 	const ready = settings.load().then(() => library.load());
+	attempt(updates.start());
+	attempt(saveBeforeClosing());
 
 	async function newPage(section = library.sectionId, parent?: string) {
 		if (!section) return;
@@ -160,6 +163,13 @@
 					>
 						{#if settings.dark}<Sun size={17} />{:else}<Moon size={17} />{/if}
 					</button>
+					{#if updates.ready}
+						<button
+							class="update"
+							title={`Restart to install InkFlow ${updates.ready}`}
+							onclick={() => attempt(updates.restart())}>Restart to update</button
+						>
+					{/if}
 				{/snippet}
 			</Rail>
 		{/if}
@@ -315,6 +325,16 @@
 	.icon:hover {
 		background: var(--hover);
 		color: var(--ink);
+	}
+	.update {
+		height: 28px;
+		margin: 2px 4px 2px auto;
+		padding: 0 11px;
+		border-radius: 8px;
+		background: var(--accent);
+		color: var(--on-accent);
+		font-size: 13px;
+		font-weight: 550;
 	}
 	.show-rail {
 		position: absolute;

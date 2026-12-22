@@ -1,4 +1,5 @@
 mod ai;
+mod update;
 
 use std::sync::Arc;
 
@@ -135,6 +136,7 @@ pub fn run() {
             let core = Arc::new(Core::open(root)?);
             app.manage(core.clone());
             app.manage(ai::start(core.clone()));
+            update::start(app.handle())?;
             std::thread::spawn(move || {
                 if let Err(e) = backup::run_daily(core.root()) {
                     eprintln!("The daily backup failed: {e}");
@@ -154,7 +156,10 @@ pub fn run() {
             ai::ai_ask,
             ai::ai_stop,
             ai::ai_has_key,
-            ai::ai_set_key
+            ai::ai_set_key,
+            update::update_on,
+            update::update_fetch,
+            update::update_install
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

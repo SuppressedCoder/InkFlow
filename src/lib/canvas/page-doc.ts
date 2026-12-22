@@ -60,6 +60,15 @@ export function newId(): string {
 	return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_');
 }
 
+const open = new Set<PageDoc>();
+
+/** Writes every open page now. Says whether everything is stored. */
+export async function saveOpenPages(): Promise<boolean> {
+	const pages = [...open];
+	await Promise.all(pages.map((page) => page.save()));
+	return pages.every((page) => !page.unsaved);
+}
+
 /** The content of one page: a map of objects in a Yjs document, saved as it changes. */
 export class PageDoc {
 	readonly doc = new Y.Doc();
@@ -103,6 +112,7 @@ export class PageDoc {
 			for (const id of ids) page.touched.add(id);
 			page.onchange(ids);
 		});
+		open.add(page);
 		return page;
 	}
 
@@ -239,6 +249,7 @@ export class PageDoc {
 		await this.save();
 		clearTimeout(this.timer);
 		if (this.unsaved) return;
+		open.delete(this);
 		this.undo.destroy();
 		this.doc.destroy();
 	}

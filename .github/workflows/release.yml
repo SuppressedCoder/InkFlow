@@ -1,0 +1,115 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds InkFlow for every platform and publishes it, and
+# installed copies then update themselves. docs/releasing.md has the one-time setup.
+#
+# A pull request that changes how releases are made does the same with a throwaway key,
+# and publishes nothing.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release-*
+      - src-tauri/tauri.release.conf.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { name: Windows, os: windows-2025, args: --bundles nsis }
+          - { name: macOS, os: macos-15, args: '--target universal-apple-darwin --bundles app,dmg' }
+          # The oldest supported Ubuntu, so the result also runs on newer systems.
+          - { name: Linux, os: ubuntu-22.04, args: '--bundles appimage,deb' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the version
+        if: github.event_name == 'push'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libdbus-1-dev patchelf xdg-utils
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Make a throwaway signing key
+        if: github.event_name == 'pull_request'
+        run: |
+          npx tauri signer generate --ci -p throwaway -w "$RUNNER_TEMP/throwaway"
+          {
+            echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/throwaway")"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway"
+            echo "UPDATE_PUBLIC_KEY=$(cat "$RUNNER_TEMP/throwaway.pub")"
+          } >> "$GITHUB_ENV"
+      - name: Use the release signing key
+        if: github.event_name == 'push'
+        env:
+          PRIVATE: ${{ secrets.UPDATE_SIGNING_KEY }}
+          PASSWORD: ${{ secrets.UPDATE_SIGNING_PASSWORD }}
+          PUBLIC: ${{ vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          {
+            echo "TAURI_SIGNING_PRIVATE_KEY=$PRIVATE"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$PASSWORD"
+            echo "UPDATE_PUBLIC_KEY=$PUBLIC"
+          } >> "$GITHUB_ENV"
+      - run: node scripts/release-config.mjs release-key.json
+      - run: npm run tauri build -- ${{ matrix.args }} --config src-tauri/tauri.release.conf.json --config release-key.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built-${{ matrix.name }}
+          path: |
+            target/**/bundle/nsis/*-setup.exe*
+            target/**/bundle/dmg/*.dmg
+            target/**/bundle/macos/*.app.tar.gz*
+            target/**/bundle/appimage/*.AppImage*
+            target/**/bundle/deb/*.deb*
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      REPOSITORY: SuppressedCoder/inkflow-releases
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          node scripts/release-manifest.mjs "$VERSION" "$REPOSITORY" built release
+          ls -lh release && cat release/latest.json
+      - name: Publish the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        # It becomes visible only once every file is up, so no copy can find half a release.
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$REPOSITORY" --draft --title "InkFlow ${GITHUB_REF_NAME#v}" --notes "Download the file for your system below. Installed copies update themselves."
+          gh release edit "$GITHUB_REF_NAME" --repo "$REPOSITORY" --draft=false --latest
