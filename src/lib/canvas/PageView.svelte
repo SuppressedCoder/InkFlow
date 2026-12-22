@@ -1,6 +1,6 @@
 <script lang="ts" module>
-	import { call, type Page } from '#lib/ipc.ts';
-	import { PageDoc, type Storage } from './page-doc.ts';
+	import { assetUrl, call, type Page } from '#lib/ipc.ts';
+	import { PageDoc, type ImageObject, type PdfObject, type Storage } from './page-doc.ts';
 
 	const toBase64 = (bytes: Uint8Array) => {
 		let text = '';
@@ -27,9 +27,9 @@
 					pages = call('asset_text', { hash: asset }).then((rows) => new Map(rows));
 					pdfTexts.set(asset, pages);
 					// Kept only while one save is asking for many pages of the same file.
-					void pages.finally(() => setTimeout(() => pdfTexts.delete(asset), 5000));
+					void pages.finally(() => setTimeout(() => pdfTexts.delete(asset), 1000));
 				}
-				return (await pages).get(page) ?? '';
+				return (await pages).get(page);
 			}
 		};
 	}
@@ -42,24 +42,29 @@
 	import TextBox from '#lib/editor/TextBox.svelte';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { tools } from '#lib/tools.svelte.ts';
-	import { PageController } from './controller.svelte.ts';
+	import PdfPage from '#lib/pdf/PdfPage.svelte';
+	import { readUnreadText } from '#lib/pdf/text.ts';
+	import { PageController, type Shift } from './controller.svelte.ts';
 	import SelectionFrame from './SelectionFrame.svelte';
 
 	let {
 		page,
 		naming = false,
-		controller = $bindable(null),
+		opened = $bindable(null),
 		onrename,
 		onerror
 	}: {
 		page: Page;
 		/** True for a page that was just made, whose title should take the keyboard. */
 		naming?: boolean;
-		controller?: PageController | null;
+		/** The page's controller while it is open, for the toolbar and shortcuts. */
+		opened?: PageController | null;
 		onrename: (title: string) => void;
 		onerror: (message: string | null) => void;
 	} = $props();
 
+	// Kept apart from `opened`, which is cleared while this page is still being taken down.
+	let controller = $state.raw<PageController | null>(null);
 	let failed = $state<string | null>(null);
 
 	// This component is created anew for each page, so the id never changes under it.
@@ -68,31 +73,33 @@
 
 	$effect(() => {
 		let gone = false;
-		let opened: PageController | null = null;
+		let own: PageController | null = null;
 		PageDoc.open(storageFor(id)).then(
 			(doc) => {
 				if (gone) return void doc.close();
 				doc.onsaveerror = (e) => {
 					onerror(e ? `Your latest changes aren’t saved yet. InkFlow will keep trying. ${e.message}` : null);
 				};
-				opened = new PageController(doc);
+				own = new PageController(doc);
 				const view = views.get(id);
-				if (view) opened.setCameraSilently(view);
-				controller = opened;
+				if (view) own.setCameraSilently(view);
+				controller = own;
+				opened = own;
+				readUnreadText(id, doc);
 			},
 			(e: Error) => (failed = e.message)
 		);
-		const saveNow = () => void opened?.page.save();
+		const saveNow = () => void own?.page.save();
 		window.addEventListener('blur', saveNow);
 		window.addEventListener('pagehide', saveNow);
 		return () => {
 			gone = true;
 			window.removeEventListener('blur', saveNow);
 			window.removeEventListener('pagehide', saveNow);
-			if (!opened) return;
-			views.set(id, opened.camera);
-			const { page: doc } = opened;
-			if (controller === opened) controller = null;
+			if (!own) return;
+			views.set(id, own.camera);
+			const { page: doc } = own;
+			if (opened === own) opened = null;
 			void doc.close().then(() => call('page_close', { id }).catch(() => {}));
 		};
 	});
@@ -134,6 +141,14 @@
 
 	const shiftOf = (id: string) => (controller?.selection.has(id) ? controller.shift : null);
 
+	function frameOf(object: ImageObject | PdfObject, shift: Shift | null): string {
+		const s = shift ?? { dx: 0, dy: 0, scale: 1, origin: { x: 0, y: 0 } };
+		const x = s.origin.x + (object.x - s.origin.x) * s.scale + s.dx;
+		const y = s.origin.y + (object.y - s.origin.y) * s.scale + s.dy;
+		const size = `width:${object.w * s.scale}px;height:${object.h * s.scale}px`;
+		return `${size};transform:translate(${x}px,${y}px)`;
+	}
+
 	const cursor = $derived(controller ? controller.effectiveTool : 'text');
 	const created = $derived(
 		new Date(page.created_at).toLocaleDateString(undefined, {
@@ -171,6 +186,14 @@
 			{#each controller.placed as item (item.id)}
 				{#if item.object.t === 'text'}
 					<TextBox id={item.id} object={item.object} {controller} shift={shiftOf(item.id)} />
+				{:else}
+					<div class="placed" data-object={item.id} style={frameOf(item.object, shiftOf(item.id))}>
+						{#if item.object.t === 'image'}
+							<img src={assetUrl(item.object.asset)} alt="" draggable="false" decoding="async" />
+						{:else}
+							<PdfPage object={item.object} {controller} />
+						{/if}
+					</div>
 				{/if}
 			{/each}
 			<div class={['heading', { reachable: tools.current === 'text' }]}>
@@ -255,6 +278,18 @@
 		width: 0;
 		height: 0;
 		transform-origin: 0 0;
+	}
+	.placed {
+		position: absolute;
+		top: 0;
+		left: 0;
+	}
+	.placed img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		border-radius: 2px;
+		user-select: none;
 	}
 	.heading {
 		position: absolute;

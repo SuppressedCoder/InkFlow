@@ -91,15 +91,7 @@ pub fn append(
         "UPDATE page SET updated_at = ?2 WHERE id = ?1",
         params![page_id, now_ms()],
     )?;
-    for id in &index.remove {
-        search::remove(&tx, page_id, id)?;
-    }
-    for entry in &index.put {
-        if entry.object_id.is_empty() {
-            return Err(Error::Invalid("A search entry needs an object id.".into()));
-        }
-        search::put(&tx, page_id, &entry.object_id, &entry.kind, &entry.text)?;
-    }
+    write_index(&tx, page_id, &index)?;
     let pending: i64 = tx.query_row(
         "SELECT count(*) FROM page_update WHERE page_id = ?1 AND folded = 0",
         [page_id],
@@ -108,6 +100,29 @@ pub fn append(
     tx.commit()?;
     if pending > COMPACT_AFTER {
         compact(conn, page_id)?;
+    }
+    Ok(())
+}
+
+/// Updates search for a page whose content did not change, such as when text has been
+/// read out of a PDF that was placed on it earlier.
+pub fn reindex(conn: &mut Connection, page_id: &str, index: IndexChanges) -> Result<()> {
+    let tx = conn.transaction()?;
+    ensure_page(&tx, page_id)?;
+    write_index(&tx, page_id, &index)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn write_index(conn: &Connection, page_id: &str, index: &IndexChanges) -> Result<()> {
+    for id in &index.remove {
+        search::remove(conn, page_id, id)?;
+    }
+    for entry in &index.put {
+        if entry.object_id.is_empty() {
+            return Err(Error::Invalid("A search entry needs an object id.".into()));
+        }
+        search::put(conn, page_id, &entry.object_id, &entry.kind, &entry.text)?;
     }
     Ok(())
 }

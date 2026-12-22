@@ -1,0 +1,112 @@
+import type { PageController } from '#lib/canvas/controller.svelte.ts';
+import type { Point } from '#lib/canvas/geometry.ts';
+import { importAsset } from '#lib/ipc.ts';
+import { pageSizes } from '#lib/pdf/files.ts';
+import { readUnreadText } from '#lib/pdf/text.ts';
+import { tools } from '#lib/tools.svelte.ts';
+import { toasts } from '#lib/ui/toast.svelte.ts';
+
+const TYPES: Record<string, string> = {
+	pdf: 'application/pdf',
+	png: 'image/png',
+	jpg: 'image/jpeg',
+	jpeg: 'image/jpeg',
+	webp: 'image/webp',
+	gif: 'image/gif',
+	svg: 'image/svg+xml',
+	avif: 'image/avif'
+};
+export const ACCEPT = Object.keys(TYPES)
+	.map((ending) => `.${ending}`)
+	.join(',');
+
+const PAGE_GAP = 20;
+/** Leaves room for the page title. */
+const FIRST_Y = 96;
+
+const typeOf = (file: File) =>
+	file.type || TYPES[file.name.split('.').pop()!.toLowerCase()] || 'application/octet-stream';
+
+/** Adds files to the open page. Images go around `at`; PDFs go below everything else. */
+export async function importFiles(
+	files: readonly File[],
+	pageId: string,
+	controller: PageController,
+	at: Point = controller.center
+): Promise<void> {
+	const { page } = controller;
+	const images: string[] = [];
+	for (const file of files) {
+		const name = file.name || 'Pasted image';
+		const progress = toasts.show(`Adding ${name}…`, { sticky: true });
+		try {
+			const mime = typeOf(file);
+			if (mime === 'application/pdf') {
+				await page.hold(addPdf(file, name, controller));
+				readUnreadText(pageId, page);
+			} else {
+				const offset = images.length * 24;
+				images.push(
+					await page.hold(addImage(file, name, mime, controller, { x: at.x + offset, y: at.y + offset }))
+				);
+			}
+		} catch (e) {
+			toasts.error(e);
+		} finally {
+			toasts.dismiss(progress);
+		}
+	}
+	if (images.length > 0) {
+		tools.current = 'lasso';
+		controller.select(images);
+	}
+}
+
+async function addPdf(file: File, name: string, controller: PageController): Promise<void> {
+	const asset = await importAsset(name, 'application/pdf', await file.arrayBuffer());
+	const sizes = await pageSizes(asset.hash);
+	const { page, scene } = controller;
+	const extent = scene.extent;
+	let y = extent ? Math.max(FIRST_Y, extent.y + extent.h + 48) : FIRST_Y;
+	const ids = page.step(() =>
+		sizes.map(({ w, h }, index) => {
+			const scale = w > 960 ? 960 / w : w < 480 ? 640 / w : 1;
+			const size = { w: w * scale, h: h * scale };
+			const id = page.add({ t: 'pdf', z: page.nextZ(), asset: asset.hash, page: index, x: 0, y, ...size });
+			y += size.h + PAGE_GAP;
+			return id;
+		})
+	);
+	if (ids[0] && extent) controller.reveal(ids[0]);
+}
+
+async function addImage(
+	file: File,
+	name: string,
+	mime: string,
+	controller: PageController,
+	at: Point
+): Promise<string> {
+	const asset = await importAsset(name, mime, await file.arrayBuffer());
+	const { w, h } = await imageSize(file, name, mime);
+	const { page } = controller;
+	const x = at.x - w / 2;
+	const y = at.y - h / 2;
+	return page.step(() => page.add({ t: 'image', z: page.nextZ(), asset: asset.hash, x, y, w, h }));
+}
+
+async function imageSize(file: File, name: string, mime: string): Promise<{ w: number; h: number }> {
+	const image = new Image();
+	image.src = URL.createObjectURL(file.type ? file : new Blob([file], { type: mime }));
+	try {
+		await image.decode();
+	} catch {
+		throw new Error(`${name} is damaged or isn’t an image.`);
+	} finally {
+		URL.revokeObjectURL(image.src);
+	}
+	const w = image.naturalWidth || 300;
+	const h = image.naturalHeight || 300;
+	const scale = Math.min(1 / devicePixelRatio, 640 / w, 800 / h);
+	return { w: w * scale, h: h * scale };
+}

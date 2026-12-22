@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { settings } from '#lib/settings.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
@@ -292,7 +293,7 @@ export class PageController {
 		return { x: e.clientX - this.rect.x, y: e.clientY - this.rect.y };
 	}
 
-	private at(e: { clientX: number; clientY: number }): Point {
+	at(e: { clientX: number; clientY: number }): Point {
 		return toPage(this.camera, this.local(e));
 	}
 
@@ -723,6 +724,21 @@ export class PageController {
 		this.select(ids);
 	}
 
+	/** Adds plain text in a new box at the middle of the view. */
+	insertText(text: string): void {
+		const content = {
+			type: 'doc',
+			content: text.split(/\r?\n/).map((line) => ({
+				type: 'paragraph',
+				content: line ? [{ type: 'text', text: line }] : []
+			}))
+		};
+		const { x, y } = this.center;
+		const w = text.length > 60 ? 560 : null;
+		const copy = { t: 'text' as const, z: 0, x: x - (w ?? 120) / 2, y: y - 40, w, content };
+		this.insertCopies([copy], { x: 0, y: 0 });
+	}
+
 	/** Every page of the PDF that the selected page came from. */
 	selectWholePdf(): void {
 		const first = [...this.selection][0];
@@ -747,13 +763,26 @@ export class PageController {
 		const found = this.scene.textAt(at);
 		this.caret = found ? { x: e.clientX, y: e.clientY } : null;
 		if (found) {
-			this.editing = found.id;
+			this.startEditing(found.id);
+			return;
+		}
+		const under = this.scene.placedAt(at);
+		if (under?.object.t === 'image') {
+			tools.current = 'lasso';
+			this.select([under.id]);
 			return;
 		}
 		// The first line's middle sits where the click was.
 		this.page.undo.stopCapturing();
-		this.editing = this.page.addText(at.x, at.y - 12);
+		const id = this.page.addText(at.x, at.y - 12);
 		this.draw();
+		this.startEditing(id);
+	}
+
+	private startEditing(id: string): void {
+		this.editing = id;
+		// The editor takes the keyboard now, not a moment later, so no key is lost.
+		flushSync();
 	}
 
 	stopEditing(): void {

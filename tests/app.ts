@@ -65,7 +65,7 @@ export class App {
 	inkIn(x: number, y: number, w: number, h: number): Promise<number> {
 		return this.page.evaluate(
 			([x, y, w, h]) => {
-				const canvas = document.querySelector('canvas')!;
+				const canvas = document.querySelector<HTMLCanvasElement>('.page > canvas')!;
 				const box = canvas.getBoundingClientRect();
 				const data = canvas
 					.getContext('2d')!
