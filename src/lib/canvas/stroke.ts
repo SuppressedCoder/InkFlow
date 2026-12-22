@@ -89,6 +89,18 @@ export function unpackPoints(ink: Ink): InkPoint[] {
 	return out;
 }
 
+/** Shapes with more points than this are round, so their points mean nothing to anyone. */
+const MOST_CORNERS = 12;
+
+/** The points that other lines can snap to: those someone placed, and the corners of clean shapes. */
+export function anchorsOf(ink: Ink): Point[] {
+	const placed = ink.anchors ?? ink.knots;
+	if (placed) return placed.map(([x, y]) => ({ x: ink.x + x * ink.s, y: ink.y + y * ink.s }));
+	if (!ink.clean) return [];
+	const points = unpackPoints(ink).map(([x, y]) => ({ x, y }));
+	return points.length > MOST_CORNERS ? [] : points;
+}
+
 /** The widest a stroke can get, so nothing outside `inkBounds` needs repainting. */
 export function reach(ink: Pick<Ink, 'width' | 's'>): number {
 	return ink.width * ink.s + 1;

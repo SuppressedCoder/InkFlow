@@ -1,7 +1,7 @@
 import RBush from 'rbush';
 import { contains, intersects, pointInPolygon, union, type Point, type Rect } from './geometry.ts';
 import type { PageDoc, PageObject, TextObject } from './page-doc.ts';
-import { inkBounds, inkPath, inkTouches, OPACITY, unpackPoints, type Ink } from './stroke.ts';
+import { anchorsOf, inkBounds, inkPath, inkTouches, OPACITY, unpackPoints, type Ink } from './stroke.ts';
 import type { Context2D, TileSource } from './tiles.ts';
 import { inkOnDark } from './color.ts';
 
@@ -179,6 +179,21 @@ export class Scene implements TileSource {
 			.filter((e) => !this.hidden.has(e.id) && inkTouches(e.object as Ink, at, radius))
 			.sort(inkOrder)
 			.map((e) => e.id);
+	}
+
+	/** The nearest anchor of a drawing within `radius`, leaving out the drawings in `except`. */
+	anchorAt(at: Point, radius: number, except?: ReadonlySet<string>): Point | null {
+		const area = { x: at.x - radius, y: at.y - radius, w: radius * 2, h: radius * 2 };
+		let best = radius;
+		let found: Point | null = null;
+		for (const { id, object } of this.search(this.inkTree, area)) {
+			if (this.hidden.has(id) || except?.has(id)) continue;
+			for (const p of anchorsOf(object as Ink)) {
+				const d = Math.hypot(p.x - at.x, p.y - at.y);
+				if (d <= best) [best, found] = [d, p];
+			}
+		}
+		return found;
 	}
 
 	/** The topmost image, PDF page, or text box at a point. */

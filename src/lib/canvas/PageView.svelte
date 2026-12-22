@@ -52,6 +52,7 @@
 	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
 	import { WHOLE } from './crop.ts';
+	import SnapMark from './SnapMark.svelte';
 	import SelectionFrame from './SelectionFrame.svelte';
 
 	let {
@@ -147,6 +148,7 @@
 			if (current === 'path') target.curveToPath();
 			else if (target.pen.path) target.finishPath();
 			if (target.curve && current !== 'curve') target.finishCurve();
+			target.snap = null;
 			target.redraw();
 		});
 	});
@@ -211,6 +213,7 @@
 <div
 	class="page {page.template}"
 	data-cursor={cursor}
+	data-snap={controller?.snap?.does}
 	role="application"
 	aria-label="Page canvas"
 	bind:this={root}
@@ -291,6 +294,7 @@
 			<TableBar {controller} editor={controller.tableEditor} />
 		{/if}
 		{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}
+		{#if controller.snap}<SnapMark {controller} snap={controller.snap} />{/if}
 	{/if}
 </div>
 
@@ -325,6 +329,12 @@
 	.page[data-cursor='path'],
 	.page[data-cursor='lasso'] {
 		cursor: crosshair;
+	}
+	/* A crosshair with a ring, as a click there closes the shape. */
+	.page[data-snap='close'] {
+		cursor:
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cg stroke='white' stroke-width='3.5'%3E%3Cpath d='M12 3v18M3 12h18'/%3E%3Ccircle cx='24' cy='24' r='4.5'/%3E%3C/g%3E%3Cg stroke='black' stroke-width='1.5'%3E%3Cpath d='M12 3v18M3 12h18'/%3E%3Ccircle cx='24' cy='24' r='4.5'/%3E%3C/g%3E%3C/svg%3E") 12 12,
+			crosshair;
 	}
 	.page[data-cursor='select'] {
 		cursor: default;

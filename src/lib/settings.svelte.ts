@@ -8,6 +8,8 @@ interface Values {
 	'ink.touch': boolean;
 	/** Turns a rough shape into a clean one when the pen rests at its end. */
 	'ink.snap': boolean;
+	/** Lets points snap to the anchors of other drawings. */
+	'ink.anchors': boolean;
 	'ink.pens': PenPreset[] | null;
 	'ui.rail': boolean;
 	'ui.railWidth': number;
@@ -38,6 +40,7 @@ const DEFAULTS: Values = {
 	theme: 'system',
 	'ink.touch': false,
 	'ink.snap': true,
+	'ink.anchors': true,
 	'ink.pens': null,
 	'ui.rail': true,
 	'ui.railWidth': 264,

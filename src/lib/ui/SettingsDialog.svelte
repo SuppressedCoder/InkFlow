@@ -86,6 +86,15 @@
 			Draw a line, arrow, circle, triangle, or box and rest the pen at the end. Keep dragging to
 			resize it.
 		</p>
+		<label>
+			<input
+				type="checkbox"
+				checked={settings.get('ink.anchors')}
+				onchange={(e) => settings.set('ink.anchors', e.currentTarget.checked)}
+			/>
+			Snap to anchors
+		</label>
+		<p>Points of the Pen tool and the auto curve snap to the points of other drawings.</p>
 		<button class="plain" onclick={onpentest}>Test how fast your pen is</button>
 	</section>
 	<section>
@@ -244,12 +253,13 @@
 		display: flex;
 		flex: none;
 		gap: 3px;
-		width: 52px;
+		min-width: 68px;
 	}
 	dd {
 		margin: 0;
 	}
 	kbd {
+		flex: none;
 		min-width: 21px;
 		padding: 1px 6px;
 		border: 1px solid var(--line);
