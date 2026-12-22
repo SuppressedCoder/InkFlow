@@ -73,31 +73,25 @@ fn parse(markdown: &str) -> Vec<Node> {
     for event in Parser::new_ext(&one_line_math(markdown), options) {
         match event {
             Event::Start(tag) => match tag {
-                Tag::Paragraph => start(&mut open, "paragraph", None),
+                Tag::Paragraph => start_block(&mut open, "paragraph", None),
                 Tag::Heading { level, .. } => {
                     let level = match level {
                         HeadingLevel::H1 => 1.0,
                         HeadingLevel::H2 => 2.0,
                         _ => 3.0,
                     };
-                    start(&mut open, "heading", Some(("level", Any::from(level))));
+                    start_block(&mut open, "heading", Some(("level", Any::from(level))));
                 }
-                Tag::BlockQuote(_) => start(&mut open, "blockquote", None),
-                Tag::CodeBlock(_) => start(&mut open, "codeBlock", None),
-                Tag::List(first) => {
-                    end_loose_text(&mut open);
-                    match first {
-                        Some(n) => {
-                            let first = ("start", Any::from(n as f64));
-                            start(&mut open, "orderedList", Some(first));
-                        }
-                        None => start(&mut open, "bulletList", None),
-                    }
+                Tag::BlockQuote(_) => start_block(&mut open, "blockquote", None),
+                Tag::CodeBlock(_) => start_block(&mut open, "codeBlock", None),
+                Tag::List(Some(first)) => {
+                    let first = ("start", Any::from(first as f64));
+                    start_block(&mut open, "orderedList", Some(first));
                 }
+                Tag::List(None) => start_block(&mut open, "bulletList", None),
                 Tag::Item => start(&mut open, "listItem", None),
                 Tag::Table(_) => {
-                    end_loose_text(&mut open);
-                    start(&mut open, "table", None);
+                    start_block(&mut open, "table", None);
                 }
                 Tag::TableHead => {
                     cell = "tableHeader";
@@ -136,6 +130,7 @@ fn parse(markdown: &str) -> Vec<Node> {
                     end_loose_text(&mut open);
                     end(&mut open);
                 }
+                TagEnd::HtmlBlock => end_loose_text(&mut open),
                 TagEnd::TableCell => {
                     end(&mut open);
                     end(&mut open);
@@ -156,7 +151,10 @@ fn parse(markdown: &str) -> Vec<Node> {
             }
             Event::SoftBreak => push_text(&mut open, " ", &marks),
             Event::HardBreak => push(&mut open, block("hardBreak")),
-            Event::Rule => push(&mut open, block("horizontalRule")),
+            Event::Rule => {
+                end_loose_text(&mut open);
+                push(&mut open, block("horizontalRule"));
+            }
             _ => {}
         }
     }
@@ -200,6 +198,12 @@ fn start(open: &mut Vec<Open>, name: &'static str, attribute: Option<(&'static s
     open.push((name, attribute, Vec::new()));
 }
 
+/// The editor removes a block that sits inside a paragraph, so loose text ends first.
+fn start_block(open: &mut Vec<Open>, name: &'static str, attribute: Option<(&'static str, Any)>) {
+    end_loose_text(open);
+    start(open, name, attribute);
+}
+
 fn end(open: &mut Vec<Open>) {
     if open.len() < 2 {
         return;
@@ -213,8 +217,13 @@ fn end(open: &mut Vec<Open>) {
             text.truncate(text.trim_end_matches('\n').len());
         }
     }
-    if name == "listItem" && children.is_empty() {
-        children.push(block("paragraph"));
+    // The editor removes an item that doesn't begin with a paragraph, and an empty quote.
+    let begins_well = match children.first() {
+        Some(Node::Block { name: first, .. }) => name != "listItem" || *first == "paragraph",
+        _ => !matches!(name, "listItem" | "blockquote"),
+    };
+    if !begins_well {
+        children.insert(0, block("paragraph"));
     }
     push(
         open,
@@ -391,7 +400,36 @@ fn key_after(key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_after, parse, plain};
+    use super::{key_after, parse, plain, Node};
+
+    fn outline(nodes: &[Node]) -> String {
+        let parts = nodes.iter().map(|node| match node {
+            Node::Text(text, _) => format!("{text:?}"),
+            Node::Block { name, children, .. } => format!("{name}({})", outline(children)),
+        });
+        parts.collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn blocks_never_sit_inside_a_paragraph() {
+        for (markdown, expected) in [
+            (
+                "1. Run this:\n   ```\n   ls\n   ```\n   > ok\n",
+                r#"orderedList(listItem(paragraph("Run this:") codeBlock("ls") blockquote(paragraph("ok"))))"#,
+            ),
+            (
+                "- ```\n  ls\n  ```\n",
+                r#"bulletList(listItem(paragraph() codeBlock("ls")))"#,
+            ),
+            (
+                "<br>\n\nAfter\n\n---\n",
+                r#"paragraph("<br>\n") paragraph("After") horizontalRule()"#,
+            ),
+            (">\n", "blockquote(paragraph())"),
+        ] {
+            assert_eq!(outline(&parse(markdown)), expected);
+        }
+    }
 
     #[test]
     fn a_table_is_saved_for_search_row_by_row() {

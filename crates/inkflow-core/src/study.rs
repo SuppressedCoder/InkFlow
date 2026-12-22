@@ -133,7 +133,7 @@ pub fn stats(conn: &Connection, past: &[i64], ahead: &[i64], since_day: &str) ->
 
     let recalled = conn.query_row(
         "SELECT coalesce(sum(rating > 1), 0), count(*) FROM review_log
-         WHERE state = 2 AND reviewed_at >= ?1",
+         WHERE state = 2 AND undone = 0 AND reviewed_at >= ?1",
         [now_ms() - 30 * 24 * 60 * 60 * 1000],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;

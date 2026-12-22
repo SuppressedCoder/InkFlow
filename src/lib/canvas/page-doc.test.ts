@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { IndexChanges } from '#lib/ipc.ts';
 import { PageDoc, plainText, refreshOpenPages, type Storage } from './page-doc.ts';
@@ -69,6 +69,31 @@ describe('a page', () => {
 		expect((await PageDoc.open(memory)).get(id)).toBeDefined();
 	});
 
+	test('keeps trying after it was left, and shows the result if it is open again', async () => {
+		vi.useFakeTimers();
+		const memory = new Memory();
+		const page = await PageDoc.open(memory);
+		memory.failing = true;
+		const id = page.add(line(page, [[0, 0, 0.5]]));
+		await page.close();
+		const again = await PageDoc.open(memory);
+		expect(again.get(id)).toBeUndefined();
+		memory.failing = false;
+		await vi.advanceTimersByTimeAsync(3100);
+		vi.useRealTimers();
+		expect(memory.updates).toHaveLength(1);
+		expect(again.get(id)).toBeDefined();
+	});
+
+	test('stays open while work that was started on it brings more work', async () => {
+		const memory = new Memory();
+		const page = await PageDoc.open(memory);
+		const wait = () => new Promise((done) => setTimeout(done, 5));
+		void page.hold(wait().then(() => void page.hold(wait().then(() => page.addText(0, 0)))));
+		await page.close();
+		expect(memory.updates).toHaveLength(1);
+	});
+
 	test('undoes one step at a time', async () => {
 		const page = await PageDoc.open(new Memory());
 		const a = page.step(() => page.add(line(page, [[0, 0, 0.5]])));
@@ -102,4 +127,13 @@ test('a lasso takes ink that is mostly inside and leaves the rest', async () => 
 	const loop = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
 	expect(scene.inLasso(loop)).toEqual([inside]);
 	expect(scene.placedAt({ x: 30, y: 30 })?.id).toBe(pdf);
+});
+
+test('the stroke picked at a crossing is the one on top', async () => {
+	const page = await PageDoc.open(new Memory());
+	const across: InkPoint[] = [[0, 50, 0.5], [50, 50, 0.5], [100, 50, 0.5]];
+	const first = page.add(line(page, across));
+	const second = page.add(line(page, [[50, 0, 0.5], [50, 50, 0.5], [50, 100, 0.5]]));
+	const marker = page.add({ ...line(page, across), tool: 'highlighter' });
+	expect(new Scene(page).inkAt({ x: 50, y: 50 }, 2)).toEqual([marker, first, second]);
 });

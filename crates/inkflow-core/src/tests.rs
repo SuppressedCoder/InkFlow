@@ -394,3 +394,78 @@ fn a_page_written_in_markdown_lands_last_and_can_be_searched() {
     assert!(key(&id) > key(&first));
     assert!(lib.core.write_page("missing", "x", "y").is_err());
 }
+
+#[test]
+fn a_deleted_group_takes_its_pages_along() {
+    let lib = lib();
+    let (notebook, section, page) = lib.page("Mitosis");
+    let group = lib.ok(
+        "node_create",
+        json!({ "table": "section_group", "fields": { "notebook_id": notebook, "name": "Old", "sort_key": "a0" } }),
+    )["id"]
+        .clone();
+    let patch = |table: &str, id: &Value, fields: Value| {
+        lib.ok(
+            "node_patch",
+            json!({ "table": table, "id": id, "fields": fields }),
+        );
+    };
+    patch("section", &json!(section), json!({ "group_id": group }));
+    lib.ok(
+        "node_create",
+        json!({ "table": "card", "fields": { "page_id": page, "front": "a", "back": "b" } }),
+    );
+    let seen = || {
+        (
+            lib.ok("tree_load", json!({}))["section"]
+                .as_array()
+                .unwrap()
+                .len(),
+            lib.ok("search", json!({ "query": "mitosis", "limit": 5 }))
+                .as_array()
+                .unwrap()
+                .len(),
+            lib.ok("card_due", json!({ "until": i64::MAX }))
+                .as_array()
+                .unwrap()
+                .len(),
+        )
+    };
+    assert_eq!(seen(), (1, 1, 1));
+    patch("section_group", &group, json!({ "deleted_at": 1 }));
+    assert_eq!(seen(), (0, 0, 0));
+    assert!(lib.core.write_page(&section, "x", "y").is_err());
+    patch("section_group", &group, json!({ "deleted_at": null }));
+    assert_eq!(seen(), (1, 1, 1));
+}
+
+#[test]
+fn the_unneeded_notebook_is_remembered_until_the_first_look_is_complete() {
+    let lib = lib();
+    let fields = json!({ "name": "My notebook", "sort_key": "a0" });
+    let notebook = lib.ok(
+        "node_create",
+        json!({ "table": "notebook", "fields": fields }),
+    )["id"]
+        .clone();
+    let fields = json!({ "notebook_id": notebook, "name": "Notes", "sort_key": "a0" });
+    let section = lib.ok(
+        "node_create",
+        json!({ "table": "section", "fields": fields }),
+    )["id"]
+        .clone();
+    let fields = json!({ "section_id": section, "sort_key": "a0" });
+    lib.ok("node_create", json!({ "table": "page", "fields": fields }));
+
+    let mut conn = lib.core.conn();
+    let id = sync::starter(&conn).unwrap().unwrap();
+    settings::set(&conn, sync::CURSOR, &json!(7)).unwrap();
+    conn.execute(
+        "INSERT INTO notebook (id, sort_key, created_at, updated_at) VALUES ('other', 'a1', 1, 1)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(sync::starter(&conn).unwrap(), Some(id.clone()));
+    assert!(sync::drop_starter(&mut conn, &id).unwrap());
+    assert_eq!(sync::starter(&conn).unwrap(), None);
+}

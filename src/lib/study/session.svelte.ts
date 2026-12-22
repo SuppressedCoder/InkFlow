@@ -85,7 +85,8 @@ export class Session {
 		try {
 			const back = await cards.unreview(last.card.id);
 			this.given = this.given.slice(0, -1);
-			if (!this.queue.some((c) => c.id === back.id)) this.done--;
+			const waiting = [this.card, ...this.queue].some((c) => c?.id === back.id);
+			if (!waiting) this.done--;
 			if (this.card) this.queue = [this.card, ...this.queue];
 			this.show(back);
 			this.turned = true;

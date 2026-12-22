@@ -65,7 +65,7 @@
 		naming?: boolean;
 		/** The page's controller while it is open, for the toolbar and shortcuts. */
 		opened?: PageController | null;
-		onrename: (title: string) => void;
+		onrename: (id: string, title: string) => void;
 		onerror: (message: string | null) => void;
 	} = $props();
 
@@ -258,7 +258,7 @@
 					placeholder="Untitled page"
 					aria-label="Page title"
 					spellcheck="true"
-					onchange={(e) => onrename(e.currentTarget.value.trim())}
+					onchange={(e) => onrename(id, e.currentTarget.value.trim())}
 					onkeydown={(e) => {
 						if (e.key === 'Enter') e.currentTarget.blur();
 						if (e.key === 'Escape') {

@@ -52,9 +52,15 @@ class Library {
 		this.rows = await call('tree_load', {});
 		// The open page may have been deleted on another device.
 		if (this.pageId && !this.reachable(this.pageId)) {
-			const next = this.firstPage();
+			const near = this.section && this.pagesOf(this.section.id)[0]?.page.id;
+			const next = (near && this.reachable(near)) || this.firstPage();
 			if (next && !this.dashboard) this.open(next);
 			else this.pageId = next ?? null;
+		}
+		// New pages go into this section, so it must not be one that was deleted.
+		if (!this.section || !this.notebook) {
+			this.sectionId =
+				this.page?.section_id ?? this.notebooks.flatMap((n) => this.sectionsOf(n.id))[0]?.id ?? null;
 		}
 	}
 
@@ -261,16 +267,6 @@ class Library {
 		await call('node_patch', { table, id, fields: { deleted_at: Date.now() } });
 		const wasOpen = this.pageId;
 		await this.reload();
-		if (this.pageId && !this.reachable(this.pageId)) {
-			const section = this.sectionById.get(this.sectionId ?? '');
-			const near = section && this.pagesOf(section.id)[0]?.page.id;
-			const next = near ?? this.firstPage();
-			if (next) this.open(next);
-			else this.pageId = null;
-		}
-		if (this.sectionId && !this.sectionById.has(this.sectionId)) {
-			this.sectionId = this.rows.section[0]?.id ?? null;
-		}
 		return async () => {
 			await this.restore(table, id);
 			if (wasOpen) this.open(wasOpen);

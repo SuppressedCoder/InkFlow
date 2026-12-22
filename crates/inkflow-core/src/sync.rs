@@ -25,6 +25,8 @@ const EMAIL: &str = "sync.email";
 /// Kept after signing out, so that two people's notes on one computer never mix.
 const OWNER: &str = "sync.owner";
 pub(crate) const CURSOR: &str = "sync.cursor";
+/// The notebook to drop once the first look at the account is complete.
+const STARTER: &str = "sync.starter";
 
 const MOST_ITEMS: i64 = 300;
 /// Characters in one push. A single larger page still goes, on its own.
@@ -135,7 +137,7 @@ pub fn link(conn: &mut Connection, device: &str, account: &str, email: &str) -> 
 
 /// Stops syncing. The notes stay on this computer.
 pub fn unlink(conn: &Connection) -> Result<()> {
-    for key in [ACCOUNT, EMAIL, CURSOR] {
+    for key in [ACCOUNT, EMAIL, CURSOR, STARTER] {
         settings::set(conn, key, &Value::Null)?;
     }
     Ok(())
@@ -147,8 +149,17 @@ pub fn cursor(conn: &Connection) -> Result<i64> {
         .unwrap_or(0))
 }
 
+/// The notebook to drop after this look at the account, if any. Decided before a device's
+/// first look, and remembered in case the connection fails partway through it.
+pub fn starter(conn: &Connection) -> Result<Option<String>> {
+    if cursor(conn)? == 0 {
+        settings::set(conn, STARTER, &json!(untouched_starter(conn)?))?;
+    }
+    Ok(settings::get(conn, STARTER)?.and_then(|v| v.as_str().map(String::from)))
+}
+
 /// The empty notebook a new library starts with, if nothing was done with it.
-pub fn untouched_starter(conn: &Connection) -> Result<Option<String>> {
+fn untouched_starter(conn: &Connection) -> Result<Option<String>> {
     Ok(conn
         .query_row(
             "SELECT n.id FROM notebook n
@@ -179,7 +190,9 @@ pub fn drop_starter(conn: &mut Connection, id: &str) -> Result<bool> {
         [id],
         |r| r.get(0),
     )?;
+    settings::set(&tx, STARTER, &Value::Null)?;
     if !others || used {
+        tx.commit()?;
         return Ok(false);
     }
     tx.execute(

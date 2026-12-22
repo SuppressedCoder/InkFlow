@@ -28,11 +28,16 @@ const typeOf = (file: File) =>
 	file.type || TYPES[file.name.split('.').pop()!.toLowerCase()] || 'application/octet-stream';
 
 /** Adds files to the open page. Images go around `at`; PDFs go below everything else. */
-export async function importFiles(
+export function importFiles(
 	files: readonly File[],
 	controller: PageController,
 	at: Point = controller.center
 ): Promise<void> {
+	// Held for all of the files, so leaving the page partway loses none of them.
+	return controller.page.hold(addFiles(files, controller, at));
+}
+
+async function addFiles(files: readonly File[], controller: PageController, at: Point): Promise<void> {
 	const { page } = controller;
 	const images: string[] = [];
 	for (const file of files) {
@@ -41,12 +46,12 @@ export async function importFiles(
 		try {
 			const mime = typeOf(file);
 			if (mime === 'application/pdf') {
-				await page.hold(addPdf(file, name, controller));
+				await addPdf(file, name, controller);
 				readUnreadText(controller.pageId, page);
 			} else {
 				const offset = images.length * 24;
 				images.push(
-					await page.hold(addImage(file, name, mime, controller, { x: at.x + offset, y: at.y + offset }))
+					await addImage(file, name, mime, controller, { x: at.x + offset, y: at.y + offset })
 				);
 			}
 		} catch (e) {

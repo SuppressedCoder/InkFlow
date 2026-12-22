@@ -15,6 +15,12 @@ interface Entry {
 	path?: Path2D;
 }
 
+/** The order ink is painted in: highlighter goes under every pen, whichever came first. */
+function inkOrder(a: Entry, b: Entry): number {
+	const rank = (e: Entry) => ((e.object as Ink).tool === 'highlighter' ? 0 : 1);
+	return rank(a) - rank(b) || a.object.z - b.object.z;
+}
+
 export type Placed = Exclude<PageObject, Ink>;
 
 const MAX_PATHS = 6000;
@@ -147,9 +153,7 @@ export class Scene implements TileSource {
 
 	paint(context: Context2D, area: Rect): void {
 		const found = this.search(this.inkTree, area).filter((e) => !this.hidden.has(e.id));
-		// Highlighter goes under every pen, whichever came first.
-		const rank = (e: Entry) => ((e.object as Ink).tool === 'highlighter' ? 0 : 1);
-		found.sort((a, b) => rank(a) - rank(b) || a.object.z - b.object.z);
+		found.sort(inkOrder);
 		for (const entry of found) this.paintInk(context, entry);
 	}
 
@@ -168,10 +172,12 @@ export class Scene implements TileSource {
 		context.fill(entry.path);
 	}
 
+	/** The strokes at a point, bottom one first. */
 	inkAt(at: Point, radius: number): string[] {
 		const area = { x: at.x - radius, y: at.y - radius, w: radius * 2, h: radius * 2 };
 		return this.search(this.inkTree, area)
 			.filter((e) => !this.hidden.has(e.id) && inkTouches(e.object as Ink, at, radius))
+			.sort(inkOrder)
 			.map((e) => e.id);
 	}
 

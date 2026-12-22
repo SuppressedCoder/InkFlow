@@ -70,13 +70,11 @@ pub fn query(conn: &Connection, input: &str, limit: u32) -> Result<Vec<Hit>> {
     };
     let hits = conn
         .prepare_cached(
-            "SELECT d.page_id, d.object_id, d.kind, p.title, s.name, n.name,
+            "SELECT d.page_id, d.object_id, d.kind, p.title, p.section, p.notebook,
                     snippet(search_index, 0, ?2, ?3, '…', 14)
              FROM search_index
              JOIN search_doc d ON d.id = search_index.rowid
-             JOIN page p ON p.id = d.page_id AND p.deleted_at IS NULL
-             JOIN section s ON s.id = p.section_id AND s.deleted_at IS NULL
-             JOIN notebook n ON n.id = s.notebook_id AND n.deleted_at IS NULL
+             JOIN live_page p ON p.id = d.page_id
              WHERE search_index MATCH ?1
              ORDER BY d.kind <> 'title', bm25(search_index)
              LIMIT ?4",

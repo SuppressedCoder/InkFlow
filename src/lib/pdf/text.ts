@@ -4,7 +4,8 @@ import { call } from '#lib/ipc.ts';
 import { withPdf } from './files.ts';
 
 const BATCH = 20;
-const reading = new Set<string>();
+/** Files being read, and whether more of their pages were added meanwhile. */
+const reading = new Map<string, boolean>();
 
 /**
  * Reads the text of PDFs on a page so search and Claude can use it. Runs in the
@@ -20,9 +21,13 @@ export function readUnreadText(pageId: string, doc: PageDoc): void {
 	}
 	for (const [asset, objects] of byFile) {
 		const key = `${pageId}/${asset}`;
-		if (reading.has(key)) continue;
-		reading.add(key);
+		if (reading.has(key)) {
+			reading.set(key, true);
+			continue;
+		}
+		reading.set(key, false);
 		read(pageId, asset, objects)
+			.then(() => (reading.get(key) ? indexAll(pageId, asset, doc) : undefined))
 			.catch((e) => console.error('Reading the text of a PDF failed.', e))
 			.finally(() => reading.delete(key));
 	}
@@ -42,6 +47,18 @@ async function read(pageId: string, asset: string, objects: { id: string; page: 
 			await call('asset_set_text', { hash: asset, pages });
 		}
 	});
+}
+
+/** Adds every copy of a file on a page to search, once its text is known. */
+async function indexAll(pageId: string, asset: string, doc: PageDoc) {
+	const texts = new Map(await call('asset_text', { hash: asset }));
+	const put = [];
+	for (const [object_id, object] of doc.entries()) {
+		if (object.t !== 'pdf' || object.asset !== asset) continue;
+		const text = texts.get(object.page);
+		if (text !== undefined) put.push({ object_id, kind: 'pdf', text });
+	}
+	await call('page_index', { id: pageId, index: { put, remove: [] } });
 }
 
 async function textOf(page: PDFPageProxy): Promise<string> {

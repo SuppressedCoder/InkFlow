@@ -65,6 +65,8 @@ export function snapshot(controller: PageController, area: Rect): string | null 
 			const isImage = picture instanceof HTMLImageElement;
 			const width = isImage ? picture.naturalWidth : picture.width;
 			const height = isImage ? picture.naturalHeight : picture.height;
+			// A picture that could not be loaded can't be drawn, and must not stop the question.
+			if (!width || !height) continue;
 			const part = [x * width, y * height, w * width, h * height] as const;
 			context.drawImage(picture, ...part, box.x, box.y, box.w, box.h);
 		}
