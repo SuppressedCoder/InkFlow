@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { settings } from '#lib/settings.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
@@ -762,7 +763,7 @@ export class PageController {
 		const found = this.scene.textAt(at);
 		this.caret = found ? { x: e.clientX, y: e.clientY } : null;
 		if (found) {
-			this.editing = found.id;
+			this.startEditing(found.id);
 			return;
 		}
 		const under = this.scene.placedAt(at);
@@ -773,8 +774,15 @@ export class PageController {
 		}
 		// The first line's middle sits where the click was.
 		this.page.undo.stopCapturing();
-		this.editing = this.page.addText(at.x, at.y - 12);
+		const id = this.page.addText(at.x, at.y - 12);
 		this.draw();
+		this.startEditing(id);
+	}
+
+	private startEditing(id: string): void {
+		this.editing = id;
+		// The editor takes the keyboard now, not a moment later, so no key is lost.
+		flushSync();
 	}
 
 	stopEditing(): void {

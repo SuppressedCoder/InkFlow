@@ -131,7 +131,7 @@
 					<PageView
 						page={library.page}
 						naming={library.pageId === fresh}
-						bind:controller
+						bind:opened={controller}
 						onrename={(title) =>
 							library.page && attempt(library.patch('page', library.page.id, { title }))}
 						onerror={(message) => (problem = message)}

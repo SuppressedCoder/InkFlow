@@ -27,9 +27,9 @@
 					pages = call('asset_text', { hash: asset }).then((rows) => new Map(rows));
 					pdfTexts.set(asset, pages);
 					// Kept only while one save is asking for many pages of the same file.
-					void pages.finally(() => setTimeout(() => pdfTexts.delete(asset), 5000));
+					void pages.finally(() => setTimeout(() => pdfTexts.delete(asset), 1000));
 				}
-				return (await pages).get(page) ?? '';
+				return (await pages).get(page);
 			}
 		};
 	}
@@ -50,18 +50,21 @@
 	let {
 		page,
 		naming = false,
-		controller = $bindable(null),
+		opened = $bindable(null),
 		onrename,
 		onerror
 	}: {
 		page: Page;
 		/** True for a page that was just made, whose title should take the keyboard. */
 		naming?: boolean;
-		controller?: PageController | null;
+		/** The page's controller while it is open, for the toolbar and shortcuts. */
+		opened?: PageController | null;
 		onrename: (title: string) => void;
 		onerror: (message: string | null) => void;
 	} = $props();
 
+	// Kept apart from `opened`, which is cleared while this page is still being taken down.
+	let controller = $state.raw<PageController | null>(null);
 	let failed = $state<string | null>(null);
 
 	// This component is created anew for each page, so the id never changes under it.
@@ -70,32 +73,33 @@
 
 	$effect(() => {
 		let gone = false;
-		let opened: PageController | null = null;
+		let own: PageController | null = null;
 		PageDoc.open(storageFor(id)).then(
 			(doc) => {
 				if (gone) return void doc.close();
 				doc.onsaveerror = (e) => {
 					onerror(e ? `Your latest changes aren’t saved yet. InkFlow will keep trying. ${e.message}` : null);
 				};
-				opened = new PageController(doc);
+				own = new PageController(doc);
 				const view = views.get(id);
-				if (view) opened.setCameraSilently(view);
-				controller = opened;
+				if (view) own.setCameraSilently(view);
+				controller = own;
+				opened = own;
 				readUnreadText(id, doc);
 			},
 			(e: Error) => (failed = e.message)
 		);
-		const saveNow = () => void opened?.page.save();
+		const saveNow = () => void own?.page.save();
 		window.addEventListener('blur', saveNow);
 		window.addEventListener('pagehide', saveNow);
 		return () => {
 			gone = true;
 			window.removeEventListener('blur', saveNow);
 			window.removeEventListener('pagehide', saveNow);
-			if (!opened) return;
-			views.set(id, opened.camera);
-			const { page: doc } = opened;
-			if (controller === opened) controller = null;
+			if (!own) return;
+			views.set(id, own.camera);
+			const { page: doc } = own;
+			if (opened === own) opened = null;
 			void doc.close().then(() => call('page_close', { id }).catch(() => {}));
 		};
 	});

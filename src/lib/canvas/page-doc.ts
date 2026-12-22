@@ -47,8 +47,8 @@ export type ObjectPatch = Partial<{
 export interface Storage {
 	load(): Promise<Uint8Array[]>;
 	append(update: Uint8Array, index: IndexChanges): Promise<void>;
-	/** Text of one page of an imported PDF, for search. */
-	pdfText(asset: string, page: number): Promise<string>;
+	/** Text of one page of an imported PDF, for search. Undefined until it has been read. */
+	pdfText(asset: string, page: number): Promise<string | undefined>;
 }
 
 /** Marks changes made on this device by a tool, as opposed to loading or sync. */
@@ -213,7 +213,8 @@ export class PageDoc {
 				index.put.push({ object_id: id, kind: 'text', text: plainText(object.body) });
 			} else if (object.t === 'pdf') {
 				const text = await this.storage.pdfText(object.asset, object.page);
-				index.put.push({ object_id: id, kind: 'pdf', text });
+				// Whoever reads the text adds it to search, so nothing is written here before then.
+				if (text !== undefined) index.put.push({ object_id: id, kind: 'pdf', text });
 			}
 		}
 		return index;

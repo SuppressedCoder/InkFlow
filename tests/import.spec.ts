@@ -30,6 +30,12 @@ test('a PDF is placed, drawn, searchable, and can be written on', async ({ app }
 	await expect
 		.poll(async () => (await app.call<unknown[]>('search', { query: 'mitochondria', limit: 9 })).length)
 		.toBe(3);
+	await app.page.keyboard.press('Control+n');
+	await expect(app.page.getByLabel('PDF page 1', { exact: true })).toHaveCount(0);
+	await app.page.keyboard.press('Control+\\');
+	await app.page.getByRole('treeitem', { name: 'Untitled page' }).first().click();
+	await expect(app.page.getByLabel('PDF page 1', { exact: true })).toBeVisible();
+	await app.page.keyboard.press('Control+\\');
 	await app.saved();
 	await app.open();
 	await expect.poll(() => painted(app, 1)).toBeGreaterThan(0.03);
