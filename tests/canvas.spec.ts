@@ -34,11 +34,11 @@ test('a pen writes at once while the text tool is in use, and a tap still types'
 });
 
 test('the eraser takes whole strokes, and one undo brings them back', async ({ app }) => {
-	await app.page.keyboard.press('p');
+	await app.page.keyboard.press('b');
 	await app.pen(line(300, 300, 200, 0));
 	await app.pen(line(300, 340, 200, 0));
 	await app.pen(line(300, 500, 200, 0));
-	await app.page.keyboard.press('e');
+	await app.page.keyboard.press('Shift+E');
 	await app.drag([[400, 280], [400, 360]]);
 	await expect.poll(() => app.inkIn(290, 280, 230, 80)).toBe(0);
 	expect(await app.inkIn(290, 480, 230, 40)).toBeGreaterThan(100);
@@ -47,9 +47,9 @@ test('the eraser takes whole strokes, and one undo brings them back', async ({ a
 });
 
 test('a lasso moves, resizes, recolors, and deletes ink', async ({ app }) => {
-	await app.page.keyboard.press('p');
+	await app.page.keyboard.press('b');
 	await app.pen(line(300, 300, 100, 40));
-	await app.page.keyboard.press('l');
+	await app.page.keyboard.press('q');
 	await app.drag([[280, 280], [430, 280], [430, 370], [280, 370], [280, 285]]);
 	await expect(app.page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
 
@@ -100,7 +100,7 @@ test('markdown shortcuts format text', async ({ app }) => {
 });
 
 test('ink stays sharp and in place after zooming and panning', async ({ app }) => {
-	await app.page.keyboard.press('p');
+	await app.page.keyboard.press('b');
 	await app.pen(line(500, 400, 100, 0));
 	const before = await app.inkIn(490, 380, 120, 40);
 	await app.page.mouse.move(500, 400);
@@ -108,7 +108,7 @@ test('ink stays sharp and in place after zooming and panning', async ({ app }) =
 	await app.page.mouse.wheel(0, -100);
 	await app.page.keyboard.up('Control');
 	await expect.poll(() => app.inkIn(490, 370, 300, 60)).toBeGreaterThan(before * 1.5);
-	await app.page.keyboard.press('Control+0');
+	await app.page.keyboard.press('Control+1');
 	await app.page.mouse.wheel(0, 200);
 	await expect.poll(() => app.inkIn(0, 0, 1280, 700)).toBeGreaterThan(0);
 	await app.page.keyboard.press('Home');
@@ -117,7 +117,7 @@ test('ink stays sharp and in place after zooming and panning', async ({ app }) =
 
 test('copied objects paste as objects', async ({ app, context }) => {
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-	await app.page.keyboard.press('p');
+	await app.page.keyboard.press('b');
 	await app.pen(line(300, 300, 100, 40));
 	await app.page.keyboard.press('Control+a');
 	await app.page.keyboard.press('Control+c');
@@ -140,7 +140,7 @@ test('undo goes on after typing, and an emptied text box comes back', async ({ a
 	await page.mouse.click(400, 300);
 	await page.keyboard.type('Osmosis');
 	await page.keyboard.press('Escape');
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await app.pen([[600, 500], [650, 510], [700, 500]]);
 	await expect.poll(() => app.inkIn(590, 480, 120, 40)).toBeGreaterThan(50);
 	await page.keyboard.press('Control+z');

@@ -4,7 +4,7 @@ test('clicks make corners and drags make curves, which can be changed later', as
 	const { page } = app;
 	const anchors = page.locator('[data-anchor]');
 	const handles = page.locator('[data-handle]');
-	await page.keyboard.press('Shift+P');
+	await page.keyboard.press('p');
 	await expect(page.getByRole('button', { name: 'Pen tool' })).toHaveAttribute('aria-pressed', 'true');
 	await page.mouse.click(400, 500);
 	await page.mouse.click(600, 500);
@@ -45,8 +45,7 @@ test('clicks make corners and drags make curves, which can be changed later', as
 test('the first point closes the shape, and handles can be pulled one at a time', async ({ app }) => {
 	const { page } = app;
 	const anchors = page.locator('[data-anchor]');
-	await page.keyboard.press('c');
-	await page.keyboard.press('c');
+	await page.keyboard.press('p');
 	for (const at of [[400, 300], [600, 300], [600, 500], [400, 300]] as const) await page.mouse.click(at[0], at[1]);
 	await expect(anchors).toHaveCount(0);
 	for (const [x, y] of [[500, 300], [600, 400], [500, 400]] as const) {
@@ -79,7 +78,7 @@ test('the first point closes the shape, and handles can be pulled one at a time'
 
 test('an automatic curve goes on as a path with handles', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('c');
+	await page.keyboard.press('Shift+Backquote');
 	for (const at of [[400, 500], [500, 400], [600, 500]] as const) await page.mouse.click(at[0], at[1]);
 	await page.getByRole('button', { name: 'Pen', exact: true }).click();
 	await expect(page.locator('[data-knot]')).toHaveCount(0);
@@ -104,7 +103,7 @@ test.describe('with fingers', () => {
 	test.use({ hasTouch: true });
 	test('taps place points of a path', async ({ app }) => {
 		const { page } = app;
-		await page.keyboard.press('Shift+P');
+		await page.keyboard.press('p');
 		for (const at of [[400, 400], [500, 300], [600, 400], [605, 405]] as const) await page.touchscreen.tap(at[0], at[1]);
 		await expect(page.locator('[data-anchor]')).toHaveCount(0);
 		await expect.poll(() => app.inkIn(440, 340, 20, 20)).toBeGreaterThan(20);

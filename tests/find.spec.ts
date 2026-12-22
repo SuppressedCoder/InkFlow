@@ -15,7 +15,7 @@ test('search opens the page and shows where the words are', async ({ app }) => {
 	await app.saved();
 	await app.newPage('Second page');
 
-	await page.keyboard.press('Control+k');
+	await page.keyboard.press('Control+f');
 	await expect(async () => {
 		await page.getByRole('combobox').fill('');
 		await page.getByRole('combobox').fill('ribosomes');
@@ -24,7 +24,7 @@ test('search opens the page and shows where the words are', async ({ app }) => {
 	await page.keyboard.press('Enter');
 	await expect(page.getByLabel('PDF page 10', { exact: true })).toBeInViewport({ ratio: 0.5 });
 
-	await page.keyboard.press('Control+k');
+	await page.keyboard.press('Control+f');
 	await page.getByRole('combobox').fill('absorb');
 	await expect(page.locator('mark')).toHaveText('absorbs');
 	await page.keyboard.press('Enter');
@@ -35,12 +35,12 @@ test('the search box also finds recent pages and runs actions', async ({ app }) 
 	const { page } = app;
 	await app.newPage('Photosynthesis');
 	await app.newPage('');
-	await page.keyboard.press('Control+k');
+	await page.keyboard.press('Control+f');
 	await expect(page.getByRole('option').first()).toContainText('Photosynthesis');
 	await page.keyboard.type('switch dark');
 	await page.keyboard.press('Enter');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-	await page.keyboard.press('Control+k');
+	await page.keyboard.press('Control+f');
 	await page.getByRole('combobox').fill('zzzz');
 	await expect(page.getByText('Nothing matches')).toBeVisible();
 	await page.keyboard.press('Escape');

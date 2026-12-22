@@ -15,7 +15,8 @@ function zoomKey(e: KeyboardEvent, controller: PageController): boolean {
 	if (!(e.ctrlKey || e.metaKey)) return false;
 	if (e.key === '=' || e.key === '+') controller.zoomTo(controller.camera.z * 1.25);
 	else if (e.key === '-') controller.zoomTo(controller.camera.z / 1.25);
-	else if (e.key === '0') controller.zoomTo(1);
+	else if (e.key === '0') controller.fitAll();
+	else if (e.key === '1') controller.zoomTo(1);
 	else return false;
 	return true;
 }
@@ -45,7 +46,8 @@ function pathKey(e: KeyboardEvent, mod: boolean, controller: PageController): bo
 	else if (mod && key === 'z') {
 		if (!pen.undo()) controller.dropPath();
 	} else if (mod) return false;
-	else if (key === 'backspace' || key === 'delete') controller.removeAnchor();
+	else if (key === 'backspace' || key === 'delete' || key === '-') controller.removeAnchor();
+	else if (key === 'c' && e.shiftKey) pen.toggleCorner();
 	else if (key === 'arrowleft') pen.nudge(-step, 0);
 	else if (key === 'arrowright') pen.nudge(step, 0);
 	else if (key === 'arrowup') pen.nudge(0, -step);
@@ -81,8 +83,10 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 	}
 	if (mod) {
 		if (zoomKey(e, controller)) return true;
-		if (key === 'a' && !typing(e.target)) controller.selectAll();
-		else if (key === 'd' && controller.selection.size > 0) controller.duplicate();
+		if (key === 'a' && !typing(e.target)) {
+			if (e.shiftKey) controller.select([]);
+			else controller.selectAll();
+		} else if (key === 'd' && controller.selection.size > 0) controller.transformAgain();
 		else return false;
 		return true;
 	}
@@ -102,7 +106,7 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		return true;
 	}
 	if (controller.selection.size > 0) {
-		const step = e.shiftKey ? 20 : 4;
+		const step = e.shiftKey ? 10 : 1;
 		if (key === 'delete' || key === 'backspace') controller.deleteSelection();
 		else if (key === 'enter' && controller.selectedImage && !(e.target as Element).closest('button')) {
 			controller.startCrop(controller.selectedImage);
@@ -112,51 +116,74 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		else if (key === 'arrowright') controller.nudge(step, 0);
 		else if (key === 'arrowup') controller.nudge(0, -step);
 		else if (key === 'arrowdown') controller.nudge(0, step);
-		else return toolKey(key, e) || tableKey(e, controller);
+		else return toolKey(key, e) || otherKey(key, e, controller);
 		return true;
 	}
-	return toolKey(key, e) || tableKey(e, controller);
+	return toolKey(key, e) || otherKey(key, e, controller);
 }
 
-function tableKey(e: KeyboardEvent, controller: PageController): boolean {
-	if (e.key.toLowerCase() !== 'b' || e.repeat) return false;
-	controller.insertTable(3, 3);
+/** Keys that need the page, not only a tool. */
+function otherKey(key: string, e: KeyboardEvent, controller: PageController): boolean {
+	if (e.repeat) return false;
+	if (key === 'g' && e.shiftKey) controller.insertTable(3, 3);
+	else if (key === 'a' && !e.shiftKey) {
+		const line = controller.selectedLine;
+		if (line) controller.editPoints(line);
+		else tools.current = 'select';
+	} else return false;
 	return true;
 }
 
-/** The keys that change tools, as Settings lists them. Pressing one again takes the next in its group. */
+/**
+ * The keys, as Settings lists them. They are Illustrator's defaults wherever InkFlow has the
+ * same tool or command, and the others stay off keys that Illustrator uses.
+ */
 export const TOOL_KEYS: [keys: string[], what: string][] = [
 	[['V'], 'Select, then Lasso'],
+	[['A'], 'Change the points of the selected drawing'],
 	[['Q'], 'Lasso'],
+	[['P'], 'Pen tool'],
+	[['Shift', '~'], 'Auto curve'],
 	[['T'], 'Type'],
-	[['P'], 'Pen, then your next pen'],
+	[['B'], 'Ink pen, then your next pen'],
+	[['Shift', 'B'], 'Highlighter'],
 	[['N'], 'Pencil'],
-	[['C'], 'Curve, then the Pen tool with handles'],
-	[['Shift', 'P'], 'Pen tool with handles'],
-	[['H'], 'Highlighter'],
-	[['E'], 'Eraser'],
-	[['B'], 'Add a table'],
+	[['Shift', 'E'], 'Eraser'],
+	[['H'], 'Hand, to move the page'],
+	[['Space'], 'Hand while it is held'],
+	[['Shift', 'G'], 'Add a table'],
 	[['1', '–', '9'], 'A pen by its place in the toolbar'],
 	[['[', ']'], 'Thinner or thicker line'],
-	[['Space'], 'Hold and drag to move the page'],
+	[['Shift', 'C'], 'Switch a point between corner and smooth'],
+	[['Alt'], 'Hold and drag to copy'],
+	[['Ctrl', 'D'], 'Do the last move again'],
+	[['Ctrl', 'Shift', 'A'], 'Select nothing'],
+	[['Ctrl', '0'], 'Show the whole page'],
+	[['Ctrl', '1'], 'Actual size'],
+	[['Ctrl', 'K'], 'Settings'],
+	[['Ctrl', 'F'], 'Search'],
 	[['Esc'], 'Stop typing, so these keys work']
 ];
 
-function toolKey(key: string, { repeat, shiftKey }: KeyboardEvent): boolean {
+function toolKey(key: string, { repeat, shiftKey, code }: KeyboardEvent): boolean {
 	const number = Number(key);
 	if (key === '[') tools.stepWidth(-1);
 	else if (key === ']') tools.stepWidth(1);
 	// A key that is held down must not run through its group.
 	else if (repeat) return false;
-	else if (key === 'v') tools.current = tools.current === 'select' ? 'lasso' : 'select';
-	else if (key === 'q' || key === 'l') tools.current = 'lasso';
+	// The key left of 1, wherever the layout puts the ~ itself.
+	else if (shiftKey && (code === 'Backquote' || key === '~')) tools.pickLine('curve');
+	else if (shiftKey) {
+		if (key === 'b') tools.pickKind('highlighter');
+		else if (key === 'e') tools.current = 'eraser';
+		else return false;
+	} else if (key === 'v') tools.current = tools.current === 'select' ? 'lasso' : 'select';
+	else if (key === 'q') tools.current = 'lasso';
 	else if (key === 't') tools.current = 'text';
-	else if (key === 'p' && shiftKey) tools.pickLine('path');
-	else if (key === 'p') tools.pickKind('pen');
+	else if (key === 'p') tools.pickLine('path');
+	else if (key === 'b') tools.pickKind('pen');
 	else if (key === 'n') tools.pickKind('pencil');
-	else if (key === 'h') tools.pickKind('highlighter');
-	else if (key === 'c') tools.pickLine(tools.current === 'curve' ? 'path' : 'curve');
-	else if (key === 'e') tools.current = 'eraser';
+	else if (key === 'h') tools.current = 'pan';
 	else if (number >= 1 && number <= tools.pens.length) tools.pickPen(number - 1);
 	else return false;
 	return true;

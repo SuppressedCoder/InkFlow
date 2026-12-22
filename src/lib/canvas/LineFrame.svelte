@@ -57,14 +57,14 @@
 	<div class="kinds" data-ui>
 		<button
 			aria-pressed={tools.current === 'curve'}
-			title="The line bends by itself (C)"
+			title="The line bends by itself (Shift+~)"
 			onclick={() => tools.pickLine('curve')}
 		>
 			Auto curve
 		</button>
 		<button
 			aria-pressed={tools.current === 'path'}
-			title="Points with handles, as in Illustrator (Shift+P)"
+			title="Points with handles, as in Illustrator (P)"
 			onclick={() => tools.pickLine('path')}
 		>
 			Pen

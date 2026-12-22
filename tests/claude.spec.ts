@@ -90,9 +90,9 @@ test('a diagram is shown safely and added as a picture', async ({ app, claude })
 
 test('stopping keeps what was written, and a lasso narrows the question', async ({ app, claude }) => {
 	const { page } = app;
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await app.pen([[200, 300], [260, 330], [320, 300]]);
-	await page.keyboard.press('l');
+	await page.keyboard.press('q');
 	await app.drag([[150, 250], [380, 250], [380, 380], [150, 380], [150, 250]]);
 	await openPanel(app);
 	await expect(page.getByText('About your selection')).toBeVisible();
@@ -114,7 +114,7 @@ test('the picture Claude gets has text and ink where they are on the page', asyn
 	await page.mouse.click(400, 300);
 	await page.keyboard.type('Label');
 	await page.keyboard.press('Escape');
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await app.pen([[400, 400], [450, 405], [500, 400]]);
 	await openPanel(app);
 	await page.keyboard.type('?');

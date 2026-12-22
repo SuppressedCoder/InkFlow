@@ -29,7 +29,7 @@ async function selected(app: App): Promise<{ w: number; h: number }> {
 
 test('resting at the end makes a rough circle round, and dragging on resizes it', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await drawAndHold(app, circle(600, 400, 80), [760, 400]);
 	const { w, h } = await selected(app);
 	expect(Math.abs(w - h)).toBeLessThan(1.5);
@@ -41,12 +41,12 @@ test('resting at the end makes a rough circle round, and dragging on resizes it'
 test('a rough line becomes level, unless the setting is off or the pen never rests', async ({ app }) => {
 	const { page } = app;
 	const line: Point[] = Array.from({ length: 31 }, (_, i) => [400 + 10 * i, 300 + 6 * Math.sin(i / 4)]);
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await drawAndHold(app, line);
 	expect((await selected(app)).h).toBeLessThan(10);
 	await page.keyboard.press('Delete');
 
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await app.drag(line);
 	expect((await selected(app)).h).toBeGreaterThan(14);
 	await page.keyboard.press('Delete');
@@ -56,7 +56,7 @@ test('a rough line becomes level, unless the setting is off or the pen never res
 	await page.keyboard.press('Escape');
 	// A closed dialog has no role any more, but keys go to the page only once it is gone.
 	await expect(page.locator('dialog')).toHaveCount(0);
-	await page.keyboard.press('p');
+	await page.keyboard.press('b');
 	await drawAndHold(app, line);
 	expect((await selected(app)).h).toBeGreaterThan(14);
 });

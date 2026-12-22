@@ -35,7 +35,7 @@ test('a table is filled with Tab, which adds a row at the end', async ({ app }) 
 
 test('columns are dragged wider at any zoom, and the corner scales the whole table', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('b');
+	await page.keyboard.press('Shift+G');
 	await expect(page.getByRole('toolbar', { name: 'Table' })).toBeVisible();
 	await expect.poll(() => widths(app)).toEqual([140, 140, 140]);
 	await page.keyboard.press('Control+=');
@@ -50,7 +50,7 @@ test('columns are dragged wider at any zoom, and the corner scales the whole tab
 	await page.keyboard.press('Escape');
 	await expect.poll(() => widths(app)).toEqual([180, 140, 140]);
 
-	await page.keyboard.press('Control+0');
+	await page.keyboard.press('Control+1');
 	await page.keyboard.press('v');
 	await page.locator('.box').click();
 	const handle = (await page.locator('.frame .handle').boundingBox())!;
@@ -64,7 +64,7 @@ test('columns are dragged wider at any zoom, and the corner scales the whole tab
 
 test('an empty table stays, and taking its last row or column takes it away', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('b');
+	await page.keyboard.press('Shift+G');
 	await page.keyboard.press('Escape');
 	await expect(page.locator('.box td')).toHaveCount(6);
 	await page.locator('.box td').first().click();
@@ -89,7 +89,7 @@ test('cells copied from a spreadsheet paste as a table', async ({ app }) => {
 
 test('math works in a cell', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('b');
+	await page.keyboard.press('Shift+G');
 	await page.keyboard.type('$x^2$');
 	await page.keyboard.press('Tab');
 	await page.keyboard.type('Area');
@@ -100,11 +100,11 @@ test('math works in a cell', async ({ app }) => {
 
 test('a new table never lands on what is already there', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('b');
+	await page.keyboard.press('Shift+G');
 	await page.keyboard.type('First');
 	for (let i = 0; i < 9; i++) await page.keyboard.press('Enter');
 	await page.keyboard.press('Escape');
-	await page.keyboard.press('b');
+	await page.keyboard.press('Shift+G');
 	await expect(page.locator('.box')).toHaveCount(2);
 	const [a, b] = await page.locator('.box').evaluateAll((boxes) => boxes.map((e) => e.getBoundingClientRect().toJSON()));
 	expect(b.top).toBeGreaterThan(a.bottom);

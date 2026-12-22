@@ -89,7 +89,7 @@ test('search shows equations typeset', async ({ app }) => {
 	await page.keyboard.type('Energy E = mc^2 matters');
 	await page.keyboard.press('Escape');
 	await app.saved();
-	await page.keyboard.press('Control+k');
+	await page.keyboard.press('Control+f');
 	await page.getByRole('combobox').fill('energy');
 	await expect(page.getByRole('option').locator('.katex')).toBeVisible();
 });
@@ -105,7 +105,7 @@ test('handwritten math is read, checked, and put on the page', async ({ app, cla
 
 	await page.getByLabel('Pen 1').click();
 	await app.pen([[300, 300], [350, 330], [400, 300]]);
-	await page.keyboard.press('l');
+	await page.keyboard.press('q');
 	await app.drag([[260, 260], [440, 260], [440, 370], [260, 370], [260, 262]]);
 	claude.replies.push(
 		{ text: [JSON.stringify({ equations: ['z^2 = 4'], unsure: 'z could be 2' })] },

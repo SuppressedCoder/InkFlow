@@ -140,7 +140,7 @@
 				{/if}
 				{#if controller.selectedLine}
 					<button
-						title="Change the points of this line (Enter)"
+						title="Change the points of this line (A)"
 						onclick={() => controller.selectedLine && controller.editPoints(controller.selectedLine)}
 					>
 						<Spline size={17} /> Points

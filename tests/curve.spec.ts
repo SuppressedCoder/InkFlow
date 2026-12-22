@@ -3,7 +3,7 @@ import { expect, test } from './app.ts';
 test('clicked points make a curve that can be changed later', async ({ app }) => {
 	const { page } = app;
 	const knots = page.locator('[data-knot]');
-	await page.keyboard.press('c');
+	await page.keyboard.press('Shift+Backquote');
 	await page.mouse.click(400, 500);
 	await page.mouse.click(600, 300);
 	await page.mouse.click(700, 100);
@@ -24,7 +24,7 @@ test('clicked points make a curve that can be changed later', async ({ app }) =>
 	await expect.poll(() => app.inkIn(590, 290, 20, 20)).toBeGreaterThan(20);
 	await page.keyboard.press('v');
 	await app.drag([[600, 300], [600, 350]]);
-	await page.keyboard.press('c');
+	await page.keyboard.press('Shift+Backquote');
 	await page.mouse.click(600, 350);
 	await expect(knots).toHaveCount(3);
 	await app.drag([[600, 350], [600, 250]]);
@@ -38,7 +38,7 @@ test('clicked points make a curve that can be changed later', async ({ app }) =>
 test('a click on the first point closes the shape, and another tool finishes a curve', async ({ app }) => {
 	const { page } = app;
 	const knots = page.locator('[data-knot]');
-	await page.keyboard.press('c');
+	await page.keyboard.press('Shift+Backquote');
 	for (const at of [[500, 300], [650, 450], [500, 600], [350, 450], [500, 300]] as const) await page.mouse.click(at[0], at[1]);
 	await expect(knots).toHaveCount(0);
 	// The circle passes between the points on all four sides.
@@ -51,7 +51,7 @@ test('a click on the first point closes the shape, and another tool finishes a c
 	await expect(knots).toHaveCount(0);
 	await expect.poll(() => app.inkIn(940, 290, 20, 20)).toBeGreaterThan(20);
 	// One point is not a curve.
-	await page.keyboard.press('c');
+	await page.keyboard.press('Shift+Backquote');
 	await page.mouse.click(900, 500);
 	await page.keyboard.press('Escape');
 	expect(await app.inkIn(880, 480, 40, 40)).toBe(0);
@@ -61,7 +61,7 @@ test.describe('with fingers', () => {
 	test.use({ hasTouch: true });
 	test('taps place points and the last one again finishes', async ({ app }) => {
 		const { page } = app;
-		await page.keyboard.press('c');
+		await page.keyboard.press('Shift+Backquote');
 		for (const at of [[400, 400], [500, 300], [600, 400], [605, 405]] as const) await page.touchscreen.tap(at[0], at[1]);
 		await expect(page.locator('[data-knot]')).toHaveCount(0);
 		await expect.poll(() => app.inkIn(490, 290, 20, 20)).toBeGreaterThan(20);
