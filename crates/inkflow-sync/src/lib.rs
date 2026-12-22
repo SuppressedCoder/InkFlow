@@ -354,20 +354,21 @@ impl Sync {
     }
 
     async fn fetch_changes(&self) -> Result<(), Error> {
+        let mut changes = Changes::default();
+        let result = self.pull_all(&mut changes).await;
+        // What arrived before a connection failed is stored, so it is shown as well.
+        if !changes.is_empty() {
+            let _ = self.events.send(Event::Changed(changes));
+        }
+        result
+    }
+
+    async fn pull_all(&self, changes: &mut Changes) -> Result<(), Error> {
         let (mut cursor, starter) = self
             .on_core(|core| {
-                core.with_clock(|conn, _| {
-                    let cursor = sync::cursor(conn)?;
-                    // Only a device's first look can find it has an unneeded notebook.
-                    let starter = match cursor {
-                        0 => sync::untouched_starter(conn)?,
-                        _ => None,
-                    };
-                    Ok((cursor, starter))
-                })
+                core.with_clock(|conn, _| Ok((sync::cursor(conn)?, sync::starter(conn)?)))
             })
             .await?;
-        let mut changes = Changes::default();
         loop {
             let batch = self.remote.pull(cursor).await?;
             let more = batch.more && batch.cursor > cursor;
@@ -386,9 +387,6 @@ impl Sync {
             changes.tree |= self
                 .on_core(move |core| core.with_clock(|conn, _| sync::drop_starter(conn, &id)))
                 .await?;
-        }
-        if !changes.is_empty() {
-            let _ = self.events.send(Event::Changed(changes));
         }
         Ok(())
     }

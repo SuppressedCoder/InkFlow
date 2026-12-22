@@ -30,12 +30,13 @@ use clock::Clock;
 use pages::IndexChanges;
 use tree::{Fields, Table};
 
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     include_str!("schema.sql"),
     include_str!("schema_2_chat.sql"),
     include_str!("schema_3_cards.sql"),
     include_str!("schema_4_study.sql"),
     include_str!("schema_5_sync.sql"),
+    include_str!("schema_6_groups.sql"),
 ];
 
 /// Where one secret, such as an API key, is kept. The desktop app uses the system's own
@@ -241,7 +242,9 @@ impl Core {
         let mut conn = self.conn();
         let exists: bool = conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM section s JOIN notebook n ON n.id = s.notebook_id
-             WHERE s.id = ?1 AND s.deleted_at IS NULL AND n.deleted_at IS NULL)",
+             LEFT JOIN section_group g ON g.id = s.group_id
+             WHERE s.id = ?1 AND s.deleted_at IS NULL AND n.deleted_at IS NULL
+               AND g.deleted_at IS NULL)",
             [section_id],
             |r| r.get(0),
         )?;

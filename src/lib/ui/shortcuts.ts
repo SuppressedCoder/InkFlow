@@ -42,6 +42,14 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		return true;
 	}
 	if (typing(e.target) || e.altKey) return false;
+	if (key === ' ') {
+		controller.holdSpace(true);
+		return true;
+	}
+	if (key === 'home') {
+		controller.goHome();
+		return true;
+	}
 	if (controller.selection.size > 0) {
 		const step = e.shiftKey ? 20 : 4;
 		if (key === 'delete' || key === 'backspace') controller.deleteSelection();
@@ -50,14 +58,6 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		else if (key === 'arrowup') controller.nudge(0, -step);
 		else if (key === 'arrowdown') controller.nudge(0, step);
 		else return toolKey(key, e.repeat);
-		return true;
-	}
-	if (key === ' ') {
-		controller.holdSpace(true);
-		return true;
-	}
-	if (key === 'home') {
-		controller.goHome();
 		return true;
 	}
 	return toolKey(key, e.repeat);

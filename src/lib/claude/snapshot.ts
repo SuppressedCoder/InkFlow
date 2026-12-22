@@ -42,6 +42,8 @@ export function snapshot(controller: PageController, area: Rect): string | null 
 			}
 		} else {
 			const picture = element.querySelector<HTMLCanvasElement | HTMLImageElement>('canvas, img');
+			// A picture that could not be loaded can't be drawn, and must not stop the question.
+			if (picture instanceof HTMLImageElement && picture.naturalWidth === 0) continue;
 			if (picture) context.drawImage(picture, box.x, box.y, box.w, box.h);
 		}
 	}

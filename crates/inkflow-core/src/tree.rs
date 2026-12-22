@@ -286,7 +286,7 @@ pub(crate) fn check_no_cycle(
     Ok(())
 }
 
-/// Everything the sidebar needs: all rows that aren't deleted, in display order.
+/// Everything the sidebar needs: all rows that aren't deleted, nor in a deleted group, in display order.
 pub fn load(conn: &Connection) -> Result<Value> {
     let mut out = Map::new();
     for table in Table::TREE {
@@ -295,8 +295,15 @@ pub fn load(conn: &Connection) -> Result<Value> {
             .chain(table.fields().iter().filter(|f| **f != "deleted_at"))
             .copied()
             .collect::<Vec<_>>();
+        let hidden = match table {
+            Table::Section => {
+                "AND NOT EXISTS (SELECT 1 FROM section_group g
+                   WHERE g.id = section.group_id AND g.deleted_at IS NOT NULL)"
+            }
+            _ => "",
+        };
         let sql = format!(
-            "SELECT {} FROM {} WHERE deleted_at IS NULL ORDER BY sort_key, id",
+            "SELECT {} FROM {} WHERE deleted_at IS NULL {hidden} ORDER BY sort_key, id",
             columns.join(", "),
             table.name()
         );

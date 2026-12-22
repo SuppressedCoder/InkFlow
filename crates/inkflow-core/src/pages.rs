@@ -162,8 +162,8 @@ pub fn compact(conn: &mut Connection, page_id: &str) -> Result<()> {
 pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<String>> {
     let ids = conn
         .prepare_cached(
-            "SELECT v.page_id FROM page_visit v JOIN page p ON p.id = v.page_id
-             WHERE p.deleted_at IS NULL ORDER BY v.visited_at DESC LIMIT ?1",
+            "SELECT v.page_id FROM page_visit v JOIN live_page p ON p.id = v.page_id
+             ORDER BY v.visited_at DESC LIMIT ?1",
         )?
         .query_map([limit], |r| r.get(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;

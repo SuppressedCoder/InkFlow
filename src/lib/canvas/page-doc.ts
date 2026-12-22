@@ -90,6 +90,7 @@ export class PageDoc {
 	private saving: Promise<void> = Promise.resolve();
 	private lastZ = 0;
 	private held: Promise<unknown> = Promise.resolve();
+	private closing = false;
 
 	/** Called with the ids that were added, changed, or removed. */
 	onchange: (ids: Set<string>) => void = () => {};
@@ -206,7 +207,7 @@ export class PageDoc {
 	/** Writes everything not yet stored. Calls run one after another. */
 	save(): Promise<void> {
 		clearTimeout(this.timer);
-		this.saving = this.saving.then(() => this.write());
+		this.saving = this.saving.then(() => this.write()).then(() => this.finish());
 		return this.saving;
 	}
 
@@ -259,14 +260,24 @@ export class PageDoc {
 		return work;
 	}
 
+	/** Stores what is left and lets go of the page. If that fails, it stays and keeps trying. */
 	async close(): Promise<void> {
-		await this.held;
+		// Work can bring more work, such as the next of several files.
+		for (let held; held !== this.held; ) {
+			held = this.held;
+			await held;
+		}
+		this.closing = true;
 		await this.save();
-		clearTimeout(this.timer);
-		if (this.unsaved) return;
-		open.delete(this);
+	}
+
+	/** Lets go of a page that was left, once everything in it is stored. */
+	private async finish(): Promise<void> {
+		if (!this.closing || this.unsaved || !open.delete(this)) return;
 		this.undo.destroy();
 		this.doc.destroy();
+		// It may have been opened again before its last changes were stored.
+		await refreshOpenPages([this.id]).catch(() => {});
 	}
 }
 

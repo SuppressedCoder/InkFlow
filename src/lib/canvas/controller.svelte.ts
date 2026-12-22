@@ -75,6 +75,7 @@ export class PageController {
 
 	private gesture: Gesture | null = null;
 	private pointer: number | null = null;
+	private pointerType = '';
 	private rect = new DOMRect();
 	private touches = new Map<number, Point>();
 	private spaceHeld = $state(false);
@@ -331,7 +332,13 @@ export class PageController {
 	private down(e: PointerEvent): void {
 		if ((e.target as Element).closest('[data-ui]')) return;
 		this.rect = this.canvases.root.getBoundingClientRect();
-		if (e.pointerType === 'pen') this.penSeenAt = performance.now();
+		if (e.pointerType === 'pen') {
+			// Whatever a resting hand was doing ends when the pen comes down.
+			this.penSeenAt = performance.now();
+			this.touches.clear();
+			this.tapAt = null;
+			if (this.pointer !== null && this.pointerType === 'touch') this.abandon();
+		}
 		if (e.pointerType === 'touch' && !this.touchDown(e)) return;
 		if (this.pointer !== null) return;
 		if (e.pointerType === 'mouse' && e.button === 2) return;
@@ -344,8 +351,7 @@ export class PageController {
 		}
 		if (e.cancelable) e.preventDefault();
 		window.getSelection()?.removeAllRanges();
-		this.pointer = e.pointerId;
-		this.canvases.root.setPointerCapture(e.pointerId);
+		this.hold(e);
 
 		if (this.grab(e, tool, at)) return;
 		if (this.selection.size > 0 && !(tool === 'select' && e.shiftKey)) this.select([]);
@@ -398,8 +404,14 @@ export class PageController {
 			if (!this.selection.has(under!.id)) this.select([under!.id]);
 		}
 		this.gesture = { kind: 'move', from: at, moved: false };
-		this.lastAt = this.local(e);
 		return true;
+	}
+
+	private hold(e: PointerEvent): void {
+		this.pointer = e.pointerId;
+		this.pointerType = e.pointerType;
+		this.lastAt = this.local(e);
+		this.canvases.root.setPointerCapture(e.pointerId);
 	}
 
 	private inBox(box: Rect, at: Point): boolean {
@@ -424,6 +436,7 @@ export class PageController {
 		if (tools.current === 'eraser' && !this.spaceHeld) this.eraser = this.local(e);
 		if (e.pointerId !== this.pointer || !this.gesture) return;
 		const at = this.at(e);
+		this.lastAt = this.local(e);
 		const gesture = this.gesture;
 		switch (gesture.kind) {
 			case 'ink':
@@ -449,7 +462,6 @@ export class PageController {
 				break;
 			}
 			case 'move':
-				this.lastAt = this.local(e);
 				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
 				if (!gesture.moved) break;
 				this.preview({
@@ -543,35 +555,38 @@ export class PageController {
 	// Touch: one finger pans, two zoom, and a palm next to a working pen does nothing.
 
 	private touchDown(e: PointerEvent): boolean {
-		const penActive = performance.now() - this.penSeenAt < 500 || this.gesture?.kind === 'ink';
-		const kind = this.gesture?.kind;
 		const first = this.pointer;
-		// A second finger turns a started stroke or move into a pinch.
-		const pinching = first !== null && (kind === 'move' || (kind === 'ink' && settings.get('ink.touch')));
-		if (!pinching) {
-			const only = this.touches.size === 0 && !penActive;
-			if (only && settings.get('ink.touch')) return true;
-			if (only && first === null) {
-				this.tapAt = { x: e.clientX, y: e.clientY };
-				if (this.selectionBox && this.inBox(this.selectionBox, this.at(e))) return true;
-			}
-			if (first !== null && !settings.get('ink.touch')) return false;
-		} else {
-			if (kind === 'ink') {
-				this.wet.finish();
-				this.wet.wipe();
-			} else if (this.shift) this.dropShift();
-			this.tapAt = null;
-			this.gesture = null;
-			this.pointer = null;
+		const finger = first !== null && this.pointerType === 'touch';
+		if ((first !== null && !finger) || performance.now() - this.penSeenAt < 500) return false;
+		if (finger) {
+			// A second finger turns whatever the first one started into a pinch.
+			this.abandon();
 			this.touches.set(first, this.lastAt);
+		} else if (this.touches.size === 0) {
+			if (settings.get('ink.touch')) return true;
+			this.tapAt = { x: e.clientX, y: e.clientY };
+			if (this.selectionBox && this.inBox(this.selectionBox, this.at(e))) return true;
 		}
-		if (!penActive) {
-			this.touches.set(e.pointerId, this.local(e));
-			e.preventDefault();
-			this.canvases.root.setPointerCapture(e.pointerId);
-		}
+		this.touches.set(e.pointerId, this.local(e));
+		e.preventDefault();
+		this.canvases.root.setPointerCapture(e.pointerId);
 		return false;
+	}
+
+	/** Drops what a finger started, as if it had not touched the page. */
+	private abandon(): void {
+		const { gesture } = this;
+		this.gesture = null;
+		this.pointer = null;
+		this.tapAt = null;
+		this.lasso = null;
+		this.eraser = null;
+		if (gesture?.kind === 'ink') {
+			this.wet.finish();
+			this.wet.wipe();
+		} else if (gesture?.kind === 'erase') for (const id of gesture.ids) this.unhide(id);
+		if (this.shift) this.dropShift();
+		this.redraw();
 	}
 
 	private tapAt: Point | null = null;
@@ -749,8 +764,7 @@ export class PageController {
 		if (!this.selectionBox) return;
 		e.preventDefault();
 		this.rect = this.canvases.root.getBoundingClientRect();
-		this.pointer = e.pointerId;
-		this.canvases.root.setPointerCapture(e.pointerId);
+		this.hold(e);
 		this.gesture = { kind: 'resize', from: this.at(e), box: this.selectionBox };
 	}
 
@@ -759,8 +773,7 @@ export class PageController {
 		e.preventDefault();
 		this.rect = this.canvases.root.getBoundingClientRect();
 		this.select([id]);
-		this.pointer = e.pointerId;
-		this.canvases.root.setPointerCapture(e.pointerId);
+		this.hold(e);
 		this.gesture = { kind: 'move', from: this.at(e), moved: false };
 	}
 

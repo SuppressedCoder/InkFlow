@@ -1,0 +1,99 @@
+import { expect, test } from './app.ts';
+
+test.describe('fingers and a pen', () => {
+	test.use({ hasTouch: true });
+
+	test('with finger drawing on, a palm leaves the pen alone and two fingers zoom', async ({ app }) => {
+		const { page } = app;
+		await app.call('setting_set', { key: 'ink.touch', value: true });
+		await page.reload();
+		await expect(page.getByLabel('Page title')).toBeVisible();
+		await page.keyboard.press('p');
+		const cdp = await page.context().newCDPSession(page);
+		const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number) =>
+			cdp.send('Input.dispatchMouseEvent', {
+				type, x, y, force: 0.5, pointerType: 'pen', button: 'left',
+				buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1
+			});
+		const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: [number, number][]) =>
+			cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+
+		await pen('mousePressed', 300, 300);
+		for (let x = 310; x <= 400; x += 10) await pen('mouseMoved', x, 300);
+		await touch('touchStart', [700, 600]);
+		await touch('touchMove', [710, 610]);
+		for (let x = 410; x <= 500; x += 10) await pen('mouseMoved', x, 300);
+		await touch('touchEnd');
+		await pen('mouseReleased', 500, 300);
+		await expect.poll(() => app.inkIn(300, 290, 90, 20)).toBeGreaterThan(50);
+		expect(await app.inkIn(410, 290, 80, 20)).toBeGreaterThan(50);
+
+		await page.waitForTimeout(600);
+		const title = page.getByLabel('Page title');
+		const before = (await title.boundingBox())!.width;
+		await touch('touchStart', [500, 500]);
+		await touch('touchStart', [500, 500], [600, 500]);
+		await touch('touchMove', [450, 500], [650, 500]);
+		await touch('touchEnd');
+		await expect.poll(async () => (await title.boundingBox())!.width / before).toBeCloseTo(2, 1);
+	});
+});
+
+test.describe('with the sidebar', () => {
+	test.use({ rail: true });
+
+	test('a title stays with its page, and Escape keeps the old name', async ({ app }) => {
+		const { page } = app;
+		await page.keyboard.press('Control+n');
+		await expect(page.getByLabel('Page title')).toBeFocused();
+		await page.keyboard.type('Osmosis');
+		await page.keyboard.press('Control+n');
+		const rows = page.getByRole('treeitem');
+		await expect(rows.filter({ hasText: 'Untitled page' })).toHaveCount(2);
+		await expect(rows.filter({ hasText: 'Osmosis' })).toHaveCount(1);
+		await expect(page.getByLabel('Page title')).toHaveValue('');
+
+		await rows.filter({ hasText: 'Osmosis' }).getByRole('button').first().dblclick();
+		await page.keyboard.type('Wrong');
+		await page.keyboard.press('Escape');
+		await expect(rows.filter({ hasText: 'Osmosis' })).toHaveCount(1);
+		await expect(rows.filter({ hasText: 'Wrong' })).toHaveCount(0);
+	});
+
+	test('no page can be made in a deleted notebook', async ({ app }) => {
+		const { page } = app;
+		const tree = await app.call<{ notebook: { id: string }[] }>('tree_load');
+		await page.locator(`[data-row="${tree.notebook[0]!.id}"]`).click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+		await expect(page.getByRole('button', { name: 'New page', exact: true })).toBeDisabled();
+	});
+});
+
+test('copying from a panel leaves the page alone, and Space still moves it', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('p');
+	await app.pen([[300, 300], [350, 310], [400, 300]]);
+	await page.keyboard.press('v');
+	await page.mouse.click(350, 309);
+	const bar = page.getByRole('toolbar', { name: 'Selection' });
+	await expect(bar).toBeVisible();
+	await page.getByRole('button', { name: 'Flashcards' }).click();
+	const panel = page.getByRole('complementary');
+	const cut = () =>
+		panel.evaluate((el) => {
+			const event = new ClipboardEvent('cut', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
+			el.dispatchEvent(event);
+			return event.defaultPrevented;
+		});
+	expect(await cut()).toBe(false);
+	await expect(bar).toBeVisible();
+
+	const title = page.getByLabel('Page title');
+	const before = (await title.boundingBox())!;
+	await page.locator('body').evaluate(() => (document.activeElement as HTMLElement).blur());
+	await page.keyboard.down(' ');
+	await app.drag([[350, 305], [400, 345]]);
+	await page.keyboard.up(' ');
+	const after = (await title.boundingBox())!;
+	expect([after.x - before.x, after.y - before.y].map(Math.round)).toEqual([50, 40]);
+});

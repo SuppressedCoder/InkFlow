@@ -160,15 +160,25 @@
 		else if (mod && key === 'j' && claude) side = side === 'claude' ? null : 'claude';
 		else if (mod && key === ',') dialog = 'settings';
 		else if (mod && key === '\\') showRail(!rail);
-		else if (!(controller && onCanvas(e) && canvasKey(e, controller))) return;
+		else if (!(controller && onCanvas(e.target) && canvasKey(e, controller))) return;
 		e.preventDefault();
 		e.stopPropagation();
 	}
 	/** Keys pressed while the rail or a menu has the focus belong to it. */
-	const onCanvas = (e: KeyboardEvent) => !(e.target as Element).closest?.('nav, .menu, .panel');
+	const onCanvas = (target: EventTarget | null) =>
+		!(target as Element | null)?.closest?.('nav, .menu, .panel');
+
+	/** The page that copying, cutting, and pasting are about, if it is what is in front. */
+	const clipboardPage = (e: ClipboardEvent) =>
+		!dialog && !fullWindow && onCanvas(e.target) ? controller : null;
+
+	function copy(e: ClipboardEvent, cut: boolean) {
+		const page = clipboardPage(e);
+		if (page) copySelection(e, page, cut);
+	}
 
 	function paste(e: ClipboardEvent) {
-		if (!controller || typing(e.target) || !e.clipboardData) return;
+		if (!clipboardPage(e) || !controller || typing(e.target) || !e.clipboardData) return;
 		const files = [...e.clipboardData.files];
 		const text = e.clipboardData.getData('text/plain').trim();
 		if (pasteObjects(e.clipboardData, controller)) e.preventDefault();
@@ -193,8 +203,8 @@
 	onkeydowncapture={keydown}
 	onkeyup={(e) => e.key === ' ' && controller?.holdSpace(false)}
 	onblur={() => controller?.holdSpace(false)}
-	oncopy={(e) => controller && copySelection(e, controller, false)}
-	oncut={(e) => controller && copySelection(e, controller, true)}
+	oncopy={(e) => copy(e, false)}
+	oncut={(e) => copy(e, true)}
 	onpaste={paste}
 	ondragover={(e) => hasFiles(e) && e.preventDefault()}
 	ondrop={(e) => hasFiles(e) && e.preventDefault()}
@@ -295,8 +305,7 @@
 						page={library.page}
 						naming={library.pageId === fresh}
 						bind:opened={controller}
-						onrename={(title) =>
-							library.page && attempt(library.patch('page', library.page.id, { title }))}
+						onrename={(id, title) => attempt(library.patch('page', id, { title }))}
 						onerror={(message) => (problem = message)}
 					/>
 				{:else}

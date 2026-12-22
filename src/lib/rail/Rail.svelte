@@ -50,6 +50,8 @@
 	}
 
 	function rename(row: Row, value: string) {
+		// Escape has already closed the field, and losing the focus must not save it.
+		if (renaming !== row.id) return;
 		renaming = null;
 		const name = value.trim();
 		if (!name || name === (row.table === 'page' ? row.item.title : row.item.name)) return;
