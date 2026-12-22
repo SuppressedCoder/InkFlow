@@ -1,0 +1,245 @@
+use super::*;
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use yrs::updates::decoder::Decode;
+use yrs::{Doc, Map, ReadTxn, StateVector, Transact, Update};
+
+struct Lib {
+    core: Core,
+    dir: tempfile::TempDir,
+}
+
+fn lib() -> Lib {
+    let dir = tempfile::tempdir().unwrap();
+    Lib {
+        core: Core::open(dir.path()).unwrap(),
+        dir,
+    }
+}
+
+impl Lib {
+    fn call(&self, cmd: &str, args: Value) -> Result<Value> {
+        let request = serde_json::from_value(json!({ "cmd": cmd, "args": args })).unwrap();
+        self.core.handle(request)
+    }
+    fn ok(&self, cmd: &str, args: Value) -> Value {
+        self.call(cmd, args).unwrap()
+    }
+    fn create(&self, table: &str, fields: Value) -> String {
+        self.ok("node_create", json!({ "table": table, "fields": fields }))["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+    fn page(&self, title: &str) -> (String, String, String) {
+        let nb = self.create("notebook", json!({ "name": "Biology", "sort_key": "a0" }));
+        let sec = self.create(
+            "section",
+            json!({ "name": "Cells", "notebook_id": nb, "sort_key": "a0" }),
+        );
+        let page = self.create(
+            "page",
+            json!({ "title": title, "section_id": sec, "sort_key": "a0" }),
+        );
+        (nb, sec, page)
+    }
+}
+
+fn update_setting(key: &str) -> String {
+    let doc = Doc::new();
+    let map = doc.get_or_insert_map("objects");
+    map.insert(&mut doc.transact_mut(), key, "value");
+    let bytes = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    B64.encode(bytes)
+}
+
+fn keys(content: &Value) -> Vec<String> {
+    let doc = Doc::new();
+    let map = doc.get_or_insert_map("objects");
+    for u in content["updates"].as_array().unwrap() {
+        let bytes = B64.decode(u.as_str().unwrap()).unwrap();
+        doc.transact_mut()
+            .apply_update(Update::decode_v1(&bytes).unwrap())
+            .unwrap();
+    }
+    let txn = doc.transact();
+    let mut keys = map.keys(&txn).map(|k| k.to_string()).collect::<Vec<_>>();
+    keys.sort();
+    keys
+}
+
+#[test]
+fn tree_survives_reopening() {
+    let lib = lib();
+    let (nb, _, page) = lib.page("Mitosis");
+    let Lib { core, dir } = lib;
+    drop(core);
+    let core = Core::open(dir.path()).unwrap();
+    let tree = core.handle(Request::TreeLoad {}).unwrap();
+    assert_eq!(tree["notebook"][0]["id"], json!(nb));
+    assert_eq!(tree["page"][0]["id"], json!(page));
+    assert_eq!(tree["page"][0]["title"], json!("Mitosis"));
+}
+
+#[test]
+fn deleted_items_leave_the_tree_and_can_be_restored() {
+    let lib = lib();
+    let (_, sec, _) = lib.page("Mitosis");
+    lib.ok(
+        "node_patch",
+        json!({ "table": "section", "id": sec, "fields": { "deleted_at": 5 } }),
+    );
+    assert_eq!(lib.ok("tree_load", json!({}))["section"], json!([]));
+    assert_eq!(
+        lib.ok("search", json!({ "query": "mitosis", "limit": 5 })),
+        json!([])
+    );
+    assert_eq!(
+        lib.ok("tree_trash", json!({}))[0]["table"],
+        json!("section")
+    );
+    lib.ok(
+        "node_patch",
+        json!({ "table": "section", "id": sec, "fields": { "deleted_at": null } }),
+    );
+    assert_eq!(
+        lib.ok("search", json!({ "query": "mitosis", "limit": 5 }))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn unknown_and_missing_fields_are_rejected() {
+    let lib = lib();
+    let bad = json!({ "table": "notebook", "fields": { "sort_key": "a0", "id = '' --": 1 } });
+    assert!(matches!(
+        lib.call("node_create", bad),
+        Err(Error::Invalid(_))
+    ));
+    assert!(lib
+        .call(
+            "node_create",
+            json!({ "table": "page", "fields": { "sort_key": "a0" } })
+        )
+        .is_err());
+    let missing = json!({ "table": "page", "id": "nope", "fields": { "title": "x" } });
+    assert!(matches!(
+        lib.call("node_patch", missing),
+        Err(Error::NotFound)
+    ));
+}
+
+#[test]
+fn a_page_cannot_move_inside_its_own_subpage() {
+    let lib = lib();
+    let (_, sec, parent) = lib.page("Parent");
+    let child = lib.create(
+        "page",
+        json!({ "section_id": sec, "parent_page_id": parent, "sort_key": "a1" }),
+    );
+    let result = lib.call(
+        "node_patch",
+        json!({ "table": "page", "id": parent, "fields": { "parent_page_id": child } }),
+    );
+    assert!(matches!(result, Err(Error::Invalid(_))));
+}
+
+#[test]
+fn page_content_round_trips_and_survives_compaction() {
+    let lib = lib();
+    let (_, _, page) = lib.page("Mitosis");
+    for i in 0..COMPACT_TEST_UPDATES {
+        lib.ok(
+            "page_append",
+            json!({ "id": page, "update": update_setting(&format!("k{i:03}")) }),
+        );
+    }
+    assert_eq!(
+        keys(&lib.ok("page_load", json!({ "id": page }))).len(),
+        COMPACT_TEST_UPDATES
+    );
+    lib.ok("page_close", json!({ "id": page }));
+    let content = lib.ok("page_load", json!({ "id": page }));
+    assert_eq!(content["updates"].as_array().unwrap().len(), 1);
+    assert_eq!(keys(&content).len(), COMPACT_TEST_UPDATES);
+}
+const COMPACT_TEST_UPDATES: usize = 205;
+
+#[test]
+fn a_damaged_page_change_is_refused() {
+    let lib = lib();
+    let (_, _, page) = lib.page("Mitosis");
+    let bad = json!({ "id": page, "update": B64.encode([255u8, 255, 255, 1, 2]) });
+    assert!(lib.call("page_append", bad).is_err());
+    assert_eq!(
+        lib.ok("page_load", json!({ "id": page }))["updates"],
+        json!([])
+    );
+}
+
+#[test]
+fn search_finds_titles_and_text_and_forgets_removed_text() {
+    let lib = lib();
+    let (_, _, page) = lib.page("Cell division");
+    let put = json!({ "put": [{ "object_id": "o1", "kind": "text", "text": "Chromosomes line up during métaphase" }] });
+    lib.ok(
+        "page_append",
+        json!({ "id": page, "update": update_setting("o1"), "index": put }),
+    );
+    let hits = lib.ok("search", json!({ "query": "metaph", "limit": 5 }));
+    assert_eq!(hits[0]["object_id"], json!("o1"));
+    assert!(hits[0]["snippet"]
+        .as_str()
+        .unwrap()
+        .contains("\u{2}métaphase\u{3}"));
+    assert_eq!(
+        lib.ok("search", json!({ "query": "divis", "limit": 5 }))[0]["kind"],
+        json!("title")
+    );
+    for odd in ["\"", "AND", "* (", "", "cell\" OR"] {
+        lib.ok("search", json!({ "query": odd, "limit": 5 }));
+    }
+    lib.ok(
+        "page_append",
+        json!({ "id": page, "update": update_setting("o2"), "index": { "remove": ["o1"] } }),
+    );
+    assert_eq!(
+        lib.ok("search", json!({ "query": "metaphase", "limit": 5 })),
+        json!([])
+    );
+}
+
+#[test]
+fn identical_files_are_stored_once_and_unknown_hashes_are_refused() {
+    let lib = lib();
+    let a = lib
+        .core
+        .import_asset("a.png", "image/png", b"same bytes")
+        .unwrap();
+    let b = lib
+        .core
+        .import_asset("b.png", "image/png", b"same bytes")
+        .unwrap();
+    assert_eq!(a.hash, b.hash);
+    let (_, path) = lib.core.locate_asset(&a.hash).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), b"same bytes");
+    assert!(lib.core.locate_asset("../../inkflow.db").is_err());
+    assert!(lib
+        .core
+        .import_asset("a.exe", "application/x-msdownload", b"MZ")
+        .is_err());
+}
+
+#[test]
+fn a_library_from_a_newer_version_is_left_alone() {
+    let Lib { core, dir } = lib();
+    core.conn()
+        .pragma_update(None, "user_version", 999)
+        .unwrap();
+    drop(core);
+    assert!(Core::open(dir.path()).is_err());
+}

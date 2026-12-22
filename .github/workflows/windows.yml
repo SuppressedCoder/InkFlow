@@ -1,0 +1,39 @@
+name: Windows installer
+
+# Builds an installer to try on a Surface or other Windows PC. Download it from the
+# run's "Artifacts" section. It runs only when work lands on `latest`, because
+# Windows minutes count double on private repositories.
+on:
+  push:
+    branches: [latest]
+    paths-ignore: ['**.md', 'docs/**', 'design/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Windows installer
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: cargo test -p inkflow --lib --locked
+      - run: npm run tauri build -- --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InkFlow-Windows
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14

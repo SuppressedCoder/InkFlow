@@ -1,1 +1,47 @@
 # InkFlow
+
+A local-first study notebook. Write and draw on an infinite canvas, bring in PDFs and
+images, search everything, and ask Claude about the page you have open.
+
+InkFlow is a [Tauri 2](https://v2.tauri.app) app: a Svelte interface on a Rust core.
+Notes are stored on your computer and work without a network.
+
+## Run it
+
+You need [Node 22](https://nodejs.org), [Rust](https://rustup.rs) 1.95 or later, and
+[Tauri's system packages](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm install
+npm run app            # the desktop app
+```
+
+To work on the interface in a browser, run these in two terminals and open
+http://localhost:1420:
+
+```sh
+npm run bridge         # the Rust core over local HTTP, storing notes in .dev-data
+npm run dev
+```
+
+## Check it
+
+```sh
+npm run check && npm test
+cargo test -p inkflow-core
+```
+
+## Where things are
+
+| Path | What it holds |
+| --- | --- |
+| `src/` | The interface |
+| `src/lib/ipc.ts` | Every call the interface can make into Rust |
+| `crates/inkflow-core/` | Storage, search, and imports, with no window attached |
+| `src-tauri/` | The desktop app around the core |
+| `crates/dev-bridge/` | Serves the core to a browser during development |
+
+## How changes land
+
+Work goes into `latest` through small pull requests. `main` changes only through one
+pull request from `latest`.
