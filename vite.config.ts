@@ -12,7 +12,19 @@ for (const part of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
 	});
 }
 
+/** The app in a browser tab, from files that may be served from any folder. */
+const preview = process.argv.includes('preview') && process.argv.includes('--mode');
+const core = `${import.meta.dirname}/target/web-preview`;
+
 export default defineConfig({
+	resolve: {
+		alias: preview
+			? [
+					{ find: 'web-preview/wasm', replacement: `${core}/web_preview_bg.wasm?url` },
+					{ find: 'web-preview', replacement: `${core}/web_preview.js` }
+				]
+			: []
+	},
 	clearScreen: false,
 	server: { watch: { ignored: ['**/src-tauri/**', '**/crates/**', '**/target/**'] } },
 	build: { target: 'es2022' },
@@ -22,7 +34,11 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter({ fallback: 'index.html' })
+			adapter: adapter({ fallback: 'index.html', ...(preview && { pages: 'build-preview' }) }),
+			// Names that start with _ belong to the host of the preview.
+			...(preview && { output: { bundleStrategy: 'single' }, appDir: 'app' }),
+			// One page, drawn on the device, that works from any address.
+			router: { type: 'hash' }
 		})
 	]
 });

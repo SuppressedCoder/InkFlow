@@ -1,0 +1,21 @@
+/** What `wasm-bindgen` makes from `crates/web-preview`, which only the preview is built with. */
+declare module 'web-preview' {
+	/** Failures are thrown as JSON text, and results are JSON text too. */
+	export class Preview {
+		constructor(saved?: Uint8Array);
+		bytes(): Uint8Array;
+		invoke(request: string): string;
+		import(name: string, mime: string, data: Uint8Array): string;
+		write_page(section: string, title: string, text: string): string;
+		context(page: string, title: string, items: string, question: string): string;
+		chat_ask(page: string, question: string): string;
+		chat_answer(chat: string, text: string, model: string): string;
+		chat_forget(message: string): string;
+		static prompt(kind: 'answer' | 'cards' | 'quiz'): string;
+	}
+	export default function init(options: { module_or_path: string }): Promise<unknown>;
+}
+declare module 'web-preview/wasm' {
+	const url: string;
+	export default url;
+}

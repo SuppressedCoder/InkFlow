@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { setClaudeKey, type CoreError } from '#lib/ipc.ts';
+	import { preview, setClaudeKey, type CoreError } from '#lib/ipc.ts';
 	import { openLink } from '#lib/open-link.ts';
 
 	let { onsaved }: { onsaved: () => void } = $props();
@@ -25,32 +25,36 @@
 	}
 </script>
 
-<form onsubmit={save}>
-	<label for={id}>Claude API key</label>
-	<input
-		{id}
-		type="password"
-		autocomplete="off"
-		spellcheck="false"
-		placeholder="sk-ant-…"
-		bind:value={key}
-	/>
-	{#if problem}<p class="bad" role="alert">{problem}</p>{/if}
-	<div class="row">
-		<button type="submit" class="save" disabled={!key.trim() || checking}>
-			{checking ? 'Checking…' : 'Save key'}
-		</button>
-		<button
-			type="button"
-			class="link"
-			onclick={() => openLink('https://platform.claude.com/settings/keys')}>Get a key</button
-		>
-	</div>
-	<p>
-		The key is kept in this computer’s password store. Questions are billed to your Claude Console
-		account, usually well under a cent each.
-	</p>
-</form>
+{#if preview}
+	<p>Claude answers here when the preview is open on claude.ai and may use your Claude plan.</p>
+{:else}
+	<form onsubmit={save}>
+		<label for={id}>Claude API key</label>
+		<input
+			{id}
+			type="password"
+			autocomplete="off"
+			spellcheck="false"
+			placeholder="sk-ant-…"
+			bind:value={key}
+		/>
+		{#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+		<div class="row">
+			<button type="submit" class="save" disabled={!key.trim() || checking}>
+				{checking ? 'Checking…' : 'Save key'}
+			</button>
+			<button
+				type="button"
+				class="link"
+				onclick={() => openLink('https://platform.claude.com/settings/keys')}>Get a key</button
+			>
+		</div>
+		<p>
+			The key is kept in this computer’s password store. Questions are billed to your Claude Console
+			account, usually well under a cent each.
+		</p>
+	</form>
+{/if}
 
 <style>
 	form {

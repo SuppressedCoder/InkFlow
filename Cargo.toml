@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/inkflow-core", "crates/inkflow-mcp", "crates/inkflow-sync", "crates/dev-cloud", "crates/dev-bridge", "crates/inkflow-ai", "src-tauri"]
+members = ["crates/inkflow-core", "crates/inkflow-mcp", "crates/inkflow-sync", "crates/dev-cloud", "crates/dev-bridge", "crates/inkflow-ai", "crates/web-preview", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

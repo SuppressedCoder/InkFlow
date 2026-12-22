@@ -1,3 +1,5 @@
+//! What Claude is told in each situation.
+
 pub const SYSTEM: &str = "\
 You help a student study inside InkFlow, a notebook app. The page they have open follows in \
 <page>. Each <item> is a text box or a page of an imported PDF. Handwriting and pictures are \

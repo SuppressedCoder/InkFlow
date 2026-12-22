@@ -46,6 +46,10 @@ cargo build -p dev-bridge && npm run test:ui   # needs `npx playwright install c
 
 See [docs/sync.md](docs/sync.md). Its tests need Postgres; `.github/workflows/checks.yml` shows how.
 
+## Preview it in a browser
+
+See [docs/preview.md](docs/preview.md).
+
 ## Release it
 
 See [docs/releasing.md](docs/releasing.md).

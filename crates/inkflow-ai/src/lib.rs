@@ -1,11 +1,9 @@
 //! Asking Claude about a page. The UI sends a question; this crate gathers the page's
 //! text, talks to the Claude API, and reports the answer as it is written.
 
-mod context;
 mod error;
 mod make;
 mod models;
-mod prompt;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -19,12 +17,12 @@ use anthropic::types::beta::messages::{
 use anthropic::types::models::ModelListParams;
 use anthropic::{Client, ClientBuilder};
 use inkflow_core::chats::{self, Chat, Message};
-use inkflow_core::{settings, Core};
+use inkflow_core::{context, prompt, settings, Core};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
-pub use context::Item;
 pub use error::Error;
+pub use inkflow_core::context::Item;
 pub use inkflow_core::KeyStore;
 pub use make::{CardDraft, Make, Question, QuizDraft};
 pub use models::Tier;

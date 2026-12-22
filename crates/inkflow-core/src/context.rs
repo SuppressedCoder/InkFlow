@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
-use inkflow_core::{search, Core};
 use serde::Deserialize;
 
-use crate::error::Error;
+use crate::error::Result;
+use crate::{search, Core};
 
 /// About 60,000 tokens. Longer pages, such as an imported textbook, are cut down to the
 /// parts that fit the question, which also keeps requests at the lower price.
@@ -34,7 +34,7 @@ pub fn page_context(
     title: &str,
     items: &[Item],
     question: &str,
-) -> Result<String, Error> {
+) -> Result<String> {
     let conn = core.conn();
     let texts: HashMap<String, String> = search::page_text(&conn, page_id)?
         .into_iter()

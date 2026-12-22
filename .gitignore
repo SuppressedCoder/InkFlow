@@ -163,6 +163,7 @@ src-tauri/gen/
 
 # App build output
 build/
+build-preview/
 static/pdfjs/
 test-results/
 playwright-report/

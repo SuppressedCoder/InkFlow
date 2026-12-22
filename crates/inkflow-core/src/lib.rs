@@ -7,8 +7,10 @@ pub mod cards;
 pub mod chats;
 pub mod clock;
 pub mod compose;
+pub mod context;
 pub mod error;
 pub mod pages;
+pub mod prompt;
 pub mod search;
 pub mod settings;
 pub mod study;
@@ -176,10 +178,30 @@ impl Core {
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
         let root = root.into();
         std::fs::create_dir_all(root.join("assets"))?;
-        let mut conn = Connection::open(root.join("inkflow.db"))?;
+        let conn = Connection::open(root.join("inkflow.db"))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Self::with_connection(conn, root)
+    }
+
+    /// A library that is gone when the program ends, for the preview in a browser. It has
+    /// no folder to keep files in.
+    /// `saved` is what [`Core::bytes`] gave earlier.
+    pub fn in_memory(saved: Option<&[u8]>) -> Result<Self> {
+        let mut conn = Connection::open_in_memory()?;
+        if let Some(saved) = saved {
+            conn.deserialize_read_exact("main", saved, saved.len(), false)?;
+        }
+        Self::with_connection(conn, PathBuf::new())
+    }
+
+    /// The whole library except its files.
+    pub fn bytes(&self) -> Result<Vec<u8>> {
+        Ok(self.conn().serialize("main")?.to_vec())
+    }
+
+    fn with_connection(mut conn: Connection, root: PathBuf) -> Result<Self> {
         migrate(&mut conn)?;
         let device = device_id(&conn)?;
         let clock = Clock::new(device);

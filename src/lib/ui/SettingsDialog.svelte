@@ -2,7 +2,7 @@
 	import ClaudeApp from '#lib/claude/ClaudeApp.svelte';
 	import { monthStart } from '#lib/claude/page.ts';
 	import KeyForm from '#lib/claude/KeyForm.svelte';
-	import { call, hasClaudeKey, setClaudeKey } from '#lib/ipc.ts';
+	import { call, hasClaudeKey, preview, setClaudeKey, startOver } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { sync } from '#lib/sync.svelte.ts';
 	import { updates } from '#lib/updates.svelte.ts';
@@ -90,22 +90,26 @@
 				When you ask a question, the text of the open page and a picture of what is on screen are
 				sent to Claude. Nothing is sent at other times.
 			</p>
-			<div class="line">
-				<label for="cap">Monthly limit</label>
-				<select
-					id="cap"
-					value={String(settings.get('ai.cap'))}
-					onchange={(e) => {
-						const { value } = e.currentTarget;
-						settings.set('ai.cap', value === 'none' ? 'none' : Number(value));
-					}}
-				>
-					{#each CAPS as cap (cap)}<option value={String(cap)}>${cap}</option>{/each}
-					<option value="none">No limit</option>
-				</select>
-				<span>About ${spent.toFixed(2)} used this month</span>
-			</div>
-			{#if hasKey}
+			{#if !preview}
+				<div class="line">
+					<label for="cap">Monthly limit</label>
+					<select
+						id="cap"
+						value={String(settings.get('ai.cap'))}
+						onchange={(e) => {
+							const { value } = e.currentTarget;
+							settings.set('ai.cap', value === 'none' ? 'none' : Number(value));
+						}}
+					>
+						{#each CAPS as cap (cap)}<option value={String(cap)}>${cap}</option>{/each}
+						<option value="none">No limit</option>
+					</select>
+					<span>About ${spent.toFixed(2)} used this month</span>
+				</div>
+			{/if}
+			{#if hasKey && preview}
+				<p>Questions in this preview use your own Claude plan.</p>
+			{:else if hasKey}
 				<div class="line">
 					<span>Your API key is saved on this computer.</span>
 					<button class="plain" onclick={() => attempt(setClaudeKey(null).then(load))}>
@@ -122,6 +126,18 @@
 		<section>
 			<h3>Sync</h3>
 			<SyncSettings status={sync.status} />
+		</section>
+	{/if}
+	{#if preview}
+		<section>
+			<h3>This preview</h3>
+			<p>
+				Notes you write here stay in this browser. Sync, updates, and the connection to the Claude
+				app are only in the desktop app.
+			</p>
+			<button class="plain" onclick={() => attempt(startOver())}>
+				Delete my changes and start over
+			</button>
 		</section>
 	{/if}
 	{#if updates.version}

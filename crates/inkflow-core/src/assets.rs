@@ -46,6 +46,14 @@ pub fn import(
     mime: &str,
     data: &[u8],
 ) -> Result<Asset> {
+    // Checked first, so that a refused file leaves nothing behind.
+    check(name, mime, data)?;
+    store(root, data)?;
+    register(conn, name, mime, data)
+}
+
+/// Refuses files that a page can't show.
+fn check(name: &str, mime: &str, data: &[u8]) -> Result<()> {
     if !MIME_TYPES.contains(&mime) {
         return Err(Error::Invalid(format!(
             "InkFlow can't import {name} yet. PDFs and images work."
@@ -54,7 +62,13 @@ pub fn import(
     if data.is_empty() {
         return Err(Error::Invalid(format!("{name} is empty.")));
     }
-    let hash = store(root, data)?;
+    Ok(())
+}
+
+/// Remembers a file whose content is kept somewhere else than in the asset folder.
+pub fn register(conn: &Connection, name: &str, mime: &str, data: &[u8]) -> Result<Asset> {
+    check(name, mime, data)?;
+    let hash = hash_of(data);
     conn.execute(
         "INSERT OR IGNORE INTO asset (hash, mime, name, bytes, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![hash, mime, name, data.len() as i64, now_ms()],
@@ -62,12 +76,14 @@ pub fn import(
     get(conn, &hash)
 }
 
+fn hash_of(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Puts a file in the asset folder and returns its hash.
 pub fn store(root: &Path, data: &[u8]) -> Result<String> {
-    let hash = Sha256::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>();
+    let hash = hash_of(data);
     let path = path_for(root, &hash);
     if !path.exists() {
         let dir = path.parent().unwrap_or(root);

@@ -1,0 +1,141 @@
+/** Asks Claude through claude.ai, on the plan of whoever has the preview open. */
+import { Preview } from 'web-preview';
+import type { Ask, AskEvent, CardDraft, ChatMessage, Make, QuizDraft } from '#lib/ipc.ts';
+
+interface Options {
+	modelTier?: 'default' | 'complex';
+	images?: Blob[];
+	signal?: AbortSignal;
+	cache?: false;
+	onText?: (part: { text: string; delta: string }) => void;
+}
+type Turn = { role: 'user' | 'assistant'; content: string };
+interface Sample {
+	(input: Turn[], options: Options): Promise<{ text: string; truncated: boolean }>;
+	json(input: string, options: Options): Promise<unknown>;
+}
+type Host = { use(name: 'sample'): Promise<Sample | null> };
+
+/** Null where the page isn't shown by claude.ai, or Claude isn't allowed there. */
+const sample: Promise<Sample | null> =
+	(globalThis as { claude?: Host }).claude?.use('sample').catch(() => null) ?? Promise.resolve(null);
+
+/** The host can take a minute to say no, so an answer that takes long counts as one. */
+export const canAsk = (): Promise<boolean> =>
+	Promise.race([
+		sample.then((s) => s !== null),
+		new Promise<boolean>((resolve) => setTimeout(resolve, 8000, false))
+	]);
+
+const MOST_TURNS = 12;
+const running = new Map<string, AbortController>();
+export const stop = (page: string) => running.get(page)?.abort();
+
+function explain(e: unknown): { kind: string; message: string } {
+	const { code, message } = (e ?? {}) as { code?: string; message?: string };
+	if (code === 'not_granted') return { kind: 'ai_off', message: 'Allow this page to ask Claude, then try again.' };
+	if (code === 'rate_limited') return { kind: 'ai_busy', message: 'Your Claude plan has reached its limit for now. Try again later.' };
+	return { kind: 'ai', message: message ?? 'Claude couldn’t answer. Try again.' };
+}
+
+async function ready(): Promise<Sample> {
+	const found = await sample;
+	if (!found) throw { kind: 'ai_off', message: 'Claude can only be asked when this preview is open on claude.ai.' };
+	return found;
+}
+
+function picture(base64: string | undefined): Blob[] | undefined {
+	if (!base64) return undefined;
+	const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+	return [new Blob([bytes], { type: 'image/jpeg' })];
+}
+
+const about = (selection: string | undefined) =>
+	selection === undefined
+		? ''
+		: `This is about what the student has selected. The image, if any, shows only the selection.\n<selection>\n${selection}\n</selection>\n\n`;
+
+export async function ask(core: Preview, ask: Ask, emit: (event: AskEvent) => void): Promise<void> {
+	const claude = await ready();
+	const question = ask.question.trim();
+	const context = JSON.parse(core.context(ask.page_id, ask.title, JSON.stringify(ask.items), question)) as string;
+	const { chat, before, asked } = JSON.parse(core.chat_ask(ask.page_id, question)) as {
+		chat: string;
+		before: ChatMessage[];
+		asked: ChatMessage;
+	};
+	emit({ type: 'started', question: asked });
+	const model = ask.tier === 'best' ? 'claude-opus-5-6' : '';
+	emit({ type: 'model', model });
+	const turns: Turn[] = [
+		{ role: 'user', content: `${Preview.prompt('answer')}\n\n${context}` },
+		{ role: 'assistant', content: 'I have read the page.' },
+		...before.slice(-MOST_TURNS).map(({ role, content }) => ({ role, content })),
+		{ role: 'user', content: about(ask.selection) + question }
+	];
+	const control = new AbortController();
+	running.set(ask.page_id, control);
+	let written = '';
+	try {
+		const done = await claude(turns, {
+			modelTier: ask.tier === 'best' ? 'complex' : 'default',
+			images: picture(ask.image),
+			signal: control.signal,
+			cache: false,
+			onText: ({ text }) => {
+				// The host says "Thinking..." until the first words arrive.
+				if (!text.startsWith(written) || text === 'Thinking...') return;
+				emit({ type: 'text', text: text.slice(written.length) });
+				written = text;
+			}
+		});
+		written = done.text;
+	} catch (e) {
+		if (!control.signal.aborted || !written) {
+			core.chat_forget(asked.id);
+			throw control.signal.aborted ? { kind: 'ai_empty', message: 'Stopped.' } : explain(e);
+		}
+	} finally {
+		running.delete(ask.page_id);
+	}
+	emit({ type: 'done', answer: JSON.parse(core.chat_answer(chat, written.trim(), model)), cost: 0 });
+}
+
+const SHAPES = {
+	cards: '{"cards": [{"front": string, "back": string, "source": string}]}',
+	quiz: '{"title": string, "questions": [{"question": string, "choices": string[], "answer": string, "why": string, "source": string}]}'
+};
+
+async function make<T>(core: Preview, kind: 'cards' | 'quiz', make: Make): Promise<T> {
+	const claude = await ready();
+	const context = JSON.parse(
+		core.context(make.page_id, make.title, JSON.stringify(make.items), make.selection ?? make.title)
+	) as string;
+	const known = make.existing.length
+		? `\n\nThe page already has these cards, so make others:\n${make.existing.map((c) => `- ${c}\n`).join('')}`
+		: '';
+	const prompt = `${Preview.prompt(kind)}${known}\n\n${context}\n\n${about(make.selection)}Answer only with JSON of this shape: ${SHAPES[kind]}`;
+	try {
+		return (await claude.json(prompt, { images: picture(make.image), cache: false })) as T;
+	} catch (e) {
+		throw explain(e);
+	}
+}
+
+/** The whole id of the object Claude cites, because it only sees the start of each. */
+const source = (from: Make, short: string) =>
+	(short && from.items.find((item) => item.id.startsWith(short.replace(/[[\]]/g, '')))?.id) || '';
+
+export async function makeCards(core: Preview, from: Make): Promise<CardDraft[]> {
+	const { cards } = await make<{ cards: CardDraft[] }>(core, 'cards', from);
+	const good = cards.filter((c) => c.front.trim() && c.back.trim());
+	if (!good.length) throw { kind: 'ai_empty', message: 'Claude found nothing on this page to make cards from.' };
+	return good.map((card) => ({ ...card, source: source(from, card.source) }));
+}
+
+export async function makeQuiz(core: Preview, from: Make): Promise<QuizDraft> {
+	const { title, questions } = await make<QuizDraft>(core, 'quiz', from);
+	const good = questions.filter((q) => !q.choices.length || q.choices.includes(q.answer));
+	if (!good.length) throw { kind: 'ai_empty', message: 'Claude found nothing on this page to ask about.' };
+	return { title, questions: good.map((q) => ({ ...q, source: source(from, q.source) })) };
+}
