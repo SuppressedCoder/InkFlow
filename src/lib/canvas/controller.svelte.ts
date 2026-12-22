@@ -66,6 +66,9 @@ type Gesture =
 	| { kind: 'pan'; last: Point }
 	| { kind: 'click'; from: Point; start: PointerEvent };
 
+/** Which questions show their clean copy, for when a page is opened again. */
+const editedOn = new Map<string, ReadonlySet<string>>();
+
 const HOME: Camera = { x: -72, y: -56, z: 1 };
 const ERASER_RADIUS = 9;
 /** Up to this many strokes keep their thickness on screen while a side is pulled. */
@@ -144,6 +147,8 @@ export class PageController {
 		this.scene = new Scene(page);
 		this.scene.dark = settings.dark;
 		this.tiles = new TileCache(this.scene);
+		this.edited = editedOn.get(pageId) ?? this.edited;
+		this.veil();
 		page.onchange = (ids) => this.contentChanged(ids);
 		const undoChanged = () => {
 			this.canUndo = page.undo.canUndo();
@@ -247,7 +252,7 @@ export class PageController {
 		if (this.pen.path) this.drawPath(context, this.pen.path);
 		if (!this.shift) return;
 		const { shift } = this;
-		const inks = this.selectedInks.map(([, ink]) => ink);
+		const inks = this.selectedInks.filter(([id]) => !this.scene.veiled.has(id)).map(([, ink]) => ink);
 		// Many strokes are stretched as pictures while they move, which is quicker.
 		const exact = shift.sx !== shift.sy && inks.length <= MOST_EXACT;
 		if (!exact) {
@@ -291,6 +296,10 @@ export class PageController {
 			});
 		}
 		if (placed) this.placedStale = true;
+		if (this.edited.size > 0) {
+			this.showNewWork(ids);
+			this.veil();
+		}
 		if ([...this.selection].some((id) => !this.scene.get(id))) {
 			this.select([...this.selection].filter((id) => this.scene.get(id)));
 		} else if (this.selection.size > 0) this.measureSelection();
@@ -927,6 +936,48 @@ export class PageController {
 			found[this.partOf(q, id)]?.push(object.t === 'text' ? id + plainText(object.body) : id);
 		}
 		return found.map((ids) => (ids.length > 0 ? digest(ids.sort().join('\n')) : ''));
+	}
+
+	/** Questions that show Claude's clean copy instead of the work itself. */
+	edited = $state.raw<ReadonlySet<string>>(new Set());
+
+	/** Switches a question between Raw and Edited. The work itself never changes. */
+	showEdited(id: string, edited: boolean): void {
+		const next = new Set(this.edited);
+		if (edited) next.add(id);
+		else next.delete(id);
+		this.edited = next;
+		editedOn.set(this.pageId, next);
+		this.veil();
+		this.redraw();
+	}
+
+	/** Hides the work that a clean copy is shown for. */
+	private veil(): void {
+		const { scene } = this;
+		const veiled = new Set<string>();
+		for (const id of this.edited) {
+			const q = scene.get(id);
+			if (q?.t !== 'question') continue;
+			for (const [work] of this.workOn(q)) if (q.parts[this.partOf(q, work)]?.tidy) veiled.add(work);
+		}
+		const before = scene.veiled;
+		const changed = [...before, ...veiled].filter((id) => before.has(id) !== veiled.has(id));
+		if (changed.length === 0) return;
+		scene.veiled = veiled;
+		this.placedStale = true;
+		for (const id of changed) if (scene.get(id)?.t === 'ink') this.tiles.invalidate(scene.bounds(id)!);
+	}
+
+	/** Goes back to Raw where someone writes on a clean copy, or they wouldn't see it. */
+	private showNewWork(ids: Set<string>): void {
+		for (const id of this.edited) {
+			const q = this.scene.get(id);
+			if (q?.t !== 'question') continue;
+			const isNew = ([work]: [string, PageObject]) =>
+				ids.has(work) && !this.scene.veiled.has(work) && !!q.parts[this.partOf(q, work)]?.tidy;
+			if (this.workOn(q).some(isNew)) this.showEdited(id, false);
+		}
 	}
 
 	/** Makes an answer space taller when what was just written gets near its end. */

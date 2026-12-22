@@ -8,7 +8,7 @@
 	import Problem from '#lib/study/Problem.svelte';
 	import Figure from './Figure.svelte';
 	import { blocks, LETTERS, score, showLabel, type QuestionObject } from './question.ts';
-	import { check, working } from './work.svelte.ts';
+	import { check, tidy, working } from './work.svelte.ts';
 
 	let {
 		id = '',
@@ -41,9 +41,14 @@
 	const state = $derived(working.get(id));
 	const total = $derived(score(object));
 	const checked = $derived(object.parts.some((part) => part.marks));
-	const keys = $derived(checked && controller ? controller.workKeys(object) : []);
+	const copied = $derived(object.parts.some((part) => part.tidy));
+	const edited = $derived(copied && !!controller?.edited.has(id));
+	const keys = $derived((checked || copied) && controller ? controller.workKeys(object) : []);
 	/** Whether the work has changed since Claude looked at it. */
 	const changed = $derived(object.parts.map((part, i) => !!part.marks && !!controller && part.marks.of !== keys[i]));
+	/** Whether the work has changed since the clean copy was made. */
+	const old = $derived(copied && !!controller && object.parts.some((part, i) => (part.tidy?.of ?? '') !== keys[i]));
+	const again = () => controller && (state?.job === 'tidy' ? tidy : check)(controller, id);
 	const toggle = (at: number) =>
 		controller?.changeQuestion(id, (q) => ({
 			...q,
@@ -62,6 +67,16 @@
 	<header style={tall('head')}>
 		<strong>Question {object.number}</strong>
 		<span>{details}</span>
+		{#if copied}
+			<div class="views" data-ui role="group" aria-label="View">
+				<button aria-pressed={!edited} title="Your own handwriting" onclick={() => controller?.showEdited(id, false)}>
+					Raw
+				</button>
+				<button aria-pressed={edited} title="Claude's clean copy" onclick={() => controller?.showEdited(id, true)}>
+					Edited
+				</button>
+			</div>
+		{/if}
 	</header>
 	<div class="text" data-block="stem" style={tall('stem')}>
 		<Answer text={object.stem} />
@@ -119,7 +134,12 @@
 				style={tall(`answer${i}`)}
 				role="group"
 				aria-label={part.label ? `Answer to part ${part.label}` : 'Answer'}
-			></div>
+			>
+				{#if edited && part.tidy}{@render copy(part.tidy)}{/if}
+			</div>
+			{#if !controller && part.tidy}
+				<div class="space" data-block="tidy{i}">{@render copy(part.tidy)}</div>
+			{/if}
 			{#if part.marks}
 				{const { points, comment, unsure } = $derived(part.marks)}
 				<div
@@ -164,21 +184,38 @@
 			<button
 				data-ui
 				class={{ main: !checked || changed.some(Boolean) }}
-				disabled={state?.busy}
+				disabled={state?.busy || !controller}
 				onclick={() => controller && check(controller, id)}
 			>
-				{state?.busy ? 'Checking…' : checked ? 'Check again' : 'Check my work'}
+				{state?.busy && state.job === 'check' ? 'Checking…' : checked ? 'Check again' : 'Check my work'}
+			</button>
+			<button
+				data-ui
+				class={{ main: old && edited }}
+				title="Makes a clean typed copy. Your handwriting stays as it is."
+				disabled={state?.busy || !controller}
+				onclick={() => controller && tidy(controller, id)}
+			>
+				{state?.busy && state.job === 'tidy' ? 'Tidying…' : copied ? 'Tidy again' : 'Tidy up'}
 			</button>
 			{#if total}<strong>{total[0]} of {total[1]} points</strong>{/if}
-			{#if checked}<span>Practice feedback from Claude, which can misread or misjudge.</span>{/if}
+			{#if old}<span>Edited is out of date. Your work has changed since.</span>
+			{:else if checked}<span>Practice feedback from Claude, which can misread or misjudge.</span>{/if}
 		</footer>
 		{#if state?.problem}
 			<div class="problem" data-ui>
-				<Problem problem={state.problem} onretry={() => controller && check(controller, id)} />
+				<Problem problem={state.problem} onretry={again} />
 			</div>
 		{/if}
 	{/if}
 </section>
+
+{#snippet copy({ text, unsure }: { text: string; unsure: string })}
+	<div class="copy">
+		<Answer {text} />
+		{#if unsure}<div class="unsure"><Answer text="Hard to read: {unsure}" /></div>{/if}
+	</div>
+{/snippet}
 
 <style>
 	.question {
@@ -285,6 +322,37 @@
 		border: 1px solid var(--line);
 		border-radius: 3px;
 		background: var(--paper);
+	}
+	.copy {
+		padding: 12px 16px;
+		font-size: 16px;
+		line-height: 1.55;
+	}
+	.copy .unsure {
+		margin-top: 8px;
+		color: var(--ink-soft);
+		font-size: 13px;
+	}
+	.views {
+		display: flex;
+		align-self: center;
+		margin-left: auto;
+		padding: 2px;
+		border-radius: 8px;
+		background: var(--hover);
+	}
+	.views button {
+		height: 24px;
+		padding: 0 10px;
+		border-radius: 6px;
+		color: var(--ink-soft);
+		font-size: 13px;
+		font-weight: 550;
+	}
+	.views button[aria-pressed='true'] {
+		background: var(--raised);
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
+		color: var(--ink);
 	}
 	.marks {
 		padding: 10px 20px 4px;

@@ -44,3 +44,11 @@ export const MARKS = {
 		{ points: points(true, false), comment: 'You differentiated $h^3$ but forgot the chain rule.', unsure: 'the exponent, read as 3' }
 	]
 };
+
+/** A clean copy of the work on `CONE`, with its mistake kept. */
+export const COPY = {
+	parts: [
+		{ text: '$$V = \\frac{1}{3}\\pi r^2 h$$\n\n$$r = \\frac{h}{3}$$\n\n$$V = \\frac{\\pi}{27}h^3$$', unsure: '' },
+		{ text: 'made up', unsure: '' }
+	]
+};

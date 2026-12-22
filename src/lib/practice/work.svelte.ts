@@ -5,7 +5,7 @@ import { grow, union } from '#lib/canvas/geometry.ts';
 import { plainText, type PageObject } from '#lib/canvas/page-doc.ts';
 import { inkPath, OPACITY } from '#lib/canvas/stroke.ts';
 import { monthStart } from '#lib/claude/page.ts';
-import { assetUrl, checkWork, CoreError, type Work } from '#lib/ipc.ts';
+import { assetUrl, checkWork, CoreError, tidyWork, type OnWork, type Work } from '#lib/ipc.ts';
 import { measured } from './measure.ts';
 import { answerArea, type Part, type QuestionObject } from './question.ts';
 
@@ -13,7 +13,8 @@ import { answerArea, type Part, type QuestionObject } from './question.ts';
 const MAX_SIDE = 1500;
 
 /** What Claude is doing to a question, or why it couldn't. Kept while the question is off screen. */
-export const working = new SvelteMap<string, { busy: boolean; problem: CoreError | null }>();
+export const working = new SvelteMap<string, { job: Job; busy: boolean; problem: CoreError | null }>();
+type Job = 'check' | 'tidy';
 
 type Found = [id: string, object: PageObject][];
 
@@ -65,21 +66,22 @@ const typed = (work: Found) =>
 
 /** Has Claude look at the work on a question, then changes each part by what it found. */
 async function run<T>(
+	job: Job,
 	controller: PageController,
 	id: string,
-	ask: (request: Parameters<typeof checkWork>[0]) => Promise<{ parts: T[] }>,
+	ask: (request: OnWork) => Promise<{ parts: T[] }>,
 	change: (part: Part, found: T, key: string) => Part
-): Promise<void> {
+): Promise<boolean> {
 	const { scene, page } = controller;
 	const q = scene.get(id);
-	if (q?.t !== 'question' || working.get(id)?.busy) return;
+	if (q?.t !== 'question' || working.get(id)?.busy) return false;
 	const keys = controller.workKeys(q);
 	if (keys.every((key) => !key)) {
 		const problem = new CoreError('empty', 'Write your work in the boxes first, by hand or typed.');
-		working.set(id, { busy: false, problem });
-		return;
+		working.set(id, { job, busy: false, problem });
+		return false;
 	}
-	working.set(id, { busy: true, problem: null });
+	working.set(id, { job, busy: true, problem: null });
 	try {
 		const answers: Work['answers'] = [];
 		const images: string[] = [];
@@ -104,11 +106,20 @@ async function run<T>(
 			parts: now.parts.map((part, i) => change(part, parts[i]!, keys[i]!))
 		});
 		const { heights } = await measured(changed(q));
+		const roomy = (part: Part, i: number) => ({
+			...part,
+			space: part.tidy ? Math.max(part.space, (heights[`tidy${i}`] ?? 0) + 2) : part.space
+		});
 		// Someone may have gone on writing meanwhile, so this starts from the question as it is now.
-		controller.changeQuestion(id, (now) => ({ ...changed(now), heights: { ...heights, ...firstOf(now) } }));
+		controller.changeQuestion(id, (now) => {
+			const { parts, ...rest } = changed(now);
+			return { ...rest, parts: parts.map(roomy), heights: { ...heights, ...firstOf(now) } };
+		});
 		working.delete(id);
+		return true;
 	} catch (e) {
-		working.set(id, { busy: false, problem: e as CoreError });
+		working.set(id, { job, busy: false, problem: e as CoreError });
+		return false;
 	}
 }
 
@@ -119,5 +130,16 @@ const firstOf = ({ heights }: QuestionObject) =>
 /** Scores the work and writes the feedback under each part. */
 export const check = (controller: PageController, id: string) =>
 	controller.page.hold(
-		run(controller, id, checkWork, (part, marks, of) => ({ ...part, marks: { ...marks, of } }))
+		run('check', controller, id, checkWork, (part, marks, of) => ({ ...part, marks: { ...marks, of } }))
+	);
+
+/** Makes a clean copy of the work and shows it. The work itself stays as it is, one press away. */
+export const tidy = (controller: PageController, id: string) =>
+	controller.page.hold(
+		run('tidy', controller, id, tidyWork, (part, copy, of) => ({
+			...part,
+			tidy: copy.text ? { ...copy, of } : undefined
+		})).then((done) => {
+			if (done) controller.showEdited(id, true);
+		})
 	);

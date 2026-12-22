@@ -1,5 +1,5 @@
 import type { Rect } from '#lib/canvas/geometry.ts';
-import type { ExamPart, ExamQuestion, PartMarks } from '#lib/ipc.ts';
+import type { ExamPart, ExamQuestion, PartMarks, TidyPart } from '#lib/ipc.ts';
 
 /** A part of a free-response question with the space to answer it in. */
 export interface Part extends ExamPart {
@@ -7,6 +7,8 @@ export interface Part extends ExamPart {
 	space: number;
 	/** Claude's feedback, and what the work was when it was given. */
 	marks?: PartMarks & { of: string };
+	/** Claude's clean copy of the work, and what the work was when it was made. */
+	tidy?: TidyPart & { of: string };
 	/** Whether the worked answer is shown. */
 	open?: boolean;
 }
@@ -125,9 +127,14 @@ export function digest(text: string): string {
 	return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
 
-/** Everything a question asks, for search and for Claude. It leaves the answers out. */
+/**
+ * Everything a question asks, for search and for Claude. It leaves out the right answers, but
+ * has the clean copy of the work, so that handwriting can be found.
+ */
 export function questionText(q: QuestionObject): string {
 	const choices = q.choices.map((choice, i) => `(${LETTERS[i]}) ${choice}`);
-	const parts = q.parts.map((part) => `${showLabel(part.label)} ${part.prompt}`.trim());
+	const parts = q.parts.map((part) =>
+		[`${showLabel(part.label)} ${part.prompt}`.trim(), part.tidy?.text].filter(Boolean).join('\n')
+	);
 	return [q.stem, ...choices, ...parts].filter(Boolean).join('\n');
 }

@@ -17,7 +17,8 @@ run('npx', 'vite', 'build', '--mode', 'preview');
 const page = 'build-preview/index.html';
 const ABOUT =
 	'InkFlow, a notebook for studying, running in the browser with sample notes. Write and draw on an ' +
-	'infinite page, add PDFs and pictures, search, study flashcards and quizzes, and ask Claude about a page.';
+	'infinite page, add PDFs and pictures, search, study flashcards and quizzes, ' +
+	'practice exam-style questions and have the work checked, and ask Claude about a page.';
 const html = readFileSync(page, 'utf8')
 	.replace(/(["'])\/(app|favicon)/g, '$1./$2')
 	.replace('</title>', `</title>\n\t\t<meta name="claude:search" content="${ABOUT}">`);

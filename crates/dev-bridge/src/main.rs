@@ -200,6 +200,13 @@ async fn ai_check_work(
     ai.check_work(make).await.map(Json).map_err(AiFailure)
 }
 
+async fn ai_tidy_work(
+    State(ai): State<Arc<Ai>>,
+    Json(make): Json<OnWork>,
+) -> Result<Json<exam::Tidied>, AiFailure> {
+    ai.tidy_work(make).await.map(Json).map_err(AiFailure)
+}
+
 async fn ai_stop(State(ai): State<Arc<Ai>>, Json(page): Json<String>) -> Json<()> {
     ai.stop(&page);
     Json(())
@@ -249,6 +256,7 @@ async fn serve(root: String, port: u16) -> Result<(), Box<dyn std::error::Error>
         .route("/ai/read_math", post(ai_read_math))
         .route("/ai/make_practice", post(ai_make_practice))
         .route("/ai/check_work", post(ai_check_work))
+        .route("/ai/tidy_work", post(ai_tidy_work))
         .route("/ai/has_key", post(ai_has_key))
         .route("/ai/set_key", post(ai_set_key))
         .with_state(Arc::new(ai));

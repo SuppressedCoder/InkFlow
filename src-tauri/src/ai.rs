@@ -81,6 +81,11 @@ pub async fn ai_check_work(ai: State<'_, SharedAi>, make: OnWork) -> Result<exam
 }
 
 #[tauri::command]
+pub async fn ai_tidy_work(ai: State<'_, SharedAi>, make: OnWork) -> Result<exam::Tidied, Error> {
+    ai.tidy_work(make).await
+}
+
+#[tauri::command]
 pub fn ai_stop(ai: State<'_, SharedAi>, page: String) {
     ai.stop(&page);
 }

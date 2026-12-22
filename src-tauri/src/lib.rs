@@ -180,6 +180,7 @@ pub fn run() {
             ai::ai_read_math,
             ai::ai_make_practice,
             ai::ai_check_work,
+            ai::ai_tidy_work,
             ai::ai_has_key,
             ai::ai_set_key,
             claude_app::connect_claude_app,

@@ -115,6 +115,8 @@ async function askClaude(core: Preview, name: string, body: unknown): Promise<Re
 			return Response.json(await claude.makePractice(core, body as Practice));
 		case 'check_work':
 			return Response.json(await claude.checkWork(body as OnWork));
+		case 'tidy_work':
+			return Response.json(await claude.tidyWork(body as OnWork));
 		case 'ask':
 			return new Response(
 				new ReadableStream<Uint8Array>({

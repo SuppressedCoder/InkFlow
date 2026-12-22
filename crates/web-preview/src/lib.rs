@@ -118,6 +118,20 @@ impl Preview {
         })())
     }
 
+    /// Everything to ask Claude for a clean copy of an answer. `work` is an [`exam::Work`].
+    pub fn tidy_prompt(work: &str) -> Result<String, String> {
+        let work = serde_json::from_str::<exam::Work>(work).map_err(Error::from);
+        answer(work.map(|w| shaped(exam::TIDIER, &w.tidy_prompt(), &exam::tidy_schema())))
+    }
+
+    /// Checks the copy that Claude returned. Null if it can't be used.
+    pub fn tidied(work: &str, reply: &str) -> Result<String, String> {
+        answer((|| {
+            let tidied = serde_json::from_str(reply)?;
+            Ok(exam::clean_tidied(tidied, &serde_json::from_str(work)?))
+        })())
+    }
+
     /// What Claude is told when it answers questions, makes cards or a quiz, or reads math.
     pub fn prompt(kind: &str) -> String {
         match kind {

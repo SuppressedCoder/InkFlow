@@ -1,6 +1,6 @@
 /** Asks Claude through claude.ai, on the plan of whoever has the preview open. */
 import { Preview } from 'web-preview';
-import type { Ask, AskEvent, CardDraft, ChatMessage, ExamSet, HandMath, Make, OnWork, PartMarks, Practice, QuizDraft } from '#lib/ipc.ts';
+import type { Ask, AskEvent, CardDraft, ChatMessage, ExamSet, HandMath, Make, OnWork, PartMarks, Practice, QuizDraft, TidyPart } from '#lib/ipc.ts';
 
 interface Options {
 	modelTier?: 'default' | 'complex';
@@ -150,6 +150,14 @@ export async function checkWork(from: OnWork): Promise<{ parts: PartMarks[] }> {
 	const marks = JSON.parse(Preview.check_marks(work, JSON.stringify(reply))) as { parts: PartMarks[] } | null;
 	if (!marks) throw { kind: 'ai_empty', message: 'Claude’s score didn’t fit the rubric. Try once more.' };
 	return marks;
+}
+
+export async function tidyWork(from: OnWork): Promise<{ parts: TidyPart[] }> {
+	const work = JSON.stringify(from.work);
+	const reply = await askJson(JSON.parse(Preview.tidy_prompt(work)) as string, from);
+	const tidied = JSON.parse(Preview.tidied(work, JSON.stringify(reply))) as { parts: TidyPart[] } | null;
+	if (!tidied) throw { kind: 'ai_empty', message: 'Claude couldn’t read this work. Try once more.' };
+	return tidied;
 }
 
 const mend = (text: string) => Preview.mend_latex(text);
