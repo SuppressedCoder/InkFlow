@@ -1,32 +1,30 @@
 //! Keeps one person's devices the same. Every change is stored on this device first; this
 //! crate sends it on and fetches what other devices sent, whenever there is a connection.
 
+#[cfg(not(target_family = "wasm"))]
 mod link;
 mod remote;
 
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+/// Where files are, how to wait, and how the link from the mail comes back. A computer and
+/// a browser tab each have their own way.
+#[cfg_attr(not(target_family = "wasm"), path = "computer.rs")]
+#[cfg_attr(target_family = "wasm", path = "browser.rs")]
+mod place;
+
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
 
 use inkflow_core::clock::now_ms;
 use inkflow_core::sync::{self, Changes};
-use inkflow_core::{assets, Core, KeyStore};
+use inkflow_core::{Core, KeyStore};
 use serde::ser::{SerializeStruct, Serializer};
 use serde::Serialize;
 use tokio::sync::{broadcast, Mutex, MutexGuard, Notify};
-use tokio::task::JoinHandle;
 
+#[cfg(target_family = "wasm")]
+pub use place::Shelf;
 pub use remote::Project;
 use remote::{Remote, User};
-
-/// How often to look for changes from other devices.
-const EVERY: Duration = Duration::from_secs(30);
-/// Waits for a pause in writing before sending.
-const SETTLE: Duration = Duration::from_secs(2);
-/// Where the link from the mail leads. The project allows this address and no other.
-const LINK_PORT: u16 = 14417;
-const LONGEST_WAIT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone)]
 pub enum Error {
@@ -108,11 +106,7 @@ pub struct Sync {
     wake: Notify,
     /// One round at a time.
     round: Mutex<Files>,
-    /// The task that waits for the link from the mail to be opened.
-    waiting: StdMutex<Option<JoinHandle<()>>>,
-    link_port: u16,
-    /// Files being fetched, so that a page asking twice waits for one download.
-    fetching: StdMutex<HashMap<String, Arc<Mutex<()>>>>,
+    place: place::Place,
 }
 
 #[derive(Default)]
@@ -123,6 +117,12 @@ struct Files {
 
 fn lock<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 256 random bits, less a few fixed ones. The link in the mail works only with it.
+fn secret() -> String {
+    let half = || uuid::Uuid::new_v4().simple().to_string();
+    half() + &half()
 }
 
 impl Sync {
@@ -139,16 +139,8 @@ impl Sync {
             events: broadcast::channel(64).0,
             wake: Notify::new(),
             round: Mutex::default(),
-            waiting: StdMutex::default(),
-            link_port: LINK_PORT,
-            fetching: StdMutex::default(),
+            place: place::Place::default(),
         }
-    }
-
-    /// Listens for the link somewhere else, so that tests can run at the same time.
-    pub fn with_link_port(mut self, port: u16) -> Self {
-        self.link_port = port;
-        self
     }
 
     pub fn status(&self) -> Status {
@@ -169,57 +161,8 @@ impl Sync {
         }
     }
 
-    /// Runs database work off the async threads, because it can take a while.
-    async fn on_core<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&Core) -> inkflow_core::Result<T> + Send + 'static,
-    ) -> Result<T, Error> {
-        let core = self.core.clone();
-        let done = tokio::task::spawn_blocking(move || work(&core)).await;
-        done.map_err(|e| Error::Server(e.to_string()))?
-            .map_err(Error::from)
-    }
-
-    /// Mails a way to sign in, and waits in the background for the person to open the
-    /// link on this computer. They can also type the code, if the mail has one.
-    pub async fn send_mail(self: &Arc<Self>, email: &str) -> Result<(), Error> {
-        let email = email.trim().to_string();
-        if !email.contains('@') {
-            return Err(Error::Server("That isn't an email address.".into()));
-        }
-        self.stop_waiting().await;
-        let secret = link::secret();
-        // Without the port the code still works, so this is no reason to give up.
-        let waiting = link::Waiting::start(self.link_port).await;
-        let back = format!("http://127.0.0.1:{}/", self.link_port);
-        self.remote.send_mail(&email, &secret, &back).await?;
-        let Ok(waiting) = waiting else {
-            return Ok(());
-        };
-        let sync = self.clone();
-        let task = tokio::spawn(async move {
-            while let Some(visit) = waiting.next().await {
-                let done = sync.follow_link(&email, &visit.code, &secret).await;
-                visit.answer(done.as_ref().err()).await;
-                if done.is_ok() {
-                    break;
-                }
-            }
-        });
-        *lock(&self.waiting) = Some(task);
-        Ok(())
-    }
-
-    async fn stop_waiting(&self) {
-        let task = lock(&self.waiting).take();
-        if let Some(task) = task {
-            task.abort();
-            // The port is free only once the task is gone.
-            let _ = task.await;
-        }
-    }
-
-    async fn follow_link(&self, email: &str, code: &str, secret: &str) -> Result<(), Error> {
+    /// Finishes signing in with the code from the link in the mail.
+    pub async fn follow_link(&self, email: &str, code: &str, secret: &str) -> Result<(), Error> {
         let round = self.round.lock().await;
         let user = self.remote.follow_link(code, secret).await?;
         self.join(round, email.into(), user).await
@@ -275,22 +218,6 @@ impl Sync {
         self.wake.notify_one();
     }
 
-    /// Syncs until the app closes.
-    pub async fn run(&self) {
-        let mut wait = Duration::ZERO;
-        loop {
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                () = self.wake.notified() => tokio::time::sleep(SETTLE).await,
-            }
-            wait = match self.sync_now().await {
-                Ok(()) => EVERY,
-                // Asking less often is kinder to the server and to a battery.
-                Err(_) => (wait * 2).clamp(EVERY, LONGEST_WAIT),
-            };
-        }
-    }
-
     /// Fetches everything new, then sends everything unsent.
     pub async fn sync_now(&self) -> Result<(), Error> {
         let mut files = self.round.lock().await;
@@ -330,12 +257,10 @@ impl Sync {
             if files.too_large.contains(&hash) {
                 continue;
             }
-            let wanted = hash.clone();
-            let found = self.on_core(move |core| core.locate_asset(&wanted)).await;
-            // A file that has gone missing here can't be sent, but the rest can.
-            let Ok((asset, path)) = found else { continue };
-            match self.remote.upload(person, &hash, &asset.mime, &path).await {
-                Ok(()) => {
+            match self.send_file(person, &hash).await {
+                // A file that has gone missing here can't be sent, but the rest can.
+                Ok(false) => continue,
+                Ok(true) => {
                     self.on_core(move |core| sync::file_uploaded(&core.conn(), &hash))
                         .await?;
                 }
@@ -424,30 +349,5 @@ impl Sync {
             }
         }
         Ok(())
-    }
-
-    /// Where a known file is on disk, after fetching it if it only exists online so far.
-    pub async fn file(&self, hash: &str) -> Result<PathBuf, Error> {
-        let wanted = hash.to_string();
-        let (account, path) = self
-            .on_core(move |core| {
-                let conn = core.conn();
-                let asset = assets::get(&conn, &wanted)?;
-                let path = assets::path_for(&core.asset_folder(), &asset.hash);
-                Ok((sync::account(&conn)?, path))
-            })
-            .await?;
-        if path.exists() {
-            return Ok(path);
-        }
-        let (person, _) = account.ok_or(Error::SignedOut)?;
-        let turn = lock(&self.fetching).entry(hash.into()).or_default().clone();
-        let _turn = turn.lock().await;
-        let result = match path.exists() {
-            true => Ok(()),
-            false => self.remote.download(&person, hash, &path).await,
-        };
-        lock(&self.fetching).remove(hash);
-        result.map(|()| path)
     }
 }

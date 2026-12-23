@@ -1,32 +1,5 @@
-import { test as base, expect, type Locator, type Page } from '@playwright/test';
-
-const test = base.extend<{ page: Page }>({
-	page: async ({ page }, use) => {
-		const errors: string[] = [];
-		page.on('pageerror', (e) => errors.push(e.message));
-		// A blocked script or style is only reported here.
-		page.on('console', (m) => /Content.Security.Policy/i.test(m.text()) && errors.push(m.text()));
-		await use(page);
-		expect(errors).toEqual([]);
-	}
-});
-
-const canvas = (page: Page) => page.getByRole('application');
-async function open(page: Page) {
-	await page.goto('/');
-	await expect(page.getByLabel('Page title')).toBeVisible();
-}
-/** Presses with a finger where there is one. */
-const press = (at: Locator, hasTouch: boolean, options = {}) => (hasTouch ? at.tap(options) : at.click(options));
-
-async function write(page: Page, hasTouch: boolean, words: string) {
-	await press(canvas(page), hasTouch, { position: { x: 60, y: 300 } });
-	await expect(page.getByLabel('Text box')).toBeFocused();
-	await page.keyboard.type(words);
-	await page.keyboard.press('Escape');
-}
-/** Leaves time for the pause before writing is stored. */
-const stored = (page: Page) => page.waitForTimeout(2000);
+import type { Page } from '@playwright/test';
+import { addPicture, canvas, expect, open, pictureWidth, press, stored, test, write } from './app.ts';
 
 const painted = (page: Page) =>
 	page.locator('.page > canvas').first().evaluate((canvas) => {
@@ -55,17 +28,10 @@ test('notes and ink are there after a reload', async ({ page, hasTouch }) => {
 
 test('a picture is kept', async ({ page }) => {
 	await open(page);
-	const png = Buffer.from(
-		'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFElEQVR42mOQj3/wnxjMMKqQvgoBr3DsVeHg1zgAAAAASUVORK5CYII=',
-		'base64'
-	);
-	await page.locator('input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
-	const picture = page.locator('.placed img');
-	const loaded = () => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth);
-	await expect.poll(loaded).toBe(10);
+	await addPicture(page);
 	await stored(page);
 	await page.reload();
-	await expect.poll(loaded).toBe(10);
+	await expect.poll(() => pictureWidth(page)).toBe(10);
 });
 
 test('InkFlow opens without a connection', async ({ page, context, hasTouch, browserName }) => {

@@ -83,6 +83,8 @@ jobs:
     name: Web app in Chrome, Safari, and Firefox
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      INKFLOW_TEST_POSTGRES: host=localhost user=postgres password=test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -93,8 +95,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: npm ci
+      - run: cargo build -p dev-cloud --locked
       - run: node scripts/build-web.mjs
       - run: npx playwright install --with-deps chromium webkit firefox
+      - run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "alter role postgres password 'test'"
       - run: npm run test:web
       # What was on the page, for whoever only has the log.
       - run: find test-results -name error-context.md -exec sed '/^# Test source/,$d' {} +

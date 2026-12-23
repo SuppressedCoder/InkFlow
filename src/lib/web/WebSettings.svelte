@@ -12,7 +12,7 @@
 	{:else if install.apple}
 		<p>
 			To keep it like an app, press Share in Safari, then Add to Home Screen. Otherwise Safari can
-			delete the notes after a week in which you don’t open InkFlow.
+			delete notes that aren’t synced after a week in which you don’t open InkFlow.
 		</p>
 	{/if}
 {/if}

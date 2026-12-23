@@ -33,6 +33,8 @@
 	import { makeRoomForKeyboard } from '#lib/ui/keyboard.ts';
 	import { sync } from '#lib/sync.svelte.ts';
 	import Elsewhere from '#lib/web/Elsewhere.svelte';
+	import LinkCode from '#lib/web/LinkCode.svelte';
+	import { link } from '#lib/web/link.svelte.ts';
 	import { install } from '#lib/web/install.svelte.ts';
 	import { tab } from '#lib/web/tab.svelte.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
@@ -436,6 +438,7 @@
 		/>
 	{/if}
 	<Toasts />
+	{#if link.code}<LinkCode code={link.code} />{/if}
 	{#if tab.elsewhere}<Elsewhere />{/if}
 {:catch error}
 	<p class="problem" role="alert">InkFlow couldn’t open your library. {error.message}</p>

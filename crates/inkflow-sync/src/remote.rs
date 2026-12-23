@@ -1,16 +1,19 @@
 //! Requests to the Supabase project: sign-in, the sync functions, and file storage.
 
+#[cfg(not(target_family = "wasm"))]
 use std::path::Path;
 use std::sync::Mutex as StdMutex;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use inkflow_core::clock::now_ms;
 use inkflow_core::sync::{Incoming, Outgoing, PageUpdate};
 use inkflow_core::KeyStore;
 use reqwest::{Client, RequestBuilder, Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+#[cfg(not(target_family = "wasm"))]
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 
@@ -27,10 +30,20 @@ pub struct Project {
     pub key: String,
 }
 
+/// Requests move between threads on a computer. In a browser there is only one.
+#[cfg(not(target_family = "wasm"))]
+trait MaybeSend: Send + Sync {}
+#[cfg(not(target_family = "wasm"))]
+impl<T: Send + Sync> MaybeSend for T {}
+#[cfg(target_family = "wasm")]
+trait MaybeSend {}
+#[cfg(target_family = "wasm")]
+impl<T> MaybeSend for T {}
+
 struct Session {
     access: String,
     /// By the clock on the wall, because the other one stops while a computer sleeps.
-    until: SystemTime,
+    until: i64,
 }
 
 pub struct Remote {
@@ -98,11 +111,18 @@ async fn check(response: Response) -> Result<Response, Error> {
 
 impl Remote {
     pub fn new(project: Project, keys: Box<dyn KeyStore>) -> Self {
-        let client = || Client::builder().connect_timeout(Duration::from_secs(15));
-        let http = client().read_timeout(Duration::from_secs(60)).build();
+        #[cfg(not(target_family = "wasm"))]
+        let (http, uploads) = {
+            let client = || Client::builder().connect_timeout(Duration::from_secs(15));
+            let http = client().read_timeout(Duration::from_secs(60)).build();
+            (http, client().build())
+        };
+        // A browser has its own limit on how long to wait for a connection.
+        #[cfg(target_family = "wasm")]
+        let (http, uploads) = (Client::builder().build(), Client::builder().build());
         Self {
             http: http.unwrap_or_default(),
-            uploads: client().build().unwrap_or_default(),
+            uploads: uploads.unwrap_or_default(),
             project,
             keys,
             kept: StdMutex::new(None),
@@ -177,17 +197,17 @@ impl Remote {
     fn keep(&self, tokens: Tokens) -> Session {
         self.save(Some(&tokens.refresh_token));
         // Renewed a minute early, so that it can't run out on the way.
-        let lasts = Duration::from_secs(tokens.expires_in.saturating_sub(60));
+        let lasts = tokens.expires_in.saturating_sub(60) as i64 * 1000;
         Session {
             access: tokens.access_token,
-            until: SystemTime::now() + lasts,
+            until: now_ms() + lasts,
         }
     }
 
     async fn access(&self) -> Result<String, Error> {
         // Held while renewing, because each refresh token works only once.
         let mut session = self.session.lock().await;
-        if let Some(session) = session.as_ref().filter(|s| s.until > SystemTime::now()) {
+        if let Some(session) = session.as_ref().filter(|s| s.until > now_ms()) {
             return Ok(session.access.clone());
         }
         let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -215,7 +235,7 @@ impl Remote {
     /// token, gets a new one and tries once more.
     async fn send(
         &self,
-        make: impl Fn() -> Result<RequestBuilder, Error> + Send + Sync,
+        make: impl Fn() -> Result<RequestBuilder, Error> + MaybeSend,
     ) -> Result<Response, Error> {
         let access = self.access().await?;
         let answer = make()?.bearer_auth(&access).send().await?;
@@ -259,6 +279,49 @@ impl Remote {
         Ok(())
     }
 
+    /// The address of a file. Files are read from another address than they are sent to.
+    fn file_url(&self, kind: &str, person: &str, hash: &str) -> String {
+        let project = self.project.url.trim_end_matches('/');
+        format!("{project}/storage/v1/object/{kind}assets/{person}/{hash}")
+    }
+
+    fn upload_of(&self, person: &str, hash: &str, mime: &str, size: u64) -> RequestBuilder {
+        self.uploads
+            .post(self.file_url("", person, hash))
+            .header("apikey", &self.project.key)
+            .timeout(Duration::from_secs(60 + size / SLOWEST_UPLOAD))
+            .header("content-type", mime)
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub async fn upload(
+        &self,
+        person: &str,
+        hash: &str,
+        mime: &str,
+        file: Vec<u8>,
+    ) -> Result<(), Error> {
+        let size = file.len() as u64;
+        let sent = self
+            .send(|| Ok(self.upload_of(person, hash, mime, size).body(file.clone())))
+            .await;
+        stored(sent)
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub async fn download(&self, person: &str, hash: &str) -> Result<Vec<u8>, Error> {
+        let url = self.file_url("authenticated/", person, hash);
+        let answer = self
+            .send(|| Ok(self.http.get(&url).header("apikey", &self.project.key)))
+            .await?;
+        let data = answer.bytes().await?.to_vec();
+        if hex(&Sha256::digest(&data)) != hash {
+            return Err(Error::Server("A file arrived damaged.".into()));
+        }
+        Ok(data)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     pub async fn upload(
         &self,
         person: &str,
@@ -266,10 +329,6 @@ impl Remote {
         mime: &str,
         file: &Path,
     ) -> Result<(), Error> {
-        let url = format!(
-            "{}/storage/v1/object/assets/{person}/{hash}",
-            self.project.url.trim_end_matches('/')
-        );
         let sent = self
             .send(|| {
                 let file = std::fs::File::open(file)?;
@@ -277,28 +336,18 @@ impl Remote {
                 let stream = tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file));
                 let body = reqwest::Body::wrap_stream(stream);
                 Ok(self
-                    .uploads
-                    .post(&url)
-                    .header("apikey", &self.project.key)
-                    .timeout(Duration::from_secs(60 + size / SLOWEST_UPLOAD))
-                    .header("content-type", mime)
+                    .upload_of(person, hash, mime, size)
                     .header("content-length", size)
                     .body(body))
             })
             .await;
-        match sent {
-            // Files are named by their content, so one that is there already is the same.
-            Ok(_) | Err(Error::Duplicate) => Ok(()),
-            Err(e) => Err(e),
-        }
+        stored(sent)
     }
 
+    #[cfg(not(target_family = "wasm"))]
     /// Fetches a file to `target`, which appears only once it is whole and right.
     pub async fn download(&self, person: &str, hash: &str, target: &Path) -> Result<(), Error> {
-        let url = format!(
-            "{}/storage/v1/object/authenticated/assets/{person}/{hash}",
-            self.project.url.trim_end_matches('/')
-        );
+        let url = self.file_url("authenticated/", person, hash);
         let mut answer = self
             .send(|| Ok(self.http.get(&url).header("apikey", &self.project.key)))
             .await?;
@@ -314,17 +363,24 @@ impl Remote {
         }
         file.sync_all().await?;
         drop(file);
-        let found: String = digest
-            .finalize()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        if found != hash {
+        if hex(&digest.finalize()) != hash {
             tokio::fs::remove_file(&part).await?;
             return Err(Error::Server("A file arrived damaged.".into()));
         }
         tokio::fs::rename(&part, target).await?;
         Ok(())
+    }
+}
+
+fn hex(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Files are named by their content, so one that is there already is the same.
+fn stored(sent: Result<Response, Error>) -> Result<(), Error> {
+    match sent {
+        Ok(_) | Err(Error::Duplicate) => Ok(()),
+        Err(e) => Err(e),
     }
 }
 

@@ -9,7 +9,8 @@ Sync keeps notes in a [Supabase](https://supabase.com) project that you own. Unt
    [`supabase/migrations/20261222000000_sync.sql`](../supabase/migrations/20261222000000_sync.sql)
    once.
 3. In **Authentication → URL Configuration**, add `http://127.0.0.1:14417/` to the redirect
-   URLs. The sign-in link in the mail leads there, where InkFlow is waiting.
+   URLs. The sign-in link in the mail leads there, where InkFlow is waiting. For the
+   [web app](web.md), add its address too, such as `https://notes.example.com/`.
 4. Put the project's URL and its publishable key (`sb_publishable_…`) in `project.json`.
    Both are meant to be public. Never put the secret key there.
 
@@ -22,6 +23,16 @@ If the project is only for you, turn off **Allow new users to sign up** in
 **Authentication → Sign In / Providers** after you have signed in once.
 
 To try a project without changing the file, set `INKFLOW_SYNC_URL` and `INKFLOW_SYNC_KEY`.
+
+## In a browser
+
+The web app syncs with the same project, so notes from the desktop app open on a phone and
+the other way round. A mail's link signs in the browser that asked for it. If it opens in
+another one, such as Safari instead of the app on the Home Screen, that page shows a code to
+paste where the mail was asked for.
+
+Browsers keep the sign-in in `localStorage`, where only InkFlow's own address can read it.
+Signing out removes it.
 
 ## What syncs
 
