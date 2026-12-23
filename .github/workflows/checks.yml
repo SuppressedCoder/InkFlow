@@ -1,7 +1,10 @@
 name: Checks
 
+# The one large pull request from `latest` into `main` shows the checks of the push to
+# `latest`, so it doesn't run them a second time.
 on:
   pull_request:
+    branches: [latest]
   push:
     branches: [latest, main]
 
