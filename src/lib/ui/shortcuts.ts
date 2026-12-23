@@ -138,7 +138,8 @@ function otherKey(key: string, e: KeyboardEvent, controller: PageController): bo
 
 /**
  * The keys, as Settings lists them. They are Illustrator's defaults wherever InkFlow has the
- * same tool or command, and the others stay off keys that Illustrator uses.
+ * same tool or command, except that plain E is the eraser too. The others stay off keys that
+ * Illustrator uses.
  */
 export const TOOL_KEYS: [keys: string[], what: string][] = [
 	[['V'], 'Select, then Lasso'],
@@ -150,7 +151,7 @@ export const TOOL_KEYS: [keys: string[], what: string][] = [
 	[['B'], 'Ink pen, then your next pen'],
 	[['Shift', 'B'], 'Highlighter'],
 	[['N'], 'Pencil'],
-	[['Shift', 'E'], 'Eraser'],
+	[['E'], 'Eraser'],
 	[['H'], 'Hand, to move the page'],
 	[['Space'], 'Hand while it is held'],
 	[['Shift', 'G'], 'Add a table'],
@@ -186,6 +187,7 @@ function toolKey(key: string, { repeat, shiftKey, code }: KeyboardEvent): boolea
 	else if (key === 'p') tools.pickLine('path');
 	else if (key === 'b') tools.pickKind('pen');
 	else if (key === 'n') tools.pickKind('pencil');
+	else if (key === 'e') tools.current = 'eraser';
 	else if (key === 'h') tools.current = 'pan';
 	else if (number >= 1 && number <= tools.pens.length) tools.pickPen(number - 1);
 	else return false;
