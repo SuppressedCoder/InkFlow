@@ -126,6 +126,7 @@ export class PageController {
 	private ahead: Point | null = null;
 	/** The anchor that lights up because the pointer has snapped to it. */
 	snap = $state.raw<Snap | null>(null);
+	private texts = new Set<() => void>();
 	readonly pen = new PenPath(() => this.redraw());
 	canUndo = $state(false);
 	canRedo = $state(false);
@@ -313,6 +314,12 @@ export class PageController {
 		if (this.curve?.id && ids.has(this.curve.id)) this.dropCurve();
 		if (this.pen.path?.id && ids.has(this.pen.path.id)) this.dropPath();
 		this.redraw();
+	}
+
+	/** Has a text box on screen report its size when asked. Returns how to stop that. */
+	watchText(measure: () => void): () => void {
+		this.texts.add(measure);
+		return () => this.texts.delete(measure);
 	}
 
 	textMeasured(id: string, w: number, h: number): void {
@@ -1653,6 +1660,8 @@ export class PageController {
 
 	/** The first place from here down that covers no text, picture, or ink. PDF pages and questions can be covered. */
 	private freeBelow(area: Rect): Point {
+		// Text typed just now has grown its box, which is otherwise noticed a frame later.
+		for (const measure of this.texts) measure();
 		const taken = (at: Rect) =>
 			!this.scene.isEmpty(at) || this.scene.placedIn(at).some((p) => !isSheet(p.object));
 		let { y } = area;

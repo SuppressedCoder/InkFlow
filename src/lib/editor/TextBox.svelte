@@ -30,11 +30,14 @@
 	let box: HTMLElement;
 
 	$effect(() => {
-		const observer = new ResizeObserver(() => {
-			controller.textMeasured(id, box.offsetWidth, box.offsetHeight);
-		});
+		const measure = () => controller.textMeasured(id, box.offsetWidth, box.offsetHeight);
+		const observer = new ResizeObserver(measure);
 		observer.observe(box);
-		return () => observer.disconnect();
+		const unwatch = controller.watchText(measure);
+		return () => {
+			observer.disconnect();
+			unwatch();
+		};
 	});
 
 	// `object` is replaced on every change but its body stays the same, so the editor and
