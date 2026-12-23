@@ -4,13 +4,11 @@ name: Release
 # installed copies then update themselves. docs/releasing.md has the one-time setup.
 #
 # A pull request that changes how releases are made does the same with a throwaway key,
-# and publishes nothing. The large one from `latest` into `main` is left out: it contains
-# every such change, so each push to it would build all three platforms again.
+# and publishes nothing.
 on:
   push:
     tags: ['v*']
   pull_request:
-    branches: [latest]
     paths:
       - .github/workflows/release.yml
       - scripts/release-*
