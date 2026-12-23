@@ -20,12 +20,19 @@
 		}
 		return null;
 	});
-	const left = $derived(pinned ? Math.max(8, toScreen(controller.camera, pinned).x) : 0);
-	const width = $derived(Math.min(680, controller.width - left - 8));
+	/** Beside the question if there is room, so that it doesn't cover an answer. Above it otherwise. */
+	const place = $derived.by(() => {
+		if (!pinned) return { left: 0, width: 0 };
+		const { x } = toScreen(controller.camera, pinned);
+		const right = x + pinned.w * controller.camera.z + 16;
+		if (controller.width - right >= 260) return { left: right, width: Math.min(420, controller.width - right - 12) };
+		const left = Math.max(8, x);
+		return { left, width: Math.min(680, controller.width - left - 8) };
+	});
 </script>
 
-{#if pinned && width > 200}
-	<aside data-ui aria-label="Question {pinned.number}, pinned" style="left:{left}px;width:{width}px">
+{#if pinned && place.width > 200}
+	<aside data-ui aria-label="Question {pinned.number}, pinned" style="left:{place.left}px;width:{place.width}px">
 		<button aria-expanded={open} onclick={() => (open = !open)}>
 			Question {pinned.number}
 			<span class={{ open }}><ChevronDown size={16} /></span>
@@ -67,7 +74,7 @@
 	}
 	.text {
 		overflow: auto;
-		max-height: 26vh;
+		max-height: 30vh;
 		padding: 0 12px 10px;
 		font: 15px/1.45 'Source Serif 4 Variable', Georgia, serif;
 		touch-action: pan-y;

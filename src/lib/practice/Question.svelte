@@ -2,10 +2,13 @@
 	import '@fontsource-variable/source-serif-4';
 	import Check from '@lucide/svelte/icons/check';
 	import X from '@lucide/svelte/icons/x';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Answer from '#lib/claude/Answer.svelte';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import Problem from '#lib/study/Problem.svelte';
 	import Figure from './Figure.svelte';
-	import { blocks, LETTERS, showLabel, type QuestionObject } from './question.ts';
+	import { blocks, LETTERS, score, showLabel, type QuestionObject } from './question.ts';
+	import { check, working } from './work.svelte.ts';
 
 	let {
 		id = '',
@@ -34,6 +37,18 @@
 			.filter(Boolean)
 			.join(' · ')
 	);
+
+	const state = $derived(working.get(id));
+	const total = $derived(score(object));
+	const checked = $derived(object.parts.some((part) => part.marks));
+	const keys = $derived(checked && controller ? controller.workKeys(object) : []);
+	/** Whether the work has changed since Claude looked at it. */
+	const changed = $derived(object.parts.map((part, i) => !!part.marks && !!controller && part.marks.of !== keys[i]));
+	const toggle = (at: number) =>
+		controller?.changeQuestion(id, (q) => ({
+			...q,
+			parts: q.parts.map((part, i) => (i === at ? { ...part, open: !part.open } : part))
+		}));
 
 	function pick(letter: string) {
 		if (object.shown) return;
@@ -105,7 +120,63 @@
 				role="group"
 				aria-label={part.label ? `Answer to part ${part.label}` : 'Answer'}
 			></div>
+			{#if part.marks}
+				{const { points, comment, unsure } = $derived(part.marks)}
+				<div
+					class="marks"
+					data-block="marks{i}"
+					style={tall(`marks${i}`)}
+					role="group"
+					aria-label={part.label ? `Feedback on part ${part.label}` : 'Feedback'}
+				>
+					<p class="earned">
+						<strong>{points.filter((p) => p.earned).length} of {points.length}</strong>
+						{points.length === 1 ? 'point' : 'points'}
+						<!-- Measured with this line's height, so showing it moves nothing. -->
+						{#if changed[i]}<em>Your work has changed since</em>{/if}
+						<button data-ui aria-expanded={!!part.open} onclick={() => toggle(i)}>
+							Worked answer <span class={{ open: part.open }}><ChevronDown size={14} /></span>
+						</button>
+					</p>
+					<ul>
+						{#each points as point, k (k)}
+							<li class={{ earned: point.earned }}>
+								{#if point.earned}<Check size={16} aria-label="Earned" />{:else}<X size={16} aria-label="Not earned" />{/if}
+								<div>
+									<Answer text={part.rubric[k] ?? ''} />
+									{#if point.note}<div class="note"><Answer text={point.note} /></div>{/if}
+								</div>
+							</li>
+						{/each}
+					</ul>
+					{#if comment}<Answer text={comment} />{/if}
+					{#if unsure}<div class="note"><Answer text="Hard to read: {unsure}" /></div>{/if}
+				</div>
+				{#if part.open || !controller}
+					<div class="text solution" data-block="solution{i}" style={tall(`solution${i}`)}>
+						<Answer text={part.solution || 'There is no worked answer.'} />
+						{#if !object.sourced}<p class="missing">Claude worked this answer out, so it can be wrong.</p>{/if}
+					</div>
+				{/if}
+			{/if}
 		{/each}
+		<footer style={tall('foot')}>
+			<button
+				data-ui
+				class={{ main: !checked || changed.some(Boolean) }}
+				disabled={state?.busy}
+				onclick={() => controller && check(controller, id)}
+			>
+				{state?.busy ? 'Checking…' : checked ? 'Check again' : 'Check my work'}
+			</button>
+			{#if total}<strong>{total[0]} of {total[1]} points</strong>{/if}
+			{#if checked}<span>Practice feedback from Claude, which can misread or misjudge.</span>{/if}
+		</footer>
+		{#if state?.problem}
+			<div class="problem" data-ui>
+				<Problem problem={state.problem} onretry={() => controller && check(controller, id)} />
+			</div>
+		{/if}
 	{/if}
 </section>
 
@@ -214,6 +285,98 @@
 		border: 1px solid var(--line);
 		border-radius: 3px;
 		background: var(--paper);
+	}
+	.marks {
+		padding: 10px 20px 4px;
+		font-size: 14px;
+		line-height: 1.5;
+	}
+	.marks p,
+	.marks ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.marks .earned {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		height: 28px;
+	}
+	.marks em {
+		margin-left: 8px;
+		color: var(--ink-soft);
+		font-size: 13px;
+	}
+	.marks button {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		height: 26px;
+		margin-left: auto;
+		padding: 0 9px;
+		border-radius: 7px;
+		color: var(--ink-soft);
+		font-size: 13px;
+	}
+	.marks button:hover {
+		background: var(--hover);
+	}
+	.marks button span {
+		display: grid;
+	}
+	.marks button span.open {
+		transform: rotate(180deg);
+	}
+	.marks li {
+		display: flex;
+		gap: 8px;
+		padding: 4px 0;
+		color: var(--danger);
+	}
+	.marks li.earned {
+		height: auto;
+		align-items: flex-start;
+		color: var(--right);
+	}
+	.marks li > :global(svg) {
+		flex: none;
+		margin-top: 3px;
+	}
+	.marks li > div {
+		min-width: 0;
+		color: var(--ink);
+	}
+	.marks .note {
+		color: var(--ink-soft);
+		font-size: 13px;
+	}
+	.marks > :global(.answer) {
+		padding: 4px 0 6px;
+	}
+	.solution {
+		margin: 4px 20px;
+		padding: 8px 14px 10px;
+		border-left: 3px solid var(--line);
+		font-size: 16px;
+	}
+	.problem {
+		position: absolute;
+		z-index: 1;
+		top: 100%;
+		left: 20px;
+		width: 360px;
+		margin-top: -6px;
+		border-radius: 10px;
+		background: var(--raised);
+		box-shadow: var(--shadow);
+	}
+	.problem :global([role='alert']) {
+		margin: 0;
+	}
+	footer span {
+		color: var(--ink-soft);
+		font-size: 13px;
 	}
 	footer {
 		display: flex;

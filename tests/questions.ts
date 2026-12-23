@@ -33,3 +33,14 @@ export const LIMIT = {
 };
 
 export const reply = (...questions: object[]) => ({ text: [JSON.stringify({ questions, note: '' })] });
+
+const points = (...earned: boolean[]) =>
+	earned.map((e) => ({ earned: e, note: e ? 'The first line shows this.' : 'The last line leaves out $\\frac{dh}{dt}$.' }));
+
+/** Feedback on `CONE`. */
+export const MARKS = {
+	parts: [
+		{ points: points(true, true), comment: 'Clear setup.', unsure: '' },
+		{ points: points(true, false), comment: 'You differentiated $h^3$ but forgot the chain rule.', unsure: 'the exponent, read as 3' }
+	]
+};

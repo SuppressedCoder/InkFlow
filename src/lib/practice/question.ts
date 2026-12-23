@@ -1,10 +1,14 @@
 import type { Rect } from '#lib/canvas/geometry.ts';
-import type { ExamPart, ExamQuestion } from '#lib/ipc.ts';
+import type { ExamPart, ExamQuestion, PartMarks } from '#lib/ipc.ts';
 
 /** A part of a free-response question with the space to answer it in. */
 export interface Part extends ExamPart {
 	/** How tall the answer space is. It grows as someone writes. */
 	space: number;
+	/** Claude's feedback, and what the work was when it was given. */
+	marks?: PartMarks & { of: string };
+	/** Whether the worked answer is shown. */
+	open?: boolean;
 }
 
 /** A question laid out like an AP exam. Work goes on top of it, as on a page of a PDF. */
@@ -53,9 +57,13 @@ export function blocks(q: QuestionObject): Block[] {
 	const middle =
 		q.kind === 'mcq'
 			? [text('choices'), ...(q.shown ? [text('why')] : [])]
-			: q.parts.flatMap((part, i) => [text(`prompt${i}`), { key: `answer${i}`, h: part.space }]);
-	const foot = q.kind === 'mcq' ? [{ key: 'foot', h: FOOT }] : [{ key: 'foot', h: 20 }];
-	return [{ key: 'head', h: HEAD }, text('stem'), ...middle, ...foot];
+			: q.parts.flatMap((part, i) => [
+					text(`prompt${i}`),
+					{ key: `answer${i}`, h: part.space },
+					...(part.marks ? [text(`marks${i}`)] : []),
+					...(part.marks && part.open ? [text(`solution${i}`)] : [])
+				]);
+	return [{ key: 'head', h: HEAD }, text('stem'), ...middle, { key: 'foot', h: FOOT }];
 }
 
 export const heightOf = (q: QuestionObject) => blocks(q).reduce((sum, b) => sum + b.h, 0);
@@ -98,6 +106,23 @@ export function shiftAt(before: QuestionObject, after: QuestionObject, rel: numb
 		if (place) shift = place.top - top;
 	}
 	return shift;
+}
+
+/** Points earned and all points, or null before the work was checked. */
+export function score(q: QuestionObject): [earned: number, all: number] | null {
+	if (!q.parts.some((part) => part.marks)) return null;
+	const points = q.parts.flatMap((part) => part.marks?.points ?? []);
+	return [points.filter((p) => p.earned).length, q.parts.flatMap((part) => part.rubric).length];
+}
+
+/** A short text that differs when `text` does. */
+export function digest(text: string): string {
+	let [a, b] = [0xdeadbeef, 0x41c6ce57];
+	for (let i = 0; i < text.length; i++) {
+		a = Math.imul(a ^ text.charCodeAt(i), 2654435761);
+		b = Math.imul(b ^ text.charCodeAt(i), 1597334677);
+	}
+	return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
 
 /** Everything a question asks, for search and for Claude. It leaves the answers out. */
