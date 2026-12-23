@@ -130,6 +130,15 @@
 		border-radius: 8px;
 		color: var(--ink-soft);
 	}
+	@media (pointer: coarse) {
+		[role='tab'],
+		header :global(.icon) {
+			height: 40px;
+		}
+		header :global(.icon) {
+			width: 40px;
+		}
+	}
 	header :global(.icon:hover:not(:disabled)) {
 		background: var(--hover);
 		color: var(--ink);

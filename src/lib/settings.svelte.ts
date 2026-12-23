@@ -4,8 +4,13 @@ import { call } from './ipc.ts';
 /** Preferences, stored by the core and read once at startup. */
 interface Values {
 	theme: 'system' | 'light' | 'dark';
-	/** Lets a finger draw. Off by default, so a finger pans and a resting palm does nothing. */
-	'ink.touch': boolean;
+	/**
+	 * Lets a finger draw. `auto` does where there is no pen or mouse, such as on a phone.
+	 * Otherwise a finger moves the page and a resting palm does nothing.
+	 */
+	'ink.touch': boolean | 'auto';
+	/** Whether a pen has ever touched this device. */
+	'ink.penSeen': boolean;
 	/** Turns a rough shape into a clean one when the pen rests at its end. */
 	'ink.snap': boolean;
 	/** Lets points snap to the anchors of other drawings. */
@@ -40,7 +45,8 @@ export interface PenPreset {
 
 const DEFAULTS: Values = {
 	theme: 'system',
-	'ink.touch': false,
+	'ink.touch': 'auto',
+	'ink.penSeen': false,
 	'ink.snap': true,
 	'ink.anchors': true,
 	'ink.pens': null,
@@ -60,6 +66,8 @@ const DEFAULTS: Values = {
 class Settings {
 	private values = $state<Values>({ ...DEFAULTS });
 	private systemDark = $state(false);
+	/** Whether something finer than a finger is there, such as a mouse. */
+	private pointed = $state(true);
 
 	constructor() {
 		const query = matchMedia('(prefers-color-scheme: dark)');
@@ -68,6 +76,9 @@ class Settings {
 			this.systemDark = e.matches;
 			this.showTheme();
 		});
+		const fine = matchMedia('(any-pointer: fine)');
+		this.pointed = fine.matches;
+		fine.addEventListener('change', (e) => (this.pointed = e.matches));
 	}
 
 	async load(): Promise<void> {
@@ -93,6 +104,17 @@ class Settings {
 	get dark(): boolean {
 		const theme = this.values.theme;
 		return theme === 'dark' || (theme === 'system' && this.systemDark);
+	}
+
+	/** Whether a finger draws with the tool in hand. */
+	get fingerDraws(): boolean {
+		const choice = this.values['ink.touch'];
+		return choice === 'auto' ? !this.values['ink.penSeen'] && !this.pointed : choice;
+	}
+
+	/** Whether fingers are all there is to point with, as on a phone. */
+	get touchOnly(): boolean {
+		return !this.pointed;
 	}
 
 	private showTheme(): void {

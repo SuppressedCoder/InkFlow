@@ -89,6 +89,10 @@ const ANSWER_STEP = 96;
 const BESIDE = 640;
 /** Below this width a page opens zoomed out, so a line of text fits. */
 const NARROW = 760;
+/** How wide text gets before it wraps. The text box has the same limit. */
+const LINE_WIDTH = 560;
+/** Below this width there is only room for the page. */
+export const PHONE = 560;
 const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
 
 export const latency = new LatencyMeter();
@@ -216,6 +220,7 @@ export class PageController {
 			if (canvas.height !== h) canvas.height = h;
 		}
 		this.placedStale = true;
+		this.showCaret();
 		// Drawn now, not on the next frame, because resizing a canvas clears it.
 		this.draw();
 	}
@@ -356,6 +361,29 @@ export class PageController {
 		});
 	}
 
+	/** Moves the page so that typing stays in sight, above the toolbar or a keyboard. */
+	showCaret(): void {
+		const caret = this.editing && window.getSelection();
+		if (!caret || caret.rangeCount === 0) return;
+		const range = caret.getRangeAt(0);
+		const { startContainer: node } = range;
+		const line = node instanceof Element ? (node.children[range.startOffset] ?? node) : range;
+		const { left, top, bottom } = line.getBoundingClientRect();
+		if (!top && !bottom) return;
+		const at = this.local({ clientX: left, clientY: top });
+		const low = at.y + bottom - top;
+		const [highest, lowest] = [56, this.height - (this.typesOnScreen ? 16 : 84)];
+		const [first, last] = [16, this.width - 24];
+		const dy = low > lowest ? lowest - low : at.y < highest ? highest - at.y : 0;
+		const dx = at.x > last ? last - at.x : at.x < first ? first - at.x : 0;
+		if (dx || dy) this.setCamera(pan(this.camera, dx, dy));
+	}
+
+	/** Whether an on-screen keyboard has taken so much room that the tools step aside. */
+	get typesOnScreen(): boolean {
+		return !!this.editing && this.height < 480 && settings.touchOnly;
+	}
+
 	goHome(): void {
 		if (this.width >= NARROW) return this.setCamera(HOME);
 		let right = 1;
@@ -364,8 +392,9 @@ export class PageController {
 				right = Math.max(right, object.x + this.scene.bounds(id)!.w);
 			}
 		}
-		const z = Math.max(0.6, Math.min(1, (this.width - 64) / right));
-		this.setCamera({ x: -48 / z, y: -56 / z, z });
+		const margin = this.width < PHONE ? 20 : 48;
+		const z = Math.max(0.5, Math.min(1, (this.width - margin - 16) / right));
+		this.setCamera({ x: -margin / z, y: -64 / z, z });
 	}
 
 	/** An object that a search or a citation led to, outlined for a moment. */
@@ -435,6 +464,7 @@ export class PageController {
 		if (e.pointerType === 'pen') {
 			// Whatever a resting hand was doing ends when the pen comes down.
 			this.penSeenAt = performance.now();
+			if (!settings.get('ink.penSeen')) settings.set('ink.penSeen', true);
 			this.touches.clear();
 			this.tapAt = null;
 			if (this.pointer !== null && this.pointerType === 'touch') this.abandon();
@@ -707,7 +737,8 @@ export class PageController {
 			this.abandon();
 			this.touches.set(first, this.lastAt);
 		} else if (this.touches.size === 0) {
-			if (settings.get('ink.touch')) return true;
+			// Reading and typing need a finger to move around, whatever else it may do.
+			if (settings.fingerDraws && tools.current !== 'text' && tools.current !== 'select') return true;
 			this.tapAt = { x: e.clientX, y: e.clientY };
 			if (this.selectionBox && this.inBox(this.selectionBox, this.at(e))) return true;
 			if (tools.current === 'path' && this.pen.holds(this.at(e), 18 / this.camera.z)) {
@@ -1732,7 +1763,10 @@ export class PageController {
 		}
 		// The first line's middle sits where the click was.
 		this.page.undo.stopCapturing();
-		const id = this.page.addText(at.x, at.y - 12);
+		const room = this.camera.x + (this.width - 16) / this.camera.z - at.x;
+		// On a phone, lines end at the edge of the screen.
+		const w = this.width < PHONE ? Math.round(Math.max(160, Math.min(LINE_WIDTH, room))) : null;
+		const id = this.page.addText(at.x, at.y - 12, w);
 		this.draw();
 		this.startEditing(id);
 	}

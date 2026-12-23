@@ -87,6 +87,12 @@
 		outline: none;
 		background: var(--rail);
 	}
+	@media (pointer: coarse) {
+		.stage :global(.icon) {
+			width: 44px;
+			height: 44px;
+		}
+	}
 	header {
 		display: flex;
 		align-items: center;

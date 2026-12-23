@@ -74,6 +74,9 @@ test.describe('with fingers', () => {
 
 	test('a tap selects a picture while the pen is in hand, and one finger moves it', async ({ app }) => {
 		const { page } = app;
+		// Without a pen around, the finger would draw instead.
+		await app.call('setting_set', { key: 'ink.penSeen', value: true });
+		await app.open();
 		const { at, start } = await addPicture(app);
 		await page.keyboard.press('b');
 		await page.touchscreen.tap(start.x + 60, start.y + 60);

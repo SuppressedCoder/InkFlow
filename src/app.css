@@ -81,6 +81,11 @@ body {
 	overscroll-behavior: none;
 }
 
+/* What an on-screen keyboard leaves free, where the browser doesn't shrink the page itself. */
+body {
+	height: var(--free-height, 100%);
+}
+
 body {
 	background: var(--paper);
 	color: var(--ink);
@@ -88,6 +93,9 @@ body {
 	-webkit-font-smoothing: antialiased;
 	user-select: none;
 	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+	touch-action: manipulation;
 }
 
 button,
@@ -114,6 +122,15 @@ textarea {
 :focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 1px;
+}
+
+/* Phones zoom the whole page in when a smaller field takes the keyboard. */
+@media (pointer: coarse) {
+	input,
+	select,
+	textarea {
+		font-size: max(16px, 1em);
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -30,6 +30,7 @@
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
 	import { canvasKey, copySelection, pasteObjects, pasteTable, typing } from '#lib/ui/shortcuts.ts';
+	import { makeRoomForKeyboard } from '#lib/ui/keyboard.ts';
 	import { sync } from '#lib/sync.svelte.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
@@ -49,8 +50,9 @@
 	let studying = $state.raw<Scope | null>(null);
 	let quiz = $state.raw<Quiz | null>(null);
 	let windowWidth = $state(innerWidth);
+	let windowHeight = $state(innerHeight);
 	/** Too narrow for the sidebar to sit beside the page, so it slides over it. */
-	const narrow = $derived(windowWidth < 760);
+	const narrow = $derived(windowWidth < 760 || (settings.touchOnly && windowHeight < 480));
 	/** Held upright, a tablet has room beside the page for the sidebar or a panel, not both. */
 	const crowded = $derived(windowWidth < 1080 && !!side && !!library.page && !library.dashboard);
 	let drawer = $state(false);
@@ -67,6 +69,7 @@
 		void [library.pageId, library.dashboard, side];
 		drawer = false;
 	});
+	$effect(() => makeRoomForKeyboard());
 	const fullWindow = $derived(!!studying || !!quiz);
 	const claude = $derived(settings.get('ai.on'));
 	const close = () => (dialog = null);
@@ -206,6 +209,7 @@
 
 <svelte:window
 	bind:innerWidth={windowWidth}
+	bind:innerHeight={windowHeight}
 	onfocus={() => attempt(ready.then(catchUp))}
 	onkeydowncapture={keydown}
 	onkeyup={(e) => e.key === ' ' && controller?.holdSpace(false)}
@@ -338,18 +342,18 @@
 			{/if}
 			{#if library.page && !library.dashboard}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
 			{#if !side && library.page && !library.dashboard}
-				<div class="sides">
+				<div class={["sides", { away: controller?.typesOnScreen }]}>
 					{#if claude}
-						<button title="Ask Claude (Ctrl+J)" onclick={() => (side = 'claude')}>
-							<MessageCircle size={17} /> Ask Claude
+						<button aria-label="Ask Claude" title="Ask Claude (Ctrl+J)" onclick={() => (side = 'claude')}>
+							<MessageCircle size={17} /> <span>Ask Claude</span>
 						</button>
 					{/if}
-					<button title="Flashcards (Ctrl+Shift+K)" onclick={newCard}>
-						<Cards size={17} /> Flashcards
+					<button aria-label="Flashcards" title="Flashcards (Ctrl+Shift+K)" onclick={newCard}>
+						<Cards size={17} /> <span>Flashcards</span>
 					</button>
 					{#if claude}
-						<button title="Questions like on an AP exam" onclick={() => (side = 'practice')}>
-							<ListChecks size={17} /> Practice
+						<button aria-label="Practice" title="Questions like on an AP exam" onclick={() => (side = 'practice')}>
+							<ListChecks size={17} /> <span>Practice</span>
 						</button>
 					{/if}
 				</div>
@@ -452,6 +456,9 @@
 		position: relative;
 		display: flex;
 		height: 100%;
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+			env(safe-area-inset-left);
+		background: var(--paper);
 	}
 	.shade {
 		position: absolute;
@@ -560,6 +567,44 @@
 	}
 	.sides button:hover {
 		background: var(--hover);
+	}
+	@media (pointer: coarse) {
+		.icon {
+			width: 44px;
+			height: 44px;
+		}
+		.new,
+		.study,
+		.sides button {
+			height: 44px;
+		}
+	}
+	/* The bar at the top of a phone: pictures only, so every button fits a finger. */
+	@container (max-width: 560px) {
+		.show-rail {
+			top: 4px;
+			left: 4px;
+			width: 44px;
+			height: 44px;
+		}
+		.sides {
+			top: 4px;
+			right: 4px;
+			padding: 0;
+			background: none;
+			box-shadow: none;
+		}
+		.sides button {
+			justify-content: center;
+			width: 44px;
+			height: 44px;
+			padding: 0;
+			color: var(--ink-soft);
+		}
+		.sides span,
+		.sides.away {
+			display: none;
+		}
 	}
 	.empty {
 		display: grid;

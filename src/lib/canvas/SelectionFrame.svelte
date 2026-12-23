@@ -248,6 +248,12 @@
 		position: absolute;
 		inset: -8px;
 	}
+	@media (pointer: coarse) {
+		.handle::after,
+		.pull::after {
+			inset: -15px;
+		}
+	}
 	output {
 		position: absolute;
 		top: calc(100% + 14px);
@@ -300,6 +306,16 @@
 		border-radius: 50%;
 		background: var(--color);
 		box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.35);
+	}
+	@media (pointer: coarse) {
+		.row button {
+			height: 40px;
+			padding: 0 10px;
+		}
+		.row .swatch {
+			width: 32px;
+			padding: 0;
+		}
 	}
 	.rule {
 		width: 1px;

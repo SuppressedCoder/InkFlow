@@ -75,6 +75,8 @@
 			});
 		watchTable();
 		editor.on('transaction', watchTable);
+		const follow = () => requestAnimationFrame(() => controller.showCaret());
+		editor.on('update', follow);
 		return () => {
 			finishEquations(editor.view);
 			// A table is worth keeping before anything is written in it.
@@ -200,6 +202,18 @@
 		width: 12px;
 		cursor: ew-resize;
 		touch-action: none;
+	}
+	/* A finger needs more to take hold of. */
+	@media (pointer: coarse) {
+		.grip::after {
+			content: '';
+			position: absolute;
+			inset: -20px 0 0;
+		}
+		.edge {
+			right: -14px;
+			width: 26px;
+		}
 	}
 	.prose {
 		font-size: 16px;
