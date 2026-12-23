@@ -125,7 +125,7 @@
 				</div>
 			{/each}
 		</dl>
-		<p>These are Illustrator’s keys wherever InkFlow has the same tool.</p>
+		<p>These are Illustrator’s keys wherever InkFlow has the same tool, except E for the eraser.</p>
 	</section>
 	<section>
 		<h3>Claude</h3>
