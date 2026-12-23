@@ -61,19 +61,20 @@
 				onpick={(paper) => settings.set('page.template', paper)}
 			/>
 		</div>
-		<p>Right-click a page in the sidebar to change its paper.</p>
+		<p>Right-click a page in the sidebar, or press its dots, to change its paper.</p>
 	</section>
 	<section>
 		<h3>Drawing</h3>
 		<label>
 			<input
 				type="checkbox"
-				checked={settings.get('ink.touch')}
+				checked={settings.fingerDraws}
 				onchange={(e) => settings.set('ink.touch', e.currentTarget.checked)}
 			/>
 			Draw with a finger
 		</label>
-		<p>When this is off, one finger moves the page and a resting palm leaves no marks.</p>
+		<p>When this is off, one finger moves the page and a resting palm leaves no marks. Two fingers
+			always move and zoom.</p>
 		<label>
 			<input
 				type="checkbox"
@@ -112,7 +113,7 @@
 			works, and Alt+= starts an equation or converts what you marked.
 		</p>
 	</section>
-	<section>
+	<section class="keys">
 		<h3>Keys</h3>
 		<dl>
 			{#each TOOL_KEYS as [keys, what] (what)}
@@ -269,6 +270,12 @@
 		font-family: inherit;
 		font-weight: 550;
 		text-align: center;
+	}
+	/* Without a keyboard there are no keys to look up. */
+	@media (hover: none) and (max-width: 600px) {
+		.keys {
+			display: none;
+		}
 	}
 	.choices {
 		display: inline-flex;

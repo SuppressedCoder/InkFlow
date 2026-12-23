@@ -30,7 +30,7 @@
 
 <style>
 	dialog {
-		max-height: min(680px, calc(100vh - 48px));
+		max-height: min(680px, calc(100dvh - 48px));
 		padding: 0;
 		overflow: hidden auto;
 		border: 0;
@@ -64,6 +64,12 @@
 		height: 32px;
 		margin-right: -6px;
 		border-radius: 8px;
+	}
+	@media (pointer: coarse) {
+		header button {
+			width: 44px;
+			height: 44px;
+		}
 	}
 	header button:hover {
 		background: var(--hover);

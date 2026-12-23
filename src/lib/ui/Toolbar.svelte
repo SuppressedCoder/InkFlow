@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Dots from '@lucide/svelte/icons/ellipsis';
 	import Eraser from '@lucide/svelte/icons/eraser';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Lasso from '@lucide/svelte/icons/lasso';
@@ -11,7 +12,7 @@
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import Type from '@lucide/svelte/icons/type';
 	import Undo from '@lucide/svelte/icons/undo-2';
-	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import { PHONE, type PageController } from '#lib/canvas/controller.svelte.ts';
 	import { inkOnDark } from '#lib/canvas/color.ts';
 	import { settings, type PenPreset } from '#lib/settings.svelte.ts';
 	import { INK_COLORS, INK_WIDTHS, tools } from '#lib/tools.svelte.ts';
@@ -22,12 +23,16 @@
 
 	let pickingTable = $state(false);
 	let editingPen = $state<number | null>(null);
+	/** On a phone the tools used most stay in reach of a thumb, and the others are in a list. */
+	const small = $derived(!!controller && controller.width > 0 && controller.width < PHONE);
+	let more = $state(false);
 	const KEYS = { pen: 'B', pencil: 'N', highlighter: 'Shift+B' };
 	const NAMES = { pen: 'Pen', pencil: 'Pencil', highlighter: 'Highlighter' };
 
 	function pressPen(index: number) {
 		const inHand = tools.current === 'ink' && tools.penIndex === index;
 		tools.pickPen(index);
+		more = false;
 		editingPen = inHand && editingPen !== index ? index : null;
 	}
 	const shown = (hex: string) => (settings.dark ? inkOnDark(hex) : hex);
@@ -42,10 +47,11 @@
 		const { target } = e;
 		if (!(target as Element).closest('.toolbar')) editingPen = null;
 		if (!(target as Element).closest('.table')) pickingTable = false;
+		if (!(target as Element).closest('.more')) more = false;
 	}}
 />
 
-<div class="toolbar" role="toolbar" aria-label="Tools">
+<div class={["toolbar", { small, away: controller?.typesOnScreen }]} role="toolbar" aria-label="Tools">
 	{#if edited && editingPen !== null}
 		{@render penOptions(editingPen, edited)}
 	{/if}
@@ -96,9 +102,69 @@
 			</button>
 		{/each}
 	</div>
-	<button class="tool small" title="Add a pen" aria-label="Add a pen" onclick={() => tools.addPen()}>
-		<Plus size={16} />
+	{#if !small}
+		<button class="tool add" title="Add a pen" aria-label="Add a pen" onclick={() => tools.addPen()}>
+			<Plus size={16} />
+		</button>
+	{/if}
+	{#if !small}{@render lineTool()}{/if}
+	<button
+		class="tool"
+		title="Eraser (Shift+E)"
+		aria-label="Eraser"
+		aria-pressed={tools.current === 'eraser'}
+		onclick={() => (tools.current = 'eraser')}
+	>
+		<Eraser size={19} />
 	</button>
+	{#if small}
+		<div class="more">
+			<button
+				class="tool"
+				aria-label="More tools"
+				aria-expanded={more}
+				aria-pressed={['lasso', 'curve', 'path'].includes(tools.current)}
+				onclick={() => {
+					more = !more;
+					editingPen = null;
+				}}
+			>
+				{#if tools.current === 'lasso'}<Lasso size={21} />
+				{:else if tools.current === 'curve'}<Spline size={21} />
+				{:else if tools.current === 'path'}<PenTool size={21} />
+				{:else}<Dots size={21} />{/if}
+			</button>
+			{#if more}
+				<div class="list" role="group" aria-label="More tools">
+					{@render item(Lasso, 'Lasso', () => (tools.current = 'lasso'))}
+					{@render item(Spline, 'Curve', () => tools.pickLine('curve'))}
+					{@render item(PenTool, 'Pen tool', () => tools.pickLine('path'))}
+					{@render item(Table, 'Table', () => controller?.insertTable(3, 3))}
+					{@render item(ImagePlus, 'Image or PDF', oninsert)}
+					{@render item(Plus, 'Add a pen', () => tools.addPen())}
+				</div>
+			{/if}
+		</div>
+	{:else}
+		{@render otherTools()}
+		<span class="rule"></span>
+		{@render history()}
+	{/if}
+</div>
+{#if small}
+	<div class="history" role="group" aria-label="History">{@render history()}</div>
+{/if}
+
+{#snippet item(Icon: typeof Lasso, name: string, run: () => void)}
+	<button
+		onclick={() => {
+			more = false;
+			run();
+		}}><Icon size={19} /> {name}</button
+	>
+{/snippet}
+
+{#snippet lineTool()}
 	<button
 		class="tool"
 		title={tools.line === 'curve'
@@ -110,15 +176,9 @@
 	>
 		{#if tools.line === 'curve'}<Spline size={19} />{:else}<PenTool size={19} />{/if}
 	</button>
-	<button
-		class="tool"
-		title="Eraser (Shift+E)"
-		aria-label="Eraser"
-		aria-pressed={tools.current === 'eraser'}
-		onclick={() => (tools.current = 'eraser')}
-	>
-		<Eraser size={19} />
-	</button>
+{/snippet}
+
+{#snippet otherTools()}
 	<button
 		class="tool"
 		title="Lasso: draw a loop around things (Q, or V twice)"
@@ -156,7 +216,9 @@
 	>
 		<ImagePlus size={19} />
 	</button>
-	<span class="rule"></span>
+{/snippet}
+
+{#snippet history()}
 	<button
 		class="tool"
 		title="Undo (Ctrl+Z)"
@@ -175,7 +237,7 @@
 	>
 		<Redo size={19} />
 	</button>
-</div>
+{/snippet}
 
 {#snippet penOptions(index: number, pen: PenPreset)}
 	<div class="options" role="group" aria-label="Pen options">
@@ -264,14 +326,74 @@
 		border-radius: 9px;
 		color: var(--ink-soft);
 	}
-	.tool.small {
+	.tool.add {
 		flex: none;
 		width: 26px;
 	}
-	@container (max-width: 480px) {
-		.tool.small {
-			display: none;
+	.away {
+		display: none;
+	}
+	@media (pointer: coarse) {
+		.toolbar {
+			height: 54px;
 		}
+		.tool {
+			width: 44px;
+			height: 44px;
+		}
+		.tool.add {
+			width: 32px;
+		}
+	}
+	.small {
+		width: calc(100% - 16px);
+		bottom: 10px;
+		height: 58px;
+		justify-content: space-between;
+	}
+	.small .tool,
+	.history .tool {
+		flex: none;
+		width: 44px;
+		height: 44px;
+	}
+	.small .pens {
+		flex: 1 1 0;
+	}
+	.small .pen {
+		width: 38px;
+		padding: 0 7px;
+	}
+	.history {
+		position: absolute;
+		top: 4px;
+		left: 52px;
+		display: flex;
+	}
+	.more {
+		position: relative;
+	}
+	.list {
+		position: absolute;
+		right: -2px;
+		bottom: calc(100% + 14px);
+		width: 200px;
+		padding: 6px;
+		border-radius: 14px;
+		background: var(--raised);
+		box-shadow: var(--shadow);
+	}
+	.list button {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		width: 100%;
+		height: 44px;
+		padding: 0 12px;
+		border-radius: 9px;
+	}
+	.list button:active {
+		background: var(--pressed);
 	}
 	.tool:hover:not(:disabled) {
 		background: var(--hover);
@@ -352,6 +474,31 @@
 		background: var(--raised);
 		box-shadow: var(--shadow);
 		transform: translateX(-50%);
+	}
+	.small .options {
+		width: min(100%, 360px);
+	}
+	.small .colors {
+		flex-wrap: wrap;
+		justify-content: space-between;
+	}
+	@media (pointer: coarse) {
+		.options .kinds button,
+		.options .widths button {
+			height: 40px;
+		}
+		.options .swatch {
+			width: 38px;
+			height: 38px;
+		}
+		.options .swatch::before {
+			inset: 6px;
+		}
+		.options .colors {
+			display: grid;
+			grid-template-columns: repeat(6, 1fr);
+			justify-items: center;
+		}
 	}
 	.kinds {
 		display: grid;

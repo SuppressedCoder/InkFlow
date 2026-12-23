@@ -4,6 +4,7 @@
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
 	import PanelLeft from '@lucide/svelte/icons/panel-left-close';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import Dots from '@lucide/svelte/icons/ellipsis';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Star from '@lucide/svelte/icons/star';
 	import Trash from '@lucide/svelte/icons/trash-2';
@@ -332,6 +333,11 @@
 							<Star size={13} fill="currentColor" aria-label="Favorite" />
 						{/if}
 					</button>
+					<button
+						class="icon add more"
+						aria-label="Options for {nameOf(row)}"
+						onclick={(e) => openMenu(row, e.clientX, e.clientY)}><Dots size={16} /></button
+					>
 					{#if row.table === 'section' && row.id === library.sectionId}
 						<button
 							class="icon add"
@@ -549,6 +555,9 @@
 	}
 
 	.add {
+		/* Above the paper behind the open page. */
+		position: relative;
+		z-index: 1;
 		width: 26px;
 		height: 26px;
 	}
@@ -558,6 +567,33 @@
 	.row:hover .add.quiet,
 	.add.quiet:focus-visible {
 		opacity: 1;
+	}
+
+	/* A right-click does this, but not every touch screen has one. */
+	.more {
+		display: none;
+	}
+	@media (pointer: coarse) {
+		.icon {
+			width: 40px;
+			height: 40px;
+		}
+		.row,
+		.notebook {
+			height: 44px;
+		}
+		.row input {
+			height: 34px;
+		}
+		.more {
+			display: grid;
+		}
+		.add.quiet {
+			opacity: 1;
+		}
+		.new-notebook {
+			min-height: 40px;
+		}
 	}
 
 	.dragging {

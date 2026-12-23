@@ -133,6 +133,14 @@
 		border-radius: 7px;
 		text-align: left;
 	}
+	@media (pointer: coarse) {
+		button[role='menuitem'] {
+			min-height: 44px;
+		}
+		.colors button {
+			padding: 11px 0;
+		}
+	}
 	button:hover,
 	button:focus-visible {
 		background: var(--hover);
