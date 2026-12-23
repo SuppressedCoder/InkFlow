@@ -10,7 +10,7 @@ Sync keeps notes in a [Supabase](https://supabase.com) project that you own. Unt
    once.
 3. In **Authentication → URL Configuration**, add `http://127.0.0.1:14417/` to the redirect
    URLs. The sign-in link in the mail leads there, where InkFlow is waiting. For the
-   [web app](web.md), add its address too, such as `https://notes.example.com/`.
+   [web app](web.md), add its address too, such as `https://inkflow.example.workers.dev/`.
 4. Put the project's URL and its publishable key (`sb_publishable_…`) in `project.json`.
    Both are meant to be public. Never put the secret key there.
 

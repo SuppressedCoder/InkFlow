@@ -165,6 +165,7 @@ src-tauri/gen/
 build/
 build-preview/
 build-web/
+.wrangler/
 static/pdfjs/
 test-results/
 playwright-report/
