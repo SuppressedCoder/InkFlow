@@ -110,7 +110,7 @@
 	{#if !small}{@render lineTool()}{/if}
 	<button
 		class="tool"
-		title="Eraser (Shift+E)"
+		title="Eraser (E)"
 		aria-label="Eraser"
 		aria-pressed={tools.current === 'eraser'}
 		onclick={() => (tools.current = 'eraser')}
