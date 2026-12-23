@@ -31,7 +31,7 @@ export default defineConfig({
 		{ name: 'firefox', use: devices['Desktop Firefox'] }
 	],
 	webServer: {
-		command: 'node scripts/serve-web.mjs 1430',
+		command: 'node scripts/serve-web.mjs 1430 --test',
 		url: 'http://localhost:1430',
 		reuseExistingServer: !process.env.CI
 	}

@@ -1,4 +1,7 @@
-/** Serves `build-web/` with the headers it is hosted with. Usage: serve-web.mjs [port] */
+/**
+ * Serves `build-web/` with the headers it is hosted with. Usage: serve-web.mjs [port] [--test]
+ * With `--test`, pages may also sync with a server on this computer.
+ */
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
@@ -21,6 +24,9 @@ function headersFor(path) {
 			headers[line.slice(0, at).trim()] = line.slice(at + 1).trim();
 		}
 	}
+	const policy = 'Content-Security-Policy';
+	if (process.argv.includes('--test'))
+		headers[policy] = headers[policy]?.replace('connect-src', 'connect-src http://127.0.0.1:*');
 	return headers;
 }
 

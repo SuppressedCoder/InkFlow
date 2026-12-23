@@ -18,8 +18,7 @@ const test = base.extend<{ device: () => Promise<Page>; cloud: string }>({
 	device: async ({ browser, cloud, contextOptions }, use) => {
 		const contexts: Awaited<ReturnType<Browser['newContext']>>[] = [];
 		await use(async () => {
-			// The page may only reach the real server.
-			const options: BrowserContextOptions = { ...contextOptions, bypassCSP: true, serviceWorkers: 'block' };
+			const options: BrowserContextOptions = { ...contextOptions, serviceWorkers: 'block' };
 			const context = await browser.newContext(options);
 			contexts.push(context);
 			await context.addInitScript((url) => Object.assign(globalThis, { INKFLOW_SYNC_URL: url }), cloud);
