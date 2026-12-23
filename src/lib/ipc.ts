@@ -423,6 +423,13 @@ export interface PartMarks {
 }
 /** Scores the work on a free-response question against its rubric. */
 export const checkWork = (make: OnWork) => claude<{ parts: PartMarks[] }>('check_work', { make });
+export interface TidyPart {
+	/** The same work, typed and in order, or empty where nothing was written. */
+	text: string;
+	unsure: string;
+}
+/** Copies messy work as clean text, mistakes and all. */
+export const tidyWork = (make: OnWork) => claude<{ parts: TidyPart[] }>('tidy_work', { make });
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
 

@@ -15,6 +15,8 @@ declare module 'web-preview' {
 		static practice_set(wanted: string, reply: string): string;
 		static check_prompt(work: string): string;
 		static check_marks(work: string, reply: string): string;
+		static tidy_prompt(work: string): string;
+		static tidied(work: string, reply: string): string;
 		static mend_latex(text: string): string;
 		static prompt(kind: 'answer' | 'cards' | 'quiz' | 'math'): string;
 	}

@@ -41,6 +41,8 @@ export class Scene implements TileSource {
 	private paths = 0;
 	/** Left out of the picture while a tool is moving or erasing them. */
 	readonly hidden = new Set<string>();
+	/** Work that a clean copy is shown in place of. It is kept, but can't be seen or touched. */
+	veiled: ReadonlySet<string> = new Set();
 	dark = false;
 
 	constructor(private page: PageDoc) {
@@ -142,12 +144,13 @@ export class Scene implements TileSource {
 	}
 
 	private search(tree: RBush<Entry>, area: Rect): Entry[] {
-		return tree.search({
+		const found = tree.search({
 			minX: area.x,
 			minY: area.y,
 			maxX: area.x + area.w,
 			maxY: area.y + area.h
 		});
+		return this.veiled.size > 0 ? found.filter((e) => !this.veiled.has(e.id)) : found;
 	}
 
 	isEmpty(area: Rect): boolean {

@@ -298,6 +298,19 @@ impl Ai {
         })
     }
 
+    /// Copies messy work as clean text, mistakes and all. Nothing is stored.
+    pub async fn tidy_work(self: &std::sync::Arc<Self>, ask: OnWork) -> Result<exam::Tidied> {
+        let job = Job {
+            system: exam::TIDIER,
+            request: ask.work.tidy_prompt(),
+            schema: exam::tidy_schema(),
+            tier: ask.make.tier,
+        };
+        let tidied: exam::Tidied = self.make(&ask.make, job).await?;
+        exam::clean_tidied(tidied, &ask.work)
+            .ok_or_else(|| Error::new("ai_empty", "Claude couldn't read this work. Try once more."))
+    }
+
     async fn make<T: serde::de::DeserializeOwned>(
         self: &std::sync::Arc<Self>,
         make: &Make,

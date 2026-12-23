@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test, type App } from './app.ts';
 import type { FakeClaude } from './fake-claude.ts';
 import { makePdf } from './files.ts';
-import { CONE, LIMIT, MARKS, reply } from './questions.ts';
+import { CONE, COPY, LIMIT, MARKS, reply } from './questions.ts';
 
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Practice' });
 const space = (page: Page, part: string) => page.getByRole('group', { name: `Answer to part ${part}` });
@@ -212,4 +212,72 @@ test('Claude scores the work and writes its feedback under each part', async ({ 
 	await page.keyboard.press('Control+z');
 	await expect(feedback).toHaveCount(0);
 	expect((await topOf(typed)) - (await topOf(space(page, 'b')))).toBeCloseTo(gap, 0);
+});
+
+test('messy work gets a clean copy, and Raw always brings the original back', async ({ app, claude }) => {
+	const { page } = app;
+	await make(app, claude, CONE);
+	const question = page.getByRole('region', { name: 'Question 1' });
+	await scrollTo(page, question, 60);
+	const { x, y } = (await space(page, 'a').boundingBox())!;
+	const ink = () => app.inkIn(x + 2, y + 2, 600, 190);
+	const write = (dy: number) => app.pen([[x + 40, y + dy], [x + 90, y + dy + 20], [x + 140, y + dy]]);
+	await page.keyboard.press('b');
+	await write(40);
+	const written = await ink();
+	expect(written).toBeGreaterThan(50);
+
+	const press = (name: string) => question.getByRole('button', { name, exact: true }).dispatchEvent('click');
+	await expect(question.getByRole('button', { name: 'Raw' })).toHaveCount(0);
+	claude.replies.push({ text: [JSON.stringify(COPY)] });
+	await press('Tidy up');
+	await expect(space(page, 'a').locator('.katex-display')).toHaveCount(3);
+	await expect.poll(ink).toBe(0);
+	// Nothing was written in part b, so nothing is shown there.
+	await expect(space(page, 'b')).toHaveText('');
+	expect(claude.requests.at(-1).messages[0].content.at(-1).text).not.toContain('Correct expression');
+
+	await press('Raw');
+	await expect.poll(ink).toBe(written);
+	await expect(space(page, 'a').locator('.katex-display')).toHaveCount(0);
+	await press('Edited');
+	await expect.poll(ink).toBe(0);
+
+	// The feedback is under the work in both views, and is about the original.
+	claude.replies.push({ text: [JSON.stringify(MARKS)] });
+	await press('Check my work');
+	await expect(question.getByRole('group', { name: 'Feedback on part a' })).toContainText('2 of 2 points');
+	expect(claude.requests.at(-1).messages[0].content[0].type).toBe('image');
+	await press('Raw');
+	await expect(question.getByRole('group', { name: 'Feedback on part a' })).toBeVisible();
+	await press('Edited');
+
+	// The eraser can't reach what isn't shown.
+	await page.keyboard.press('Shift+E');
+	await app.drag([[x + 30, y + 50], [x + 150, y + 50]]);
+	// Writing on the copy goes back to the original, and the copy is out of date.
+	await page.keyboard.press('b');
+	await write(90);
+	await expect.poll(ink).toBeGreaterThan(written * 1.5);
+	await expect(question).toContainText('Edited is out of date');
+
+	await app.saved();
+	await app.open();
+	await expect(question.getByRole('button', { name: 'Raw' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('one undo takes a clean copy away', async ({ app, claude }) => {
+	const { page } = app;
+	await make(app, claude, CONE);
+	const question = page.getByRole('region', { name: 'Question 1' });
+	await scrollTo(page, question, 60);
+	const { x, y } = (await space(page, 'a').boundingBox())!;
+	await page.keyboard.press('b');
+	await app.pen([[x + 40, y + 40], [x + 90, y + 60], [x + 140, y + 40]]);
+	claude.replies.push({ text: [JSON.stringify(COPY)] });
+	await question.getByRole('button', { name: 'Tidy up' }).dispatchEvent('click');
+	await expect(question.getByRole('button', { name: 'Edited' })).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('Control+z');
+	await expect(question.getByRole('button', { name: 'Edited' })).toHaveCount(0);
+	await expect.poll(() => app.inkIn(x + 2, y + 2, 600, 190)).toBeGreaterThan(50);
 });
