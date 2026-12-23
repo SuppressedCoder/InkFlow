@@ -4,7 +4,9 @@ import { defineConfig, devices } from '@playwright/test';
 /** Tests the finished web app in the engines of the common browsers. Build it first: docs/web.md. */
 export default defineConfig({
 	testDir: 'tests-web',
-	timeout: 30_000,
+	timeout: 60_000,
+	// The first page of each engine starts cold, with others next to it.
+	expect: { timeout: 15_000 },
 	fullyParallel: true,
 	workers: 3,
 	reporter: process.env.CI ? [['github'], ['list']] : 'list',
