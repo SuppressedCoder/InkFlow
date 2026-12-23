@@ -51,11 +51,18 @@ export const saveLibrary = (bytes: Uint8Array) =>
 
 export async function loadFiles(): Promise<[hash: string, file: Blob][]> {
 	const hashes = (await ask('files', 'readonly', (s) => s.getAllKeys())) ?? [];
-	const files = (await ask('files', 'readonly', (s) => s.getAll() as IDBRequest<Blob[]>)) ?? [];
-	return files.map((file, i) => [String(hashes[i]), file]);
+	const files = (await ask('files', 'readonly', (s) => s.getAll() as IDBRequest<(Stored | Blob)[]>)) ?? [];
+	return files.map((file, i) => [
+		String(hashes[i]),
+		file instanceof Blob ? file : new Blob([file.data], { type: file.type })
+	]);
 }
-export const saveFile = (hash: string, file: Blob) =>
-	ask('files', 'readwrite', (s) => s.put(file, hash));
+/** Safari's private windows can't store a `Blob`. Older previews have some. */
+type Stored = { type: string; data: ArrayBuffer };
+export async function saveFile(hash: string, file: Blob): Promise<void> {
+	const stored: Stored = { type: file.type, data: await file.arrayBuffer() };
+	await ask('files', 'readwrite', (s) => s.put(stored, hash));
+}
 
 export async function forgetEverything(): Promise<void> {
 	await ask('library', 'readwrite', (s) => s.clear());
