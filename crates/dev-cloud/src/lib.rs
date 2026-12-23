@@ -88,6 +88,8 @@ impl Cloud {
             )
             .layer(DefaultBodyLimit::max(1 << 30))
             .layer(axum::middleware::from_fn_with_state(inner.clone(), gate))
+            // Pages of the web app come from another address, as with the real server.
+            .layer(tower_http::cors::CorsLayer::very_permissive())
             .with_state(inner.clone());
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
         let url = format!("http://{}", listener.local_addr()?);

@@ -4,7 +4,7 @@
  * web app and the preview have the core inside the page.
  */
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
-import { urls } from './preview/urls.ts';
+import { missing, urls } from './preview/urls.ts';
 
 export type TableName = 'notebook' | 'section_group' | 'section' | 'page';
 
@@ -266,7 +266,11 @@ export async function readAsset(hash: string, begin: number, end: number): Promi
 }
 
 export function assetUrl(hash: string): string {
-	if (preview || web) return urls.get(hash) ?? '';
+	if (preview || web) {
+		const url = urls.get(hash);
+		if (url === undefined) missing.fetch(hash);
+		return url ?? '';
+	}
 	return desktop ? convertFileSrc(hash, 'inkflow') : `${BRIDGE}/asset/${hash}`;
 }
 

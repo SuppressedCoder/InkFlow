@@ -1008,6 +1008,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-postgres",
+ "tower-http",
  "uuid",
 ]
 
@@ -5454,9 +5455,13 @@ name = "web-preview"
 version = "0.1.0"
 dependencies = [
  "inkflow-core",
+ "inkflow-sync",
+ "js-sys",
  "serde",
  "serde_json",
+ "tokio",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
