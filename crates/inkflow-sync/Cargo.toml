@@ -9,13 +9,17 @@ publish.workspace = true
 [dependencies]
 base64 = "0.22"
 inkflow-core.workspace = true
-reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "sync"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
 tokio = { workspace = true, features = ["fs", "io-util", "net"] }
 tokio-util = { version = "0.7", features = ["io"] }
-uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 dev-cloud = { path = "../dev-cloud" }

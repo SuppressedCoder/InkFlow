@@ -17,7 +17,7 @@
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { claudeApp } from '#lib/claude/app.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
-	import { call, type Quiz } from '#lib/ipc.ts';
+	import { call, web, type Quiz } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { ACCEPT, importFiles } from '#lib/import-files.ts';
 	import Rail from '#lib/rail/Rail.svelte';
@@ -32,6 +32,11 @@
 	import { canvasKey, copySelection, pasteObjects, pasteTable, typing } from '#lib/ui/shortcuts.ts';
 	import { makeRoomForKeyboard } from '#lib/ui/keyboard.ts';
 	import { sync } from '#lib/sync.svelte.ts';
+	import Elsewhere from '#lib/web/Elsewhere.svelte';
+	import LinkCode from '#lib/web/LinkCode.svelte';
+	import { link } from '#lib/web/link.svelte.ts';
+	import { install } from '#lib/web/install.svelte.ts';
+	import { tab } from '#lib/web/tab.svelte.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
 	import Toasts from '#lib/ui/Toasts.svelte';
@@ -141,6 +146,7 @@
 		await Promise.all([library.reload(), cards.reload(), claudeApp.load()]);
 	}
 	attempt(updates.start());
+	if (web) install.start();
 	attempt(saveBeforeClosing());
 
 	async function newPage(section = library.sectionId, parent?: string) {
@@ -432,6 +438,8 @@
 		/>
 	{/if}
 	<Toasts />
+	{#if link.code}<LinkCode code={link.code} />{/if}
+	{#if tab.elsewhere}<Elsewhere />{/if}
 {:catch error}
 	<p class="problem" role="alert">InkFlow couldn’t open your library. {error.message}</p>
 {/await}

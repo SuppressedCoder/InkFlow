@@ -116,7 +116,7 @@ pub fn link(conn: &mut Connection, device: &str, account: &str, email: &str) -> 
     let owner = settings::get(conn, OWNER)?;
     if owner.is_some_and(|owner| owner != json!(account)) {
         return Err(Error::Invalid(
-            "The notes on this computer already sync with another account. Sign in with that one."
+            "The notes on this device already sync with another account. Sign in with that one."
                 .into(),
         ));
     }
@@ -135,7 +135,7 @@ pub fn link(conn: &mut Connection, device: &str, account: &str, email: &str) -> 
     Ok(())
 }
 
-/// Stops syncing. The notes stay on this computer.
+/// Stops syncing. The notes stay on this device.
 pub fn unlink(conn: &Connection) -> Result<()> {
     for key in [ACCOUNT, EMAIL, CURSOR, STARTER] {
         settings::set(conn, key, &Value::Null)?;

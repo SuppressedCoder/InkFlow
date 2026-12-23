@@ -13,12 +13,6 @@ use crate::Error;
 /// Links stop working after an hour.
 const LASTS: Duration = Duration::from_secs(3600);
 
-/// 256 random bits, less a few fixed ones.
-pub fn secret() -> String {
-    let half = || uuid::Uuid::new_v4().simple().to_string();
-    half() + &half()
-}
-
 pub struct Waiting {
     listener: TcpListener,
     until: Instant,

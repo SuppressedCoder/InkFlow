@@ -1,14 +1,17 @@
 <script lang="ts">
-	import { sendSignIn, signIn, signOut, syncSoon, type CoreError, type SyncStatus } from '#lib/ipc.ts';
+	import { sendSignIn, signIn, signOut, syncSoon, web, type CoreError, type SyncStatus } from '#lib/ipc.ts';
+	import { link } from '#lib/web/link.svelte.ts';
 	import { attempt } from './toast.svelte.ts';
 
 	let { status }: { status: SyncStatus } = $props();
 
 	const id = $props.id();
-	let email = $state('');
+	// A phone may close the web app while its owner reads the mail.
+	const asked = web ? link.asked : null;
+	let email = $state(asked?.email ?? '');
 	let code = $state('');
 	/** Whether a mail is on its way. */
-	let sent = $state(false);
+	let sent = $state(!!asked);
 	let working = $state(false);
 	let problem = $state<string | null>(null);
 	const asking = $derived(!status.email || status.signed_out);
@@ -59,27 +62,32 @@
 	{#if status.too_large > 0}
 		<p>
 			{status.too_large === 1 ? 'One file is' : `${status.too_large} files are`} too large to sync and
-			stay on this computer.
+			stay on this device.
 		</p>
 	{/if}
 {:else}
 	<p>
 		Keep the same notes on all your devices. They are stored online under your account. Without
-		sync, everything stays on this computer.
+		sync, everything stays on this device.
 	</p>
 {/if}
 
 {#if asking}
 	<form onsubmit={next}>
 		{#if sent}
-			<p>Open the link in the email to {status.email ?? email} on this computer.</p>
-			<label for="{id}-code">Or type the code from that email, if it has one</label>
+			<p>
+				Open the link in the email to {status.email ?? email}
+				{web ? 'in this browser' : 'on this computer'}.
+			</p>
+			<label for="{id}-code">{web
+					? 'If it opens somewhere else, type the code from there or from the email'
+					: 'Or type the code from that email, if it has one'}</label>
 			<div class="line">
 				<!-- svelte-ignore a11y_autofocus -->
 				<input
 					id="{id}-code"
 					autofocus
-					inputmode="numeric"
+					inputmode={web ? 'text' : 'numeric'}
 					autocomplete="one-time-code"
 					bind:value={code}
 				/>

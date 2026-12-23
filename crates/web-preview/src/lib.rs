@@ -1,12 +1,17 @@
 //! The core in a browser tab. `src/lib/preview/in-tab.ts` calls it where the desktop app
 //! would use Tauri's IPC. The library lives in memory; the browser keeps files and a copy.
 
+#[cfg(target_family = "wasm")]
+mod sync;
+
+use std::sync::Arc;
+
 use inkflow_core::{assets, chats, context, exam, latex, prompt, Core, Error, Request};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
-pub struct Preview(Core);
+pub struct Preview(Arc<Core>);
 
 /// Errors cross as JSON, in the same shape as in the desktop app.
 fn answer<T: serde::Serialize>(result: Result<T, Error>) -> Result<String, String> {
@@ -27,7 +32,8 @@ impl Preview {
     #[wasm_bindgen(constructor)]
     pub fn new(saved: Option<Vec<u8>>) -> Result<Preview, String> {
         let core = Core::in_memory(saved.as_deref());
-        core.map(Self).map_err(|e| json!(e).to_string())
+        core.map(|core| Self(Arc::new(core)))
+            .map_err(|e| json!(e).to_string())
     }
 
     pub fn bytes(&self) -> Result<Vec<u8>, String> {
@@ -37,6 +43,16 @@ impl Preview {
     pub fn invoke(&self, request: &str) -> Result<String, String> {
         let request = serde_json::from_str::<Request>(request).map_err(Error::from);
         answer(request.and_then(|request| self.0.handle(request)))
+    }
+
+    /// Goes up with every row written, so that nothing is stored twice.
+    pub fn changes(&self) -> f64 {
+        self.0.conn().total_changes() as f64
+    }
+
+    /// Whether a request leaves something to send to other devices.
+    pub fn is_change(request: &str) -> bool {
+        serde_json::from_str::<Request>(request).is_ok_and(|request| request.is_change())
     }
 
     /// Remembers a file and gives its hash and details. The caller keeps the content.

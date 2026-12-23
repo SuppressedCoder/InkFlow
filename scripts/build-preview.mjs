@@ -1,16 +1,8 @@
 /** Builds InkFlow to run inside a browser tab, into `build-preview/`. See docs/preview.md. */
-import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { buildCore, run } from './build-core.mjs';
 
-const run = (command, ...args) => execFileSync(command, args, { stdio: 'inherit' });
-const TARGET = 'wasm32-unknown-unknown';
-
-run('cargo', 'build', '-p', 'web-preview', '--target', TARGET, '--release');
-rmSync('target/web-preview', { recursive: true, force: true });
-run(
-	'wasm-bindgen', '--target', 'web', '--out-dir', 'target/web-preview',
-	`target/${TARGET}/release/web_preview.wasm`
-);
+buildCore();
 run('npx', 'vite', 'build', '--mode', 'preview');
 
 // SvelteKit expects to be at the root of a site, but the preview can be in any folder.

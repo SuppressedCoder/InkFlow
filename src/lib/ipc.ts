@@ -1,10 +1,10 @@
 /**
  * The only way the UI reaches Rust. In the desktop app calls go over Tauri IPC; in a
  * browser (development and UI tests) they go to the `dev-bridge` server instead. The
- * preview build has the core inside the page.
+ * web app and the preview have the core inside the page.
  */
 import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
-import { urls } from './preview/urls.ts';
+import { missing, urls } from './preview/urls.ts';
 
 export type TableName = 'notebook' | 'section_group' | 'section' | 'page';
 
@@ -189,8 +189,11 @@ export const desktop = isTauri();
 /** Whether this is the preview, which has no computer around it. */
 export const preview = import.meta.env.MODE === 'preview';
 
+/** Whether this is the web app, which keeps notes in the browser. */
+export const web = import.meta.env.MODE === 'web';
+
 async function send(path: string, init: RequestInit): Promise<Response> {
-	if (import.meta.env.MODE === 'preview') {
+	if (import.meta.env.MODE === 'preview' || import.meta.env.MODE === 'web') {
 		return (await import('./preview/in-tab.ts')).answer(path, init);
 	}
 	return fetch(BRIDGE + path, init);
@@ -263,7 +266,11 @@ export async function readAsset(hash: string, begin: number, end: number): Promi
 }
 
 export function assetUrl(hash: string): string {
-	if (preview) return urls.get(hash) ?? '';
+	if (preview || web) {
+		const url = urls.get(hash);
+		if (url === undefined) missing.fetch(hash);
+		return url ?? '';
+	}
 	return desktop ? convertFileSrc(hash, 'inkflow') : `${BRIDGE}/asset/${hash}`;
 }
 
