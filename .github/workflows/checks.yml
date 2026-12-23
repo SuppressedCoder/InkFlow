@@ -96,6 +96,9 @@ jobs:
       - run: node scripts/build-web.mjs
       - run: npx playwright install --with-deps chromium webkit firefox
       - run: npm run test:web
+      # What was on the page, for whoever only has the log.
+      - run: find test-results -name error-context.md -exec sed '/^# Test source/,$d' {} +
+        if: failure()
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

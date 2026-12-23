@@ -56,7 +56,7 @@ test('notes and ink are there after a reload', async ({ page, hasTouch }) => {
 test('a picture is kept', async ({ page }) => {
 	await open(page);
 	const png = Buffer.from(
-		'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC',
+		'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFElEQVR42mOQj3/wnxjMMKqQvgoBr3DsVeHg1zgAAAAASUVORK5CYII=',
 		'base64'
 	);
 	await page.locator('input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
