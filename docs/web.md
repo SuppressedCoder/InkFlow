@@ -25,6 +25,23 @@ HTTPS. `_headers` is in Cloudflare's format; another host needs the same headers
 | `src/lib/web/` | Installing, updating, syncing, and keeping to one tab |
 | `src/lib/preview/` | Runs the core in the page. The [preview](preview.md) uses it too |
 
+## Publishing
+
+Every push to `main` or `latest` publishes the web app to
+[Cloudflare Workers](https://developers.cloudflare.com/workers/static-assets/) once its tests
+pass. `main` goes to `https://inkflow.<your subdomain>.workers.dev` and `latest` to
+`https://inkflow-latest.<your subdomain>.workers.dev`. Each address keeps its own notes in the
+browser. Until the setup is done, the check only makes sure that publishing would work.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages** once.
+   This gives the account its subdomain. The account ID is on the same page.
+2. Under **Account API tokens**, create a token from **Edit Cloudflare Workers**, for this
+   account only.
+3. In the repository's **Settings → Secrets and variables → Actions**, save them as
+   `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+
+For sync, add both addresses to the project's redirect URLs, as [sync.md](sync.md) says.
+
 ## Where notes are
 
 - The library is in memory and is written to IndexedDB after each pause in writing. Files are

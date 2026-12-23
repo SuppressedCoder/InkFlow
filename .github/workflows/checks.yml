@@ -111,3 +111,16 @@ jobs:
           name: web-test-results
           path: test-results
           retention-days: 7
+      # `main` is the InkFlow to use, and `latest` has an address of its own for trying changes.
+      - name: Publish to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NAME: ${{ github.ref == 'refs/heads/main' && 'inkflow' || 'inkflow-latest' }}
+          ONLY_CHECK: ${{ github.event_name != 'push' }}
+        run: |
+          if [ "$ONLY_CHECK" = true ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            npx --yes wrangler@4.177.0 deploy --name "$NAME" --dry-run
+          else
+            npx --yes wrangler@4.177.0 deploy --name "$NAME"
+          fi
