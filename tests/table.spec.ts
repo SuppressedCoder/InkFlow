@@ -110,3 +110,23 @@ test('a new table never lands on what is already there', async ({ app }) => {
 	expect(b.top).toBeGreaterThan(a.bottom);
 	expect(b.bottom).toBeLessThan(700);
 });
+
+test('a new table clears text that was typed a moment before', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('Shift+G');
+	await page.keyboard.type('First');
+	// All in one go, before the page is drawn again.
+	await page.evaluate(() => {
+		const press = (key: string, shiftKey = false) =>
+			(document.activeElement ?? document.body).dispatchEvent(
+				new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })
+			);
+		for (let i = 0; i < 9; i++) press('Enter');
+		press('Escape');
+		(document.activeElement as HTMLElement).blur();
+		press('G', true);
+	});
+	await expect(page.locator('.box')).toHaveCount(2);
+	const [a, b] = await page.locator('.box').evaluateAll((boxes) => boxes.map((e) => e.getBoundingClientRect().toJSON()));
+	expect(b.top).toBeGreaterThan(a.bottom);
+});
