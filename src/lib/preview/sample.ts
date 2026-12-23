@@ -102,6 +102,7 @@ const START = `Everything here is the real app: write, draw, search, and move th
 - Click any empty spot and type. Math such as y = x^2 - 3 turns into an equation.
 - Press Ctrl+F and search for a word, even one inside your PDF.
 - Open the Biology notebook and press Flashcards or Ask Claude.
+- Press Practice for AP-style questions: name a topic, paste a question, or attach a PDF. Then write your work in the box under each part.
 
 ## Only in the desktop app
 - Notes as files on your computer, sync, and automatic updates

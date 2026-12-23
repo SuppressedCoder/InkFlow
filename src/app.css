@@ -13,6 +13,7 @@
 	--accent-soft: rgb(36 89 224 / 0.12);
 	--on-accent: #ffffff;
 	--danger: #b3261e;
+	--right: #237a37;
 	--grid: rgb(28 34 48 / 0.13);
 	--shadow: 0 1px 2px rgb(28 34 48 / 0.1), 0 6px 20px rgb(28 34 48 / 0.12);
 	--ease: cubic-bezier(0.2, 0, 0, 1);
@@ -48,6 +49,7 @@
 	--accent-soft: rgb(126 162 255 / 0.18);
 	--on-accent: #10131a;
 	--danger: #ff8a80;
+	--right: #7bc484;
 	--grid: rgb(236 234 230 / 0.12);
 	--shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.4);
 

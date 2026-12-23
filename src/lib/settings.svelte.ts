@@ -24,6 +24,8 @@ interface Values {
 	'ai.cap': number | 'none';
 	/** Turns math into LaTeX as it is typed. */
 	'text.math': boolean;
+	/** The exam that practice questions were last made for. */
+	'practice.exam': string;
 	'page.last': string | null;
 	'page.template': Template;
 }
@@ -50,6 +52,7 @@ const DEFAULTS: Values = {
 	'ai.on': true,
 	'ai.cap': 5,
 	'text.math': true,
+	'practice.exam': '',
 	'page.last': null,
 	'page.template': 'blank'
 };

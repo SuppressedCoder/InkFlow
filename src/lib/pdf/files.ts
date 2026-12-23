@@ -1,4 +1,4 @@
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import rendererSrc from 'pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url';
 import { asset as inApp } from '$app/paths';
@@ -72,28 +72,45 @@ async function open(hash: string): Promise<PDFDocumentProxy> {
 				void task.destroy();
 			});
 	};
-	// Next to the app's icon, wherever the app is served from.
-	const base = new URL('pdfjs/', new URL(inApp('favicon.svg'), location.href)).href;
 	const task = pdfjs.getDocument({
 		range,
 		rangeChunkSize: CHUNK,
 		disableAutoFetch: true,
 		disableStream: true,
+		...extras()
+	});
+	return opened(task, asset.name);
+}
+
+/** Opens a PDF that isn't in the library. Whoever asks closes it. */
+export async function openPdfFile(file: File): Promise<PDFDocumentProxy> {
+	const [pdfjs, data] = await Promise.all([load(), file.arrayBuffer()]);
+	return opened(pdfjs.getDocument({ data: new Uint8Array(data), ...extras() }), file.name);
+}
+
+/** Where pdf.js finds its fonts and decoders. */
+function extras() {
+	// Next to the app's icon, wherever the app is served from.
+	const base = new URL('pdfjs/', new URL(inApp('favicon.svg'), location.href)).href;
+	return {
 		cMapUrl: `${base}cmaps/`,
 		cMapPacked: true,
 		standardFontDataUrl: `${base}standard_fonts/`,
 		wasmUrl: `${base}wasm/`,
 		iccUrl: `${base}iccs/`
-	});
+	};
+}
+
+async function opened(task: PDFDocumentLoadingTask, file: string): Promise<PDFDocumentProxy> {
 	try {
 		return await task.promise;
 	} catch (e) {
 		const name = e instanceof Error ? e.name : '';
 		if (name === 'PasswordException') {
-			throw new Error(`${asset.name} is locked with a password. Save a copy without it, then import that.`);
+			throw new Error(`${file} is locked with a password. Save a copy without it, then import that.`);
 		}
 		if (name === 'InvalidPDFException') {
-			throw new Error(`${asset.name} is damaged or isn’t a PDF.`);
+			throw new Error(`${file} is damaged or isn’t a PDF.`);
 		}
 		throw e;
 	}

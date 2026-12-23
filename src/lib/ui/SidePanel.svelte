@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	export type Side = 'claude' | 'cards' | 'quizzes';
+	export type Side = 'claude' | 'cards' | 'quizzes' | 'practice';
 </script>
 
 <script lang="ts">
@@ -16,7 +16,12 @@
 	const tabs = $derived<{ id: Side; name: string }[]>([
 		...(settings.get('ai.on') ? [{ id: 'claude' as const, name: 'Ask Claude' }] : []),
 		{ id: 'cards', name: 'Flashcards' },
-		...(settings.get('ai.on') ? [{ id: 'quizzes' as const, name: 'Quizzes' }] : [])
+		...(settings.get('ai.on') 
+			? [
+					{ id: 'quizzes' as const, name: 'Quizzes' },
+					{ id: 'practice' as const, name: 'Practice' }
+				]
+			: [])
 	]);
 	const title = $derived(tabs.find((t) => t.id === side)?.name ?? '');
 
@@ -97,13 +102,17 @@
 	[role='tablist'] {
 		display: flex;
 		flex: 1;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
 	}
 	[role='tab'] {
+		flex: none;
 		height: 32px;
-		padding: 0 8px;
+		padding: 0 6px;
 		border-radius: 8px;
 		color: var(--ink-soft);
-		font-size: 15px;
+		font-size: 14px;
 		font-weight: 550;
 	}
 	[role='tab']:hover {

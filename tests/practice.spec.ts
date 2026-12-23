@@ -1,0 +1,153 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, test, type App } from './app.ts';
+import type { FakeClaude } from './fake-claude.ts';
+import { makePdf } from './files.ts';
+import { CONE, LIMIT, reply } from './questions.ts';
+
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Practice' });
+const space = (page: Page, part: string) => page.getByRole('group', { name: `Answer to part ${part}` });
+const topOf = async (thing: Locator) => (await thing.boundingBox())!.y;
+
+/** Makes questions and closes the panel. */
+async function make(app: App, claude: FakeClaude, ...questions: object[]): Promise<void> {
+	const { page } = app;
+	await page.getByRole('button', { name: 'Practice' }).click();
+	await page.getByLabel('What about?').fill('Related rates');
+	await page.getByLabel('Exam').fill('AP Calculus AB');
+	await page.getByRole('button', { name: 'Make questions' }).click();
+	claude.replies.push(reply(...questions));
+	await page.getByLabel('Claude API key').fill('sk-good');
+	await page.getByRole('button', { name: 'Save key' }).click();
+	await expect(page.getByRole('region', { name: 'Question 1' })).toBeVisible();
+	await page.getByRole('button', { name: 'Close Practice' }).click();
+}
+
+/** Puts a place on the page near the top of the window. */
+async function scrollTo(page: Page, thing: Locator, top = 200): Promise<void> {
+	await page.mouse.move(700, 400);
+	await page.mouse.wheel(0, (await topOf(thing)) - top);
+	await expect.poll(async () => Math.abs((await topOf(thing)) - top)).toBeLessThan(2);
+}
+
+test('a request becomes a free-response question with room to answer', async ({ app, claude }) => {
+	const { page } = app;
+	await make(app, claude, CONE, LIMIT);
+	const [asked] = claude.requests;
+	expect(asked.model).toBe('claude-sonnet-5-6');
+	const text = asked.messages[0].content.at(-1).text;
+	expect(text).toContain('Write 1 free-response question.');
+	expect(text).toContain('The exam is AP Calculus AB.');
+	expect(text).toContain('Related rates');
+
+	const question = page.getByRole('region', { name: 'Question 1' });
+	await expect(question).toContainText('AP Calculus AB · Free response · No calculator');
+	await expect(question.locator('table')).toHaveCount(1);
+	await expect(question.getByAltText('Figure for question 1')).toBeVisible();
+	// The room kept for each text is the room it takes.
+	const tight = await page.locator('[data-block]').evaluateAll((all) => all.filter((b) => b.scrollHeight > b.clientHeight + 1).length);
+	expect(tight).toBe(0);
+
+	// Writing near the end of a space makes it taller, and what is below makes way.
+	await scrollTo(page, space(page, 'a'));
+	const before = (await space(page, 'a').boundingBox())!;
+	const next = await topOf(space(page, 'b'));
+	await page.keyboard.press('b');
+	const y = before.y + before.height - 30;
+	await app.pen([[500, y - 20], [540, y], [600, y - 10]]);
+	await expect.poll(async () => (await space(page, 'a').boundingBox())!.height).toBeGreaterThan(before.height + 90);
+	expect(await topOf(space(page, 'b'))).toBeGreaterThan(next + 90);
+	expect(await app.inkIn(490, y - 40, 130, 60)).toBeGreaterThan(50);
+	// One undo takes back the stroke and the room it made.
+	await page.keyboard.press('Control+z');
+	await expect.poll(async () => (await space(page, 'a').boundingBox())!.height).toBeCloseTo(before.height, 0);
+	expect(await topOf(space(page, 'b'))).toBeCloseTo(next, 0);
+
+	// Text can be typed there, and moves along when the space above it grows.
+	await page.keyboard.press('t');
+	await page.mouse.click(520, next + 40);
+	await page.keyboard.type('Chain rule');
+	await page.keyboard.press('Escape');
+	const typed = page.locator('[data-object]').filter({ hasText: /^Chain rule$/ });
+	const typedAt = await topOf(typed);
+	await page.keyboard.press('b');
+	await app.pen([[500, y - 20], [540, y], [600, y - 10]]);
+	await expect.poll(() => topOf(typed)).toBeGreaterThan(typedAt + 90);
+
+	await app.saved();
+	await app.open();
+	await expect(page.getByRole('region', { name: 'Question 1' })).toHaveCount(1);
+});
+
+test('what a question says stays in sight at its later parts', async ({ app, claude }) => {
+	const { page } = app;
+	await make(app, claude, CONE);
+	await scrollTo(page, space(page, 'b'), 300);
+	const pinned = page.getByRole('complementary', { name: 'Question 1, pinned' });
+	await expect(pinned).toContainText('conical tank');
+	await pinned.getByRole('button').click();
+	await expect(pinned).not.toContainText('conical tank');
+	await page.keyboard.press('Control+0');
+	await expect(pinned).toHaveCount(0);
+});
+
+test('a multiple-choice question is answered and explained', async ({ app, claude }) => {
+	const { page } = app;
+	await make(app, claude, LIMIT);
+	const question = page.getByRole('region', { name: 'Question 1' });
+	await expect(question.getByRole('button', { name: 'Check answer' })).toBeDisabled();
+	await question.getByRole('radio', { name: 'Choice A' }).click();
+	await expect(question).not.toContainText('The answer is');
+	await question.getByRole('button', { name: 'Check answer' }).click();
+	await expect(question).toContainText('The answer is (C).');
+	await expect(question).toContainText('Claude worked this answer out');
+	await question.getByRole('button', { name: 'Try again' }).click();
+	await question.getByRole('radio', { name: 'Choice C' }).click();
+	await question.getByRole('button', { name: 'Check answer' }).click();
+	await expect(question).toContainText('Right.');
+});
+
+test('a PDF of questions is laid out without adding the file to the page', async ({ app, claude }) => {
+	const { page } = app;
+	await page.getByRole('button', { name: 'Practice' }).click();
+	await page.getByRole('button', { name: 'Format mine' }).click();
+	await panel(page).locator('input[type=file]').setInputFiles({
+		name: 'Homework.pdf',
+		mimeType: 'application/pdf',
+		buffer: makePdf(10, (i) => `Exercise ${i + 1}`)
+	});
+	await expect(page.getByLabel('Last page')).toHaveValue('8');
+	await page.getByLabel('First page').fill('2');
+	await page.getByLabel('Last page').fill('3');
+	claude.replies.push({ text: [JSON.stringify({ questions: [LIMIT], note: 'Exercise 3 has no question.' })] });
+	await page.getByRole('button', { name: 'Format on this page' }).click();
+	await page.getByLabel('Claude API key').fill('sk-good');
+	await page.getByRole('button', { name: 'Save key' }).click();
+	await expect(page.getByRole('region', { name: 'Question 1' })).toBeVisible();
+	await expect(panel(page).getByRole('status')).toHaveText('Exercise 3 has no question.');
+	const { content } = claude.requests[0].messages[0];
+	expect(content.filter((c: { type: string }) => c.type === 'image')).toHaveLength(2);
+	const { text } = content.at(-1);
+	expect(text).toContain('[Page 2]\nExercise 2');
+	expect(text).not.toContain('Exercise 4');
+	expect(text).toContain("Don't write new ones");
+	await expect(page.getByLabel(/PDF page/)).toHaveCount(0);
+});
+
+test('a question moves and goes away with the work on it', async ({ app, claude }) => {
+	const { page } = app;
+	await make(app, claude, CONE);
+	await scrollTo(page, space(page, 'a'));
+	const { x, y } = (await space(page, 'a').boundingBox())!;
+	await page.keyboard.press('b');
+	await app.pen([[x + 40, y + 40], [x + 90, y + 60], [x + 140, y + 40]]);
+	await page.keyboard.press('v');
+	await page.mouse.click(x + 300, y + 120);
+	await app.drag([[x + 300, y + 120], [x + 360, y + 180]]);
+	await expect.poll(async () => (await space(page, 'a').boundingBox())!.x).toBeCloseTo(x + 60, 0);
+	expect(await app.inkIn(x + 90, y + 90, 120, 50)).toBeGreaterThan(50);
+	await page.keyboard.press('Delete');
+	await expect(page.getByRole('region', { name: 'Question 1' })).toHaveCount(0);
+	expect(await app.inkIn(x + 90, y + 90, 120, 50)).toBe(0);
+	await page.keyboard.press('Control+z');
+	await expect(page.getByRole('region', { name: 'Question 1' })).toHaveCount(1);
+});

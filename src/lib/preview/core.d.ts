@@ -11,6 +11,8 @@ declare module 'web-preview' {
 		chat_ask(page: string, question: string): string;
 		chat_answer(chat: string, text: string, model: string): string;
 		chat_forget(message: string): string;
+		static practice_prompt(wanted: string): string;
+		static practice_set(wanted: string, reply: string): string;
 		static mend_latex(text: string): string;
 		static prompt(kind: 'answer' | 'cards' | 'quiz' | 'math'): string;
 	}

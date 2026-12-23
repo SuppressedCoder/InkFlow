@@ -1,6 +1,6 @@
 /** Asks Claude through claude.ai, on the plan of whoever has the preview open. */
 import { Preview } from 'web-preview';
-import type { Ask, AskEvent, CardDraft, ChatMessage, HandMath, Make, QuizDraft } from '#lib/ipc.ts';
+import type { Ask, AskEvent, CardDraft, ChatMessage, ExamSet, HandMath, Make, Practice, QuizDraft } from '#lib/ipc.ts';
 
 interface Options {
 	modelTier?: 'default' | 'complex';
@@ -107,24 +107,41 @@ const SHAPES = {
 	quiz: '{"title": string, "questions": [{"question": string, "choices": string[], "answer": string, "why": string, "source": string}]}'
 };
 
-async function make<T>(core: Preview, kind: keyof typeof SHAPES, make: Make): Promise<T> {
-	const claude = await ready();
-	const context = JSON.parse(
+const contextOf = (core: Preview, make: Make) =>
+	JSON.parse(
 		core.context(make.page_id, make.title, JSON.stringify(make.items), make.selection ?? make.title)
 	) as string;
-	const known = make.existing.length
-		? `\n\nThe page already has these cards, so make others:\n${make.existing.map((c) => `- ${c}\n`).join('')}`
-		: '';
-	const prompt = `${Preview.prompt(kind)}${known}\n\n${context}\n\n${about(make.selection)}Answer only with JSON of this shape: ${SHAPES[kind]}`;
+
+/** Asks for JSON. The host takes one text, so everything goes into it. */
+async function askJson(prompt: string, make: Make): Promise<unknown> {
+	const claude = await ready();
+	const images = [make.image, ...(make.images ?? [])].flatMap((image) => picture(image) ?? []);
 	try {
-		return (await claude.json(prompt, {
+		return await claude.json(prompt, {
 			modelTier: make.tier && make.tier !== 'everyday' ? 'complex' : 'default',
-			images: picture(make.image),
+			images: images.length > 0 ? images : undefined,
 			cache: false
-		})) as T;
+		});
 	} catch (e) {
 		throw explain(e);
 	}
+}
+
+async function make<T>(core: Preview, kind: keyof typeof SHAPES, make: Make): Promise<T> {
+	const known = make.existing.length
+		? `\n\nThe page already has these cards, so make others:\n${make.existing.map((c) => `- ${c}\n`).join('')}`
+		: '';
+	const prompt = `${Preview.prompt(kind)}${known}\n\n${contextOf(core, make)}\n\n${about(make.selection)}Answer only with JSON of this shape: ${SHAPES[kind]}`;
+	return (await askJson(prompt, make)) as T;
+}
+
+export async function makePractice(core: Preview, from: Practice): Promise<ExamSet> {
+	const wanted = JSON.stringify(from.wanted);
+	const prompt = JSON.parse(Preview.practice_prompt(wanted)) as string;
+	const reply = await askJson(`${contextOf(core, from)}\n\n${about(from.selection)}${prompt}`, from);
+	const set = JSON.parse(Preview.practice_set(wanted, JSON.stringify(reply))) as ExamSet | null;
+	if (!set) throw { kind: 'ai_empty', message: 'Claude found no question there. Say what it should be about, or paste the whole question.' };
+	return set;
 }
 
 const mend = (text: string) => Preview.mend_latex(text);

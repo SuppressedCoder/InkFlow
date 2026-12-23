@@ -48,7 +48,7 @@
 		const tool = controller.effectiveTool;
 		if (tool !== 'select' && tool !== 'lasso') return [];
 		// The other corners would move text whose height isn't known until it is laid out.
-		if (!frame || kinds.has('text')) return [];
+		if (!frame || kinds.has('text') || kinds.has('question')) return [];
 		if (!controller.canStretch) return CORNERS;
 		// On something small or thin, more handles would leave no place to take hold of it.
 		return Math.min(frame.w, frame.h) < 44 ? CORNERS : [...CORNERS, ...SIDES];
@@ -86,6 +86,7 @@
 			></div>
 		{/each}
 		{#if measured}<output>{measured}</output>{/if}
+		{#if !kinds.has('question')}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
 			class={['handle', { idle: controller.effectiveTool === 'pan' }]}
@@ -93,6 +94,7 @@
 			title="Drag to resize"
 			onpointerdown={(e) => controller.startResize(e)}
 		></div>
+		{/if}
 	</div>
 	{#if !controller.shift}
 		<div
@@ -146,6 +148,7 @@
 						<Spline size={17} /> Points
 					</button>
 				{/if}
+				{#if !kinds.has('question')}
 				<button
 					title="Type an exact size, place, or line thickness"
 					aria-expanded={sizing}
@@ -153,6 +156,7 @@
 				>
 					<Ruler size={17} /> Size
 				</button>
+				{/if}
 				<button title="Duplicate" aria-label="Duplicate" onclick={() => controller.duplicate()}>
 					<Copy size={17} />
 				</button>

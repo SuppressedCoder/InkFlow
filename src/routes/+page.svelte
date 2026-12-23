@@ -9,6 +9,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import CloudOff from '@lucide/svelte/icons/cloud-off';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
 	import Table from '@lucide/svelte/icons/table';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
@@ -102,6 +103,9 @@
 			: []),
 		{ label: 'Study', icon: Cards, run: () => (library.dashboard = true) },
 		{ label: 'Flashcards for this page', icon: Cards, keys: 'Ctrl+Shift+K', run: newCard },
+		...(claude && library.page
+			? [{ label: 'Make practice questions', icon: ListChecks, run: () => (side = 'practice') }]
+			: []),
 		{ label: 'Add a table', icon: Table, keys: 'B', run: () => controller?.insertTable(3, 3) },
 		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
 		{
@@ -343,6 +347,11 @@
 					<button title="Flashcards (Ctrl+Shift+K)" onclick={newCard}>
 						<Cards size={17} /> Flashcards
 					</button>
+					{#if claude}
+						<button title="Questions like on an AP exam" onclick={() => (side = 'practice')}>
+							<ListChecks size={17} /> Practice
+						</button>
+					{/if}
 				</div>
 			{/if}
 			{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
@@ -357,6 +366,10 @@
 		{:else if claude && side === 'quizzes'}
 			{#await import('#lib/study/QuizPanel.svelte') then { default: QuizPanel }}
 				<QuizPanel page={library.page} {controller} bind:side onquiz={(q) => (quiz = q)} />
+			{/await}
+		{:else if claude && side === 'practice'}
+			{#await import('#lib/practice/PracticePanel.svelte') then { default: PracticePanel }}
+				<PracticePanel page={library.page} {controller} bind:side />
 			{/await}
 		{:else if side === 'cards'}
 			{#await import('#lib/study/Panel.svelte') then { default: Panel }}

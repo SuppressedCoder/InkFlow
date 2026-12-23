@@ -12,8 +12,8 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use inkflow_ai::{Ai, Ask, CardDraft, HandMath, KeyStore, Make, QuizDraft};
-use inkflow_core::{assets, Core, Error, Request};
+use inkflow_ai::{Ai, Ask, CardDraft, HandMath, KeyStore, Make, Practice, QuizDraft};
+use inkflow_core::{assets, exam, Core, Error, Request};
 use inkflow_sync::{Project, Sync};
 use serde_json::json;
 use tokio_stream::wrappers::UnboundedReceiverStream;
@@ -186,6 +186,13 @@ async fn ai_read_math(
     ai.read_math(make).await.map(Json).map_err(AiFailure)
 }
 
+async fn ai_make_practice(
+    State(ai): State<Arc<Ai>>,
+    Json(make): Json<Practice>,
+) -> Result<Json<exam::Set>, AiFailure> {
+    ai.make_practice(make).await.map(Json).map_err(AiFailure)
+}
+
 async fn ai_stop(State(ai): State<Arc<Ai>>, Json(page): Json<String>) -> Json<()> {
     ai.stop(&page);
     Json(())
@@ -233,6 +240,7 @@ async fn serve(root: String, port: u16) -> Result<(), Box<dyn std::error::Error>
         .route("/ai/make_cards", post(ai_make_cards))
         .route("/ai/make_quiz", post(ai_make_quiz))
         .route("/ai/read_math", post(ai_read_math))
+        .route("/ai/make_practice", post(ai_make_practice))
         .route("/ai/has_key", post(ai_has_key))
         .route("/ai/set_key", post(ai_set_key))
         .with_state(Arc::new(ai));
