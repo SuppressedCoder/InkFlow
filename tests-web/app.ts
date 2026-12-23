@@ -32,7 +32,7 @@ export const stored = (page: Page) => page.waitForTimeout(2000);
 /** Adds a picture that is 10 pixels wide, and waits until it shows. */
 export async function addPicture(page: Page) {
 	const buffer = Buffer.from(
-		'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC',
+		'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFElEQVR42mOQj3/wnxjMMKqQvgoBr3DsVeHg1zgAAAAASUVORK5CYII=',
 		'base64'
 	);
 	await page.locator('input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer });

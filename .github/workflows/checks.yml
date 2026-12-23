@@ -102,6 +102,9 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres psql -c "alter role postgres password 'test'"
       - run: npm run test:web
+      # What was on the page, for whoever only has the log.
+      - run: find test-results -name error-context.md -exec sed '/^# Test source/,$d' {} +
+        if: failure()
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
