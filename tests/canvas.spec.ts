@@ -38,7 +38,7 @@ test('the eraser takes whole strokes, and one undo brings them back', async ({ a
 	await app.pen(line(300, 300, 200, 0));
 	await app.pen(line(300, 340, 200, 0));
 	await app.pen(line(300, 500, 200, 0));
-	await app.page.keyboard.press('Shift+E');
+	await app.page.keyboard.press('e');
 	await app.drag([[400, 280], [400, 360]]);
 	await expect.poll(() => app.inkIn(290, 280, 230, 80)).toBe(0);
 	expect(await app.inkIn(290, 480, 230, 40)).toBeGreaterThan(100);
