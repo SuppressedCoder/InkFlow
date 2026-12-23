@@ -2,10 +2,11 @@
 	import ClaudeApp from '#lib/claude/ClaudeApp.svelte';
 	import { monthStart } from '#lib/claude/page.ts';
 	import KeyForm from '#lib/claude/KeyForm.svelte';
-	import { call, hasClaudeKey, preview, setClaudeKey, startOver } from '#lib/ipc.ts';
+	import { call, hasClaudeKey, preview, setClaudeKey, startOver, web } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { sync } from '#lib/sync.svelte.ts';
 	import { updates } from '#lib/updates.svelte.ts';
+	import WebSettings from '#lib/web/WebSettings.svelte';
 	import Dialog from './Dialog.svelte';
 	import Papers from './Papers.svelte';
 	import SyncSettings from './SyncSettings.svelte';
@@ -143,7 +144,7 @@
 				of the open page and a picture of what is on screen or selected are sent to Claude. Nothing
 				is sent at other times.
 			</p>
-			{#if !preview}
+			{#if !preview && !web}
 				<div class="line">
 					<label for="cap">Monthly limit</label>
 					<select
@@ -179,6 +180,12 @@
 		<section>
 			<h3>Sync</h3>
 			<SyncSettings status={sync.status} />
+		</section>
+	{/if}
+	{#if web}
+		<section>
+			<h3>On this device</h3>
+			<WebSettings />
 		</section>
 	{/if}
 	{#if preview}

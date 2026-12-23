@@ -4,5 +4,5 @@
 		"strict": true,
 		"noUncheckedIndexedAccess": true
 	},
-	"include": ["src", "vite.config.ts", "tests", "playwright.config.ts"]
+	"include": ["src", "vite.config.ts", "tests", "tests-web", "playwright.config.ts", "playwright.web.config.ts"]
 }

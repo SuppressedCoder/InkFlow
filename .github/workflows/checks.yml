@@ -78,3 +78,30 @@ jobs:
           name: ui-test-results
           path: test-results
           retention-days: 7
+
+  web:
+    name: Web app in Chrome, Safari, and Firefox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: npm ci
+      - run: node scripts/build-web.mjs
+      - run: npx playwright install --with-deps chromium webkit firefox
+      - run: npm run test:web
+      # What was on the page, for whoever only has the log.
+      - run: find test-results -name error-context.md -exec sed '/^# Test source/,$d' {} +
+        if: failure()
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: web-test-results
+          path: test-results
+          retention-days: 7

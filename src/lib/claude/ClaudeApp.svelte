@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { openLink } from '#lib/open-link.ts';
-	import { preview, type Page } from '#lib/ipc.ts';
+	import { preview, web, type Page } from '#lib/ipc.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { claudeApp } from './app.svelte.ts';
 
@@ -11,7 +11,7 @@
 	const connect = () => attempt(claudeApp.connect().then(() => (opened = true)));
 </script>
 
-{#if !preview}
+{#if !preview && !web}
 	<div class="app">
 		<h4>Claude app</h4>
 		{#if claudeApp.connected}

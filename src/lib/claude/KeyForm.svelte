@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { preview, setClaudeKey, type CoreError } from '#lib/ipc.ts';
+	import { preview, setClaudeKey, web, type CoreError } from '#lib/ipc.ts';
 	import { openLink } from '#lib/open-link.ts';
 
 	let { onsaved }: { onsaved: () => void } = $props();
@@ -25,7 +25,9 @@
 	}
 </script>
 
-{#if preview}
+{#if web}
+	<p>Asking Claude works in the desktop app for now.</p>
+{:else if preview}
 	<p>Claude answers here when the preview is open on claude.ai and may use your Claude plan.</p>
 {:else}
 	<form onsubmit={save}>
