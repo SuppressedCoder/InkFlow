@@ -4,18 +4,22 @@
  */
 import init, { Preview } from 'web-preview';
 import wasm from 'web-preview/wasm';
-import type { Asset, Ask, Make, OnWork, Practice } from '#lib/ipc.ts';
+import { web, type Asset, type Ask, type Make, type OnWork, type Practice } from '#lib/ipc.ts';
+import { toasts } from '#lib/ui/toast.svelte.ts';
+import { tab } from '#lib/web/tab.svelte.ts';
 import * as claude from './claude.ts';
 import { fillWithSamples } from './sample.ts';
-import { forgetEverything, loadFiles, loadLibrary, saveFile, saveLibrary } from './store.ts';
+import { canStore, forgetEverything, loadFiles, loadLibrary, saveFile, saveLibrary } from './store.ts';
 import { urls } from './urls.ts';
 
 const SAVE_AFTER_MS = 500;
+const RETRY_MS = 5000;
 const files = new Map<string, Blob>();
 const library = start();
 
 async function start(): Promise<Preview> {
 	await init({ module_or_path: wasm });
+	if (web) return startWeb();
 	const saved = await loadLibrary().catch(() => undefined);
 	if (saved) {
 		for (const [hash, file] of await loadFiles()) keep(hash, file);
@@ -23,6 +27,29 @@ async function start(): Promise<Preview> {
 	}
 	const core = new Preview();
 	await fillWithSamples(core);
+	return core;
+}
+
+/** Opens the notes kept in this browser. If that fails, nothing may be stored over them. */
+async function startWeb(): Promise<Preview> {
+	await tab.take(async () => {
+		const { saveOpenPages } = await import('#lib/canvas/page-doc.ts');
+		await saveOpenPages();
+		await saveNow();
+	});
+	const saved = await loadLibrary();
+	const core = new Preview(saved);
+	for (const [hash, file] of await loadFiles()) keep(hash, file);
+	if (!(await canStore())) {
+		toasts.show('This browser doesn’t let InkFlow keep notes. They will be gone when you close it.', {
+			kind: 'error',
+			sticky: true
+		});
+	}
+	// Phones close a tab that is out of sight without telling it.
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') void saveNow();
+	});
 	return core;
 }
 
@@ -35,10 +62,38 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let forgotten = false;
 function saveSoon(core: Preview): void {
 	if (timer || forgotten) return;
-	timer = setTimeout(() => {
-		timer = undefined;
-		saveLibrary(core.bytes()).catch((e: unknown) => console.error(e));
-	}, SAVE_AFTER_MS);
+	// A large library takes a moment to write, so it is written less often.
+	timer = setTimeout(() => void save(core), Math.max(SAVE_AFTER_MS, 10 * took));
+}
+
+/** How long the last save kept this tab from doing anything else. */
+let took = 0;
+let failing: number | null = null;
+async function save(core: Preview): Promise<void> {
+	clearTimeout(timer);
+	timer = undefined;
+	const started = performance.now();
+	const bytes = core.bytes();
+	took = performance.now() - started;
+	try {
+		// Another tab may have taken the notes without waiting for this one.
+		if (tab.elsewhere) return;
+		await saveLibrary(bytes);
+		if (failing !== null) toasts.dismiss(failing);
+		failing = null;
+	} catch (e) {
+		console.error(e);
+		if (!web) return;
+		failing ??= toasts.show(
+			'Your latest changes aren’t saved. This browser may be out of room. InkFlow will keep trying.',
+			{ kind: 'error', sticky: true }
+		);
+		timer ??= setTimeout(() => void save(core), RETRY_MS);
+	}
+}
+/** Writes what is still waiting. */
+async function saveNow(): Promise<void> {
+	if (timer) await save(await library);
 }
 
 /** Goes back to the sample notes. */
@@ -86,8 +141,12 @@ async function addFile(core: Preview, url: URL, request: RequestInit): Promise<s
 	const { hash } = JSON.parse(reply) as Asset;
 	if (!files.has(hash)) {
 		const file = new Blob([data], { type: mime });
+		await saveFile(hash, file).catch((e: unknown) => {
+			console.error(e);
+			// A page must not show a file that is gone the next time it opens.
+			if (web) throw { kind: 'storage', message: `There is no room in this browser for ${name}.` };
+		});
 		keep(hash, file);
-		await saveFile(hash, file).catch((e: unknown) => console.error(e));
 	}
 	saveSoon(core);
 	return reply;

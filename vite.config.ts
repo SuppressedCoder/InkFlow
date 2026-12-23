@@ -12,13 +12,16 @@ for (const part of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
 	});
 }
 
-/** The app in a browser tab, from files that may be served from any folder. */
-const preview = process.argv.includes('preview') && process.argv.includes('--mode');
+const mode = process.argv[process.argv.indexOf('--mode') + 1];
+/** The app with sample notes, from files that may be served from any folder. */
+const preview = process.argv.includes('--mode') && mode === 'preview';
+/** The web app, at the root of its own address. */
+const web = process.argv.includes('--mode') && mode === 'web';
 const core = `${import.meta.dirname}/target/web-preview`;
 
 export default defineConfig({
 	resolve: {
-		alias: preview
+		alias: preview || web
 			? [
 					{ find: 'web-preview/wasm', replacement: `${core}/web_preview_bg.wasm?url` },
 					{ find: 'web-preview', replacement: `${core}/web_preview.js` }
@@ -34,9 +37,10 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter({ fallback: 'index.html', ...(preview && { pages: 'build-preview' }) }),
+			adapter: adapter({ fallback: 'index.html', ...(preview && { pages: 'build-preview' }), ...(web && { pages: 'build-web' }) }),
 			// Names that start with _ belong to the host of the preview.
 			...(preview && { output: { bundleStrategy: 'single' }, appDir: 'app' }),
+			...(web && { appDir: 'app' }),
 			// One page, drawn on the device, that works from any address.
 			router: { type: 'hash' }
 		})

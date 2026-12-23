@@ -12,6 +12,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
     "test:ui": "playwright test",
+    "test:web": "playwright test --config playwright.web.config.ts",
     "bridge": "cargo run -p dev-bridge --",
     "app": "tauri dev",
     "tauri": "tauri"
