@@ -1,5 +1,6 @@
 import type { Unit } from './canvas/units.ts';
 import { call } from './ipc.ts';
+import type { BarPlace } from './ui/bar-place.ts';
 
 /** Preferences, stored by the core and read once at startup. */
 interface Values {
@@ -21,6 +22,8 @@ interface Values {
 	/** Ids of notebooks and section groups folded shut in the rail. */
 	'ui.folded': string[];
 	'ui.claudeWidth': number;
+	/** Where the toolbar was moved to, or `null` for its usual place. */
+	'ui.toolbar': BarPlace | null;
 	/** What sizes on the page are shown in. */
 	'ui.unit': Unit;
 	/** Shows everything that uses Claude. */
@@ -54,6 +57,7 @@ const DEFAULTS: Values = {
 	'ui.railWidth': 264,
 	'ui.folded': [],
 	'ui.claudeWidth': 380,
+	'ui.toolbar': null,
 	'ui.unit': 'px',
 	'ai.on': true,
 	'ai.cap': 5,
