@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { call, type Quiz, type StudyStats } from '#lib/ipc.ts';
+	import { library } from '#lib/library.svelte.ts';
 	import { toasts } from '#lib/ui/toast.svelte.ts';
 	import { cards } from './cards.svelte.ts';
 	import { dayName, dayStart, streak } from './days.ts';
@@ -52,6 +53,14 @@
 	const nextDay = $derived(stats?.ahead.findIndex((n, i) => i > 0 && n > 0) ?? -1);
 	const days = $derived(streak(stats?.answers ?? []));
 	const total = $derived(stats?.notebooks.reduce((n, b) => n + b.cards, 0) ?? 0);
+
+	/** Names and colors come from the library, as the sidebar can change them while this is open. */
+	const notebooks = $derived(
+		(stats?.notebooks ?? []).map((book) => {
+			const { name, color } = library.getNotebook(book.id) ?? book;
+			return { ...book, name, color };
+		})
+	);
 
 	const mostTime = $derived(Math.max(1, ...(stats?.notebooks.map((n) => n.ms) ?? [])));
 	function timeText(ms: number): string {
@@ -122,7 +131,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						{#each stats.notebooks as book (book.id)}
+						{#each notebooks as book (book.id)}
 							<tr>
 								<td class="name">
 									<i style="background:var(--tab-{book.color})"></i>{book.name || 'Untitled notebook'}
