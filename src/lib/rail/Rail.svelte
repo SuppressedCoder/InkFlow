@@ -464,6 +464,9 @@
 		white-space: nowrap;
 	}
 	.row input {
+		/* Above the paper behind the open page. */
+		position: relative;
+		z-index: 1;
 		flex: 1;
 		min-width: 0;
 		height: 26px;
