@@ -80,6 +80,21 @@ test('deleting can be undone, or restored later from the trash', async ({ app })
 	await expect(row(app, 'Keep me')).toBeVisible();
 });
 
+test('the name of the open page can be seen while it is edited', async ({ app }) => {
+	await newPage(app, 'Before');
+	await row(app, 'Before').locator('.main').dblclick();
+	const field = app.page.getByLabel('Name', { exact: true });
+	await expect(field).toBeFocused();
+	// The paper behind the open page belongs to the row, so a covered field is not what a click meets.
+	const onTop = await field.evaluate((el) => {
+		const box = el.getBoundingClientRect();
+		return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+	});
+	expect(onTop).toBe(true);
+	await nameIt(app, 'After');
+	await expect(row(app, 'After')).toBeVisible();
+});
+
 test('sections take a color, a group, and a new name', async ({ app }) => {
 	await row(app, 'My notebook').click({ button: 'right' });
 	await app.page.getByRole('menuitem', { name: 'New section group' }).click();
