@@ -8,11 +8,11 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Star from '@lucide/svelte/icons/star';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import { library, SECTION_COLORS } from '#lib/library.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import Menu, { type MenuAt, type MenuItem } from '#lib/ui/Menu.svelte';
-	import { fadeIn, glide, slideIn, slideOut } from '#lib/ui/motion.ts';
+	import { reorder, slideIn, slideOut, unfold } from '#lib/ui/motion.ts';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import { buildRows, dropOn, nextAfter, type Drop, type Row } from './rows.ts';
 
@@ -33,6 +33,15 @@
 
 	const folded = $derived(new Set(settings.get('ui.folded')));
 	const rows = $derived(buildRows(library, library.sectionId, folded));
+
+	let list: HTMLElement;
+	/** Without the rows that are still folding away. */
+	const rowElements = () => [...list.querySelectorAll<HTMLElement>('[data-row]:not([inert])')];
+
+	$effect.pre(() => {
+		void rows;
+		if (list) void tick().then(reorder(rowElements));
+	});
 
 	let menu = $state.raw<MenuAt | null>(null);
 	let renaming = $state<string | null>(null);
@@ -149,7 +158,6 @@
 
 	// Dragging. Built on pointer events, so a pen and a finger can drag too.
 
-	let list: HTMLElement;
 	let start: { row: Row; x: number; y: number; id: number } | null = null;
 	let dragged = $state.raw<Row | null>(null);
 	let ghost = $state.raw({ x: 0, y: 0 });
@@ -232,7 +240,7 @@
 
 	function keydown(e: KeyboardEvent, row: Row) {
 		if (renaming) return;
-		const buttons = [...list.querySelectorAll<HTMLElement>('[data-row] > .main')];
+		const buttons = rowElements().map((el) => el.querySelector<HTMLElement>('.main')!);
 		const index = buttons.indexOf(e.currentTarget as HTMLElement);
 		if (e.key === 'ArrowDown') buttons[index + 1]?.focus();
 		else if (e.key === 'ArrowUp') buttons[index - 1]?.focus();
@@ -302,8 +310,11 @@
 				aria-selected={!library.dashboard && row.id === library.pageId}
 				aria-expanded={row.table === 'page' ? undefined : !folded.has(row.id)}
 				data-row={row.id}
-				in:fadeIn
-				animate:glide
+				transition:unfold
+				onintroend={(e) => {
+					// It had no height yet when the field took the focus and was scrolled to.
+					if (renaming === row.id) e.currentTarget.scrollIntoView({ block: 'nearest' });
+				}}
 				style="--depth:{row.depth};--tab:var(--tab-{row.table === 'section' ||
 				row.table === 'notebook'
 					? row.item.color
