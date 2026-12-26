@@ -20,8 +20,16 @@
 	import { HOME_PLACE, PHONE_PLACE, placeAt, type BarPlace } from './bar-place.ts';
 	import TablePicker from './TablePicker.svelte';
 
-	let { controller, oninsert }: { controller: PageController | null; oninsert: () => void } =
-		$props();
+	let {
+		controller,
+		oninsert,
+		stands = $bindable()
+	}: {
+		controller: PageController | null;
+		oninsert: () => void;
+		/** Where the toolbar is, for what has to stay clear of it. Null on a phone. */
+		stands?: { place: BarPlace; width: number; height: number } | null;
+	} = $props();
 
 	let pickingTable = $state(false);
 	let editingPen = $state<number | null>(null);
@@ -47,6 +55,12 @@
 	let held: { x: number; y: number } | null = null;
 	let dragged = $state<BarPlace | null>(null);
 	const place = $derived(small ? PHONE_PLACE : (dragged ?? settings.get('ui.toolbar') ?? HOME_PLACE));
+
+	let width = $state(0);
+	let height = $state(0);
+	$effect(() => {
+		stands = small ? null : { place, width, height };
+	});
 
 	/** The place that puts the toolbar's corner at a point of the window. */
 	function placeFor(x: number, y: number): BarPlace {
@@ -89,6 +103,8 @@
 
 <div
 	bind:this={bar}
+	bind:offsetWidth={width}
+	bind:offsetHeight={height}
 	class={["toolbar", { small, large: settings.largeButtons, below: place.y < 0.5, away: controller?.typesOnScreen }]}
 	style="--x:{place.x};--y:{place.y}"
 	role="toolbar"
@@ -362,6 +378,8 @@
 <style>
 	.toolbar {
 		position: absolute;
+		/* Its menus open over a window. */
+		z-index: 16;
 		/* The room around it is `BAR_ROOM`. */
 		top: calc(64px + var(--y) * (100% - 80px));
 		left: calc(8px + var(--x) * (100% - 16px));
@@ -428,6 +446,7 @@
 		height: 44px;
 	}
 	.small {
+		z-index: auto;
 		top: auto;
 		bottom: 10px;
 		width: calc(100% - 16px);

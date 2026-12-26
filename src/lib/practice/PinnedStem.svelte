@@ -25,9 +25,9 @@
 		if (!pinned) return { left: 0, width: 0 };
 		const { x } = toScreen(controller.camera, pinned);
 		const right = x + pinned.w * controller.camera.z + 16;
-		if (controller.width - right >= 260) return { left: right, width: Math.min(420, controller.width - right - 12) };
+		if (controller.clear - right >= 260) return { left: right, width: Math.min(420, controller.clear - right - 12) };
 		const left = Math.max(8, x);
-		return { left, width: Math.min(680, controller.width - left - 8) };
+		return { left, width: Math.min(680, controller.clear - left - 8) };
 	});
 </script>
 

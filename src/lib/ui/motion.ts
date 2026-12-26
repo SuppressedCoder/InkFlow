@@ -15,24 +15,34 @@ const LEAVE = 150;
 
 const timed = (duration: number) => (prefersReducedMotion.current ? 0 : duration);
 
-type Edge = 'left' | 'right';
-const offset = (edge: Edge, share: number) => `translate:${(edge === 'left' ? -100 : 100) * share}% 0`;
-
-/** Brings a panel in from the edge of the window it belongs to. */
-export const slideIn = (_: Element, { edge, skip }: { edge: Edge; skip?: boolean }): TransitionConfig => ({
-	duration: skip ? 0 : timed(ENTER),
+/** Brings the sidebar in from the edge of the window it belongs to. */
+export const slideIn = (_: Element): TransitionConfig => ({
+	duration: timed(ENTER),
 	easing: cubicOut,
-	css: (_, away) => offset(edge, away)
+	css: (_, away) => `translate:${-100 * away}% 0`
 });
 
 /**
- * Sends a panel back to its edge. Svelte makes it `inert` meanwhile, and the panel's own style
- * lifts it out of the layout then, so the page has its full width from the start.
+ * Sends the sidebar back to its edge. Svelte makes it `inert` meanwhile, and its own style lifts
+ * it out of the layout then, so the page has its full width from the start.
  */
-export const slideOut = (_: Element, { edge, skip }: { edge: Edge; skip?: boolean }): TransitionConfig => ({
+export const slideOut = (_: Element): TransitionConfig => ({
+	duration: timed(LEAVE),
+	easing: cubicIn,
+	css: (_, away) => `translate:${-100 * away}% 0`
+});
+
+/** Unrolls a window from the bar above it. */
+export const dropIn = (_: Element, { skip }: { skip?: boolean }): TransitionConfig => ({
+	duration: skip ? 0 : timed(ENTER),
+	easing: cubicOut,
+	css: (t, away) => `opacity:${t};translate:0 ${-10 * away}px;scale:${1 - 0.03 * away}`
+});
+
+export const dropOut = (_: Element, { skip }: { skip?: boolean }): TransitionConfig => ({
 	duration: skip ? 0 : timed(LEAVE),
 	easing: cubicIn,
-	css: (_, away) => offset(edge, away)
+	css: (t, away) => `opacity:${t};translate:0 ${-10 * away}px;scale:${1 - 0.03 * away}`
 });
 
 export const fadeIn = (_: Element): TransitionConfig => ({

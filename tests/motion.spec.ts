@@ -35,7 +35,7 @@ test('panels slide over a page that is laid out once, and only when none was ope
 
 	await page.getByRole('button', { name: 'Flashcards' }).click();
 	await expect(page.getByRole('complementary')).toHaveCSS('translate', 'none');
-	await page.getByRole('tab', { name: 'Quizzes' }).click();
+	await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
 	await expect(page.getByRole('complementary', { name: 'Quizzes' })).toBeVisible();
 	const moving = () => page.getByRole('complementary').evaluate((el) => el.getAnimations().length);
 	expect(await moving()).toBe(0);

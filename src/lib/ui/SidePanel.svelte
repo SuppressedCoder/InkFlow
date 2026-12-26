@@ -1,7 +1,14 @@
 <script lang="ts" module>
 	export type Side = 'claude' | 'cards' | 'quizzes' | 'practice';
 
-	/** Whether a panel is on screen already, so that changing tabs doesn't slide in another. */
+	export const SIDE_NAMES: Record<Side, string> = {
+		claude: 'Ask Claude',
+		cards: 'Flashcards',
+		quizzes: 'Quizzes',
+		practice: 'Practice'
+	};
+
+	/** Whether a window is open already, so that changing to another one doesn't move. */
 	const shown = { now: false };
 </script>
 
@@ -9,7 +16,7 @@
 	import X from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
 	import { settings } from '#lib/settings.svelte.ts';
-	import { slideIn, slideOut } from './motion.ts';
+	import { dropIn, dropOut } from './motion.ts';
 
 	let {
 		side = $bindable(),
@@ -17,17 +24,9 @@
 		children
 	}: { side: Side | null; actions?: Snippet; children: Snippet } = $props();
 
-	const tabs = $derived<{ id: Side; name: string }[]>([
-		...(settings.get('ai.on') ? [{ id: 'claude' as const, name: 'Ask Claude' }] : []),
-		{ id: 'cards', name: 'Flashcards' },
-		...(settings.get('ai.on') 
-			? [
-					{ id: 'quizzes' as const, name: 'Quizzes' },
-					{ id: 'practice' as const, name: 'Practice' }
-				]
-			: [])
-	]);
-	const title = $derived(tabs.find((t) => t.id === side)?.name ?? '');
+	// The name stays while the window leaves.
+	// svelte-ignore state_referenced_locally
+	const title = SIDE_NAMES[side!];
 
 	let resizing: { x: number; w: number } | null = null;
 	// svelte-ignore state_referenced_locally
@@ -38,9 +37,9 @@
 	class="panel"
 	aria-label={title}
 	style="width:{width}px"
-	in:slideIn|global={{ edge: 'right', skip: shown.now }}
+	in:dropIn|global={{ skip: shown.now }}
 	onintrostart={() => (shown.now = true)}
-	out:slideOut|global={{ edge: 'right', skip: side !== null }}
+	out:dropOut|global={{ skip: side !== null }}
 	onoutrostart={() => (shown.now = side !== null)}
 >
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -51,7 +50,7 @@
 			e.currentTarget.setPointerCapture(e.pointerId);
 		}}
 		onpointermove={(e) => {
-			if (resizing) width = Math.max(300, Math.min(720, resizing.w + resizing.x - e.clientX));
+			if (resizing) width = Math.max(320, Math.min(720, resizing.w + resizing.x - e.clientX));
 		}}
 		onpointerup={() => {
 			resizing = null;
@@ -59,13 +58,7 @@
 		}}
 	></div>
 	<header>
-		<div role="tablist">
-			{#each tabs as tab (tab.id)}
-				<button role="tab" aria-selected={tab.id === side} onclick={() => (side = tab.id)}
-					>{tab.name}</button
-				>
-			{/each}
-		</div>
+		<h2>{title}</h2>
 		{@render actions?.()}
 		<button class="icon" title="Close" aria-label="Close {title}" onclick={() => (side = null)}>
 			<X size={18} />
@@ -75,30 +68,30 @@
 </aside>
 
 <style>
+	/* Over the page and not beside it, so that nothing on the page moves when this opens. */
 	.panel {
-		position: relative;
-		display: flex;
-		flex: none;
-		flex-direction: column;
-		max-width: 60vw;
-		border-left: 1px solid var(--line);
-		background: var(--rail);
-	}
-	/* On its way out, over the page. */
-	.panel:global([inert]) {
 		position: absolute;
 		z-index: 15;
-		inset-block: 0;
-		right: 0;
+		top: var(--window-top, 64px);
+		right: 12px;
+		display: flex;
+		flex-direction: column;
+		max-width: calc(100% - 24px);
+		/* As tall as what is in it, until it runs out of room. */
+		max-height: calc(100% - var(--window-top, 64px) - var(--window-bottom, 12px));
+		border-radius: 14px;
+		background: var(--raised);
+		box-shadow: var(--shadow);
+		transform-origin: 100% 0;
 	}
-	@media (max-width: 600px) {
+	/* On a phone it fills the page below the buttons along the top. */
+	@container (max-width: 560px) {
 		.panel {
-			position: absolute;
-			z-index: 15;
-			inset: 0;
+			inset: 52px 0 0;
 			width: auto !important;
 			max-width: none;
-			border: 0;
+			max-height: none;
+			border-radius: 16px 16px 0 0;
 		}
 		.edge {
 			display: none;
@@ -107,7 +100,7 @@
 	.edge {
 		position: absolute;
 		z-index: 2;
-		inset: 0 auto 0 -4px;
+		inset: 14px auto 14px -4px;
 		width: 8px;
 		cursor: ew-resize;
 		touch-action: none;
@@ -116,29 +109,12 @@
 		display: flex;
 		align-items: center;
 		gap: 4px;
-		padding: 10px 10px 6px 8px;
+		padding: 8px 8px 4px 16px;
 	}
-	[role='tablist'] {
-		display: flex;
+	h2 {
 		flex: 1;
-		min-width: 0;
-		overflow-x: auto;
-		scrollbar-width: none;
-	}
-	[role='tab'] {
-		flex: none;
-		height: 32px;
-		padding: 0 6px;
-		border-radius: 8px;
-		color: var(--ink-soft);
-		font-size: 14px;
-		font-weight: 550;
-	}
-	[role='tab']:hover {
-		color: var(--ink);
-	}
-	[role='tab'][aria-selected='true'] {
-		color: var(--ink);
+		margin: 0;
+		font-size: 15px;
 		font-weight: 650;
 	}
 	header :global(.icon) {
@@ -150,12 +126,9 @@
 		color: var(--ink-soft);
 	}
 	@media (pointer: coarse) {
-		[role='tab'],
-		header :global(.icon) {
-			height: 40px;
-		}
 		header :global(.icon) {
 			width: 40px;
+			height: 40px;
 		}
 	}
 	header :global(.icon:hover:not(:disabled)) {

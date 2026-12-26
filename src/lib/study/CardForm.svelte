@@ -85,7 +85,7 @@
 		border: 1px solid var(--line);
 		border-radius: 9px;
 		outline: none;
-		background: var(--raised);
+		background: var(--paper);
 		field-sizing: content;
 		resize: none;
 	}

@@ -345,7 +345,7 @@
 		background: var(--hover);
 	}
 	.draft textarea:focus {
-		background: var(--raised);
+		background: var(--paper);
 		box-shadow: 0 0 0 1px var(--accent);
 	}
 	.decide {
@@ -354,6 +354,6 @@
 		display: flex;
 		gap: 6px;
 		padding: 10px 0 16px;
-		background: var(--rail);
+		background: var(--raised);
 	}
 </style>
