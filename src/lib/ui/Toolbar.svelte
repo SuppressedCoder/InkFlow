@@ -16,7 +16,7 @@
 	import { PHONE, type PageController } from '#lib/canvas/controller.svelte.ts';
 	import { inkOnDark } from '#lib/canvas/color.ts';
 	import { settings, type PenPreset } from '#lib/settings.svelte.ts';
-	import { INK_COLORS, INK_WIDTHS, tools } from '#lib/tools.svelte.ts';
+	import { INK_COLORS, INK_WIDTHS, tools, USUAL_WIDTH } from '#lib/tools.svelte.ts';
 	import { HOME_PLACE, placeAt, type BarPlace } from './bar-place.ts';
 	import TablePicker from './TablePicker.svelte';
 
@@ -302,7 +302,7 @@
 			{#each ['pen', 'pencil', 'highlighter'] as const as kind (kind)}
 				<button
 					aria-pressed={pen.tool === kind}
-					onclick={() => tools.changePen(index, { tool: kind, width: INK_WIDTHS[kind][2]! })}
+					onclick={() => tools.changePen(index, { tool: kind, width: USUAL_WIDTH[kind] })}
 				>
 					{NAMES[kind]}
 				</button>
@@ -337,7 +337,7 @@
 					onclick={() => tools.changePen(index, { width })}
 				>
 					<span
-						style="height:{Math.max(1.5, pen.tool === 'highlighter' ? width / 2 : width * 1.5)}px;
+						style="height:{pen.tool === 'highlighter' ? width / 2 : width * 2}px;
 							background:{shown(pen.color)}"
 					></span>
 				</button>

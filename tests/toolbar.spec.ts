@@ -100,3 +100,22 @@ test.describe('on a touchscreen', () => {
 		expect((await boxOf(app)).y).toBeCloseTo(home.y - 500, 0);
 	});
 });
+
+test('a saved pen that never had its width changed becomes as thin as a new one', async ({ app }) => {
+	const { page } = app;
+	const pens = [
+		{ tool: 'pen', color: '#2459e0', width: 2.4 },
+		{ tool: 'pen', color: '#c62f3b', width: 5.5 }
+	];
+	await app.call('setting_set', { key: 'ink.pens', value: pens });
+	await app.open();
+	await page.getByLabel('Pen 1').click();
+	await page.getByLabel('Pen 1').click();
+	await expect(page.getByLabel('Width 1.3')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByLabel('Blue', { exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await page.getByLabel('Pen 2').click();
+	await page.getByLabel('Pen 2').click();
+	await expect(page.locator('.widths [aria-pressed="true"]')).toHaveCount(0);
+	await page.keyboard.press('[');
+	await expect(page.getByLabel('Width 3.8')).toHaveAttribute('aria-pressed', 'true');
+});
