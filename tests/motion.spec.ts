@@ -35,7 +35,7 @@ test('panels slide over a page that is laid out once, and only when none was ope
 
 	await page.getByRole('button', { name: 'Flashcards' }).click();
 	await expect(page.getByRole('complementary')).toHaveCSS('translate', 'none');
-	await page.getByRole('tab', { name: 'Quizzes' }).click();
+	await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
 	await expect(page.getByRole('complementary', { name: 'Quizzes' })).toBeVisible();
 	const moving = () => page.getByRole('complementary').evaluate((el) => el.getAnimations().length);
 	expect(await moving()).toBe(0);
@@ -117,4 +117,74 @@ test('with less motion nothing slides, and the page moves without a delay', asyn
 		return { rails, late: world.getAnimations().some((a) => a instanceof CSSTransition) };
 	});
 	expect(seen).toEqual({ rails: 0, late: false });
+});
+
+test('nothing in the sidebar overlaps while notebooks and sections open and close', async ({ app }) => {
+	const { page } = app;
+	for (const title of ['One', 'Two', 'Three']) await app.newPage(title);
+	await page.getByRole('button', { name: 'New notebook' }).click();
+	const field = page.getByLabel('Name', { exact: true });
+	await expect(field).toBeFocused();
+	await field.fill('Second');
+	await field.press('Enter');
+	await expect(page.locator('[data-row] .name').last()).toHaveText('Notes');
+	await page.waitForTimeout(400);
+
+	/** Clicks the row with this number and gives the most that two lines share, in pixels, and how many heights the list had. */
+	const press = (index: number) =>
+		page.evaluate(async (index) => {
+			const list = document.querySelector('[role="tree"]')!;
+			const heights = new Set<number>();
+			let overlap = 0;
+			list.querySelectorAll<HTMLElement>('[data-row] > .main')[index]!.click();
+			const end = performance.now() + 500;
+			while (performance.now() < end) {
+				await new Promise(requestAnimationFrame);
+				const boxes = [...list.children].map((el) => el.getBoundingClientRect()).filter((box) => box.height > 0);
+				boxes.sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+				for (const [i, box] of boxes.entries()) {
+					if (i) overlap = Math.max(overlap, boxes[i - 1]!.bottom - box.top);
+				}
+				heights.add(Math.round(boxes.at(-1)!.bottom));
+			}
+			return { overlap: Math.round(overlap), moved: heights.size > 3 };
+		}, index);
+
+	const still = { overlap: 0, moved: true };
+	// My notebook, its section with its pages, then Second with a section of its own.
+	expect(await press(0), 'closing a notebook').toEqual(still);
+	expect(await press(0), 'opening a notebook').toEqual(still);
+	expect(await press(7), 'opening the section below, which closes the one above').toEqual(still);
+	expect(await press(1), 'opening the section above').toEqual(still);
+
+	// Changing one's mind halfway.
+	await page.locator('[data-row] > .main').first().click();
+	await page.waitForTimeout(60);
+	expect(await press(0), 'opening again while closing').toEqual(still);
+	await expect(page.getByRole('treeitem').first()).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('rows that change places glide there', async ({ app }) => {
+	const { page } = app;
+	for (const title of ['One', 'Two']) await app.newPage(title);
+	const box = async (name: string) => (await page.getByRole('treeitem', { name }).boundingBox())!;
+	await page.waitForTimeout(400);
+	const [one, two] = [await box('One'), await box('Two')];
+	await page.mouse.move(two.x + 60, two.y + two.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(one.x + 60, one.y + 3, { steps: 6 });
+	const glided = page.evaluate(async () => {
+		const seen = new Set<string>();
+		const end = performance.now() + 600;
+		while (performance.now() < end) {
+			await new Promise(requestAnimationFrame);
+			for (const el of document.querySelectorAll<HTMLElement>('[data-row]')) {
+				if (el.getAnimations().length) seen.add(el.querySelector('.name')!.textContent);
+			}
+		}
+		return [...seen].sort();
+	});
+	await page.mouse.up();
+	expect(await glided).toEqual(['One', 'Two']);
+	expect((await box('Two')).y).toBe(one.y);
 });

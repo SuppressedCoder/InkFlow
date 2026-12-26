@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { coveredBy, HOME_PLACE, PHONE_PLACE, placeAt } from './bar-place.ts';
+import { coveredBy, HOME_PLACE, PHONE_PLACE, placeAt, roomForWindow } from './bar-place.ts';
 
 const bar = { width: 500, height: 48 };
 const view = { width: 1016, height: 800 };
@@ -22,4 +22,12 @@ test('a view with no room to spare still gives a place', () => {
 test('typing is kept clear of the end of the page where the toolbar is', () => {
 	expect(coveredBy(PHONE_PLACE, 800)).toEqual({ top: 56, bottom: 84 });
 	expect(coveredBy(HOME_PLACE, 800)).toEqual({ top: 130, bottom: 24 });
+});
+
+test('a window on the right keeps clear of the toolbar, which stays where it is', () => {
+	const beside = (x: number, y: number) => roomForWindow({ place: { x, y }, ...bar }, view, 380);
+	expect(beside(0, 0)).toEqual({ top: 64, bottom: 12 });
+	expect(beside(0.5, 0)).toEqual({ top: 122, bottom: 12 });
+	expect(beside(1, 1)).toEqual({ top: 64, bottom: 80 });
+	expect(roomForWindow(null, view, 380)).toEqual({ top: 64, bottom: 12 });
 });

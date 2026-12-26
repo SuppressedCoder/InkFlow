@@ -13,7 +13,7 @@
 	import Table from '@lucide/svelte/icons/table';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { untrack } from 'svelte';
+	import { untrack, type ComponentProps } from 'svelte';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { claudeApp } from '#lib/claude/app.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
@@ -27,6 +27,7 @@
 	import type { Scope } from '#lib/study/session.svelte.ts';
 	import { trackTime } from '#lib/study/time.ts';
 	import Finder, { type Command } from '#lib/ui/Finder.svelte';
+	import { roomForWindow, WINDOW_EDGE } from '#lib/ui/bar-place.ts';
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
 	import { canvasKey, copySelection, pasteObjects, pasteTable, typing } from '#lib/ui/shortcuts.ts';
@@ -40,6 +41,7 @@
 	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
+	import StudyBar from '#lib/ui/StudyBar.svelte';
 	import Toasts from '#lib/ui/Toasts.svelte';
 	import Toolbar from '#lib/ui/Toolbar.svelte';
 	import TrashDialog from '#lib/ui/TrashDialog.svelte';
@@ -59,16 +61,11 @@
 	let windowHeight = $state(innerHeight);
 	/** Too narrow for the sidebar to sit beside the page, so it slides over it. */
 	const narrow = $derived(windowWidth < 760 || (settings.touchOnly && windowHeight < 480));
-	/** Held upright, a tablet has room beside the page for the sidebar or a panel, not both. */
-	const crowded = $derived(windowWidth < 1080 && !!side && !!library.page && !library.dashboard);
 	let drawer = $state(false);
-	const rail = $derived(narrow ? drawer : settings.get('ui.rail') && !crowded);
+	const rail = $derived(narrow ? drawer : settings.get('ui.rail'));
 	function showRail(show: boolean) {
 		if (narrow) drawer = show;
-		else {
-			if (show && crowded) side = null;
-			settings.set('ui.rail', show);
-		}
+		else settings.set('ui.rail', show);
 	}
 	$effect(() => {
 		// Choosing a page, the study page, or a panel is what the drawer was opened for.
@@ -76,6 +73,19 @@
 		drawer = false;
 	});
 	$effect(() => makeRoomForKeyboard());
+
+	/** The room for the page, which the windows on the right lie over. */
+	let desk = $state({ width: 0, height: 0 });
+	let bar = $state.raw<ComponentProps<typeof Toolbar>['stands']>(null);
+	const windowRoom = $derived(roomForWindow(bar ?? null, desk, settings.get('ui.claudeWidth')));
+	$effect(() => {
+		if (controller) controller.behind = side ? settings.get('ui.claudeWidth') + 2 * WINDOW_EDGE : 0;
+	});
+	function pressSide(id: Side) {
+		// Marked text becomes a card even while the cards are open.
+		if (id === 'cards' && (side !== 'cards' || markedText())) newCard();
+		else side = side === id ? null : id;
+	}
 	const fullWindow = $derived(!!studying || !!quiz);
 	const claude = $derived(settings.get('ai.on'));
 	const close = () => (dialog = null);
@@ -295,104 +305,97 @@
 				{/snippet}
 			</Rail>
 		{/if}
-		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-		<main
-			class={{ dropping }}
-			ondragover={(e) => {
-				if (!hasFiles(e)) return;
-				e.preventDefault();
-				dropping = !!controller;
-			}}
-			ondragleave={(e) => {
-				if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dropping = false;
-			}}
-			ondrop={(e) => {
-				if (!hasFiles(e)) return;
-				e.preventDefault();
-				dropping = false;
-				add([...(e.dataTransfer?.files ?? [])], e);
-			}}
+		<div
+			class="desk"
+			bind:clientWidth={desk.width}
+			bind:clientHeight={desk.height}
+			style="--window-top:{windowRoom.top}px;--window-bottom:{windowRoom.bottom}px"
 		>
-			{#key library.dashboard ? null : library.pageId}
-				{#if library.dashboard}
-					{#await import('#lib/study/Dashboard.svelte') then { default: Dashboard }}
-						<Dashboard onstudy={(scope) => (studying = scope)} onquiz={(q) => (quiz = q)} />
-					{/await}
-				{:else if library.page}
-					<PageView
-						page={library.page}
-						naming={library.pageId === fresh}
-						bind:opened={controller}
-						onrename={(id, title) => attempt(library.patch('page', id, { title }))}
-						onerror={(message) => (problem = message)}
-					/>
-				{:else}
-					<div class="empty">
-						{#if library.section}
-							<p>This section has no pages yet.</p>
-							<button class="new" onclick={() => attempt(newPage())}>
-								<FilePlus size={16} /> New page
-							</button>
-						{:else}
-							<p>Choose a section on the left, or add one, to start writing.</p>
-						{/if}
-					</div>
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+			<main
+				class={{ dropping }}
+				ondragover={(e) => {
+					if (!hasFiles(e)) return;
+					e.preventDefault();
+					dropping = !!controller;
+				}}
+				ondragleave={(e) => {
+					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dropping = false;
+				}}
+				ondrop={(e) => {
+					if (!hasFiles(e)) return;
+					e.preventDefault();
+					dropping = false;
+					add([...(e.dataTransfer?.files ?? [])], e);
+				}}
+			>
+				{#key library.dashboard ? null : library.pageId}
+					{#if library.dashboard}
+						{#await import('#lib/study/Dashboard.svelte') then { default: Dashboard }}
+							<Dashboard onstudy={(scope) => (studying = scope)} onquiz={(q) => (quiz = q)} />
+						{/await}
+					{:else if library.page}
+						<PageView
+							page={library.page}
+							naming={library.pageId === fresh}
+							bind:opened={controller}
+							onrename={(id, title) => attempt(library.patch('page', id, { title }))}
+							onerror={(message) => (problem = message)}
+						/>
+					{:else}
+						<div class="empty">
+							{#if library.section}
+								<p>This section has no pages yet.</p>
+								<button class="new" onclick={() => attempt(newPage())}>
+									<FilePlus size={16} /> New page
+								</button>
+							{:else}
+								<p>Choose a section on the left, or add one, to start writing.</p>
+							{/if}
+						</div>
+					{/if}
+				{/key}
+				{#if !rail}
+					<button
+						class="icon show-rail"
+						title="Show the sidebar (Ctrl+\)"
+						aria-label="Show the sidebar"
+						onclick={() => showRail(true)}><PanelLeft size={18} /></button
+					>
 				{/if}
-			{/key}
-			{#if !rail}
-				<button
-					class="icon show-rail"
-					title="Show the sidebar (Ctrl+\)"
-					aria-label="Show the sidebar"
-					onclick={() => showRail(true)}><PanelLeft size={18} /></button
-				>
+				{#if library.page && !library.dashboard}<Toolbar {controller} oninsert={() => picker?.click()} bind:stands={bar} />{/if}
+				{#if library.page && !library.dashboard}
+					<StudyBar {side} away={controller?.typesOnScreen} onpress={pressSide} />
+				{/if}
+				{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
+				{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+			</main>
+			{#if library.dashboard || !library.page}
+				<!-- The windows are about a page. -->
+			{:else if claude && side === 'claude'}
+				{#await import('#lib/claude/Panel.svelte') then { default: Panel }}
+					<Panel page={library.page} {controller} bind:side />
+				{/await}
+			{:else if claude && side === 'quizzes'}
+				{#await import('#lib/study/QuizPanel.svelte') then { default: QuizPanel }}
+					<QuizPanel page={library.page} {controller} bind:side onquiz={(q) => (quiz = q)} />
+				{/await}
+			{:else if claude && side === 'practice'}
+				{#await import('#lib/practice/PracticePanel.svelte') then { default: PracticePanel }}
+					<PracticePanel page={library.page} {controller} bind:side />
+				{/await}
+			{:else if side === 'cards'}
+				{#await import('#lib/study/Panel.svelte') then { default: Panel }}
+					<Panel
+						page={library.page}
+						{controller}
+						bind:side
+						bind:seed
+						onstudy={(page_id) => (studying = { page_id })}
+					/>
+				{/await}
 			{/if}
-			{#if library.page && !library.dashboard}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
-			{#if !side && library.page && !library.dashboard}
-				<div class={["sides", { away: controller?.typesOnScreen }]}>
-					{#if claude}
-						<button aria-label="Ask Claude" title="Ask Claude (Ctrl+J)" onclick={() => (side = 'claude')}>
-							<MessageCircle size={17} /> <span>Ask Claude</span>
-						</button>
-					{/if}
-					<button aria-label="Flashcards" title="Flashcards (Ctrl+Shift+K)" onclick={newCard}>
-						<Cards size={17} /> <span>Flashcards</span>
-					</button>
-					{#if claude}
-						<button aria-label="Practice" title="Questions like on an AP exam" onclick={() => (side = 'practice')}>
-							<ListChecks size={17} /> <span>Practice</span>
-						</button>
-					{/if}
-				</div>
-			{/if}
-			{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
-			{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-		</main>
-		{#if library.dashboard || !library.page}
-			<!-- The panels are about a page. -->
-		{:else if claude && side === 'claude'}
-			{#await import('#lib/claude/Panel.svelte') then { default: Panel }}
-				<Panel page={library.page} {controller} bind:side />
-			{/await}
-		{:else if claude && side === 'quizzes'}
-			{#await import('#lib/study/QuizPanel.svelte') then { default: QuizPanel }}
-				<QuizPanel page={library.page} {controller} bind:side onquiz={(q) => (quiz = q)} />
-			{/await}
-		{:else if claude && side === 'practice'}
-			{#await import('#lib/practice/PracticePanel.svelte') then { default: PracticePanel }}
-				<PracticePanel page={library.page} {controller} bind:side />
-			{/await}
-		{:else if side === 'cards'}
-			{#await import('#lib/study/Panel.svelte') then { default: Panel }}
-				<Panel
-					page={library.page}
-					{controller}
-					bind:side
-					bind:seed
-					onstudy={(page_id) => (studying = { page_id })}
-				/>
-			{/await}
-		{/if}
+		</div>
 	</div>
 	{#if studying}
 		{#await import('#lib/study/Review.svelte') then { default: Review }}
@@ -484,11 +487,17 @@
 		max-width: calc(100% - 48px);
 		box-shadow: var(--shadow);
 	}
-	main {
+	.desk {
 		container-type: inline-size;
 		position: relative;
+		/* What lies over the page stays under the sidebar where that slides in. */
+		isolation: isolate;
 		flex: 1;
 		min-width: 0;
+	}
+	main {
+		position: relative;
+		height: 100%;
 	}
 	.new {
 		display: flex;
@@ -557,65 +566,22 @@
 		top: 10px;
 		left: 10px;
 	}
-	.sides {
-		position: absolute;
-		top: 10px;
-		right: 12px;
-		display: flex;
-		gap: 2px;
-		padding: 2px;
-		border-radius: 10px;
-		background: var(--raised);
-		box-shadow: var(--shadow);
-	}
-	.sides button {
-		display: flex;
-		align-items: center;
-		gap: 7px;
-		height: 30px;
-		padding: 0 11px;
-		border-radius: 8px;
-		font-weight: 550;
-	}
-	.sides button:hover {
-		background: var(--hover);
-	}
 	@media (pointer: coarse) {
 		.icon {
 			width: 44px;
 			height: 44px;
 		}
 		.new,
-		.study,
-		.sides button {
+		.study {
 			height: 44px;
 		}
 	}
-	/* The bar at the top of a phone: pictures only, so every button fits a finger. */
 	@container (max-width: 560px) {
 		.show-rail {
 			top: 4px;
 			left: 4px;
 			width: 44px;
 			height: 44px;
-		}
-		.sides {
-			top: 4px;
-			right: 4px;
-			padding: 0;
-			background: none;
-			box-shadow: none;
-		}
-		.sides button {
-			justify-content: center;
-			width: 44px;
-			height: 44px;
-			padding: 0;
-			color: var(--ink-soft);
-		}
-		.sides span,
-		.sides.away {
-			display: none;
 		}
 	}
 	.empty {

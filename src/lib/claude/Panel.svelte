@@ -1,6 +1,10 @@
 <script lang="ts">
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import Lines from '@lucide/svelte/icons/text-align-start';
+	import Bulb from '@lucide/svelte/icons/lightbulb';
+	import Quiz from '@lucide/svelte/icons/circle-question-mark';
+	import Shapes from '@lucide/svelte/icons/shapes';
 	import Square from '@lucide/svelte/icons/square';
 	import SquarePen from '@lucide/svelte/icons/square-pen';
 	import X from '@lucide/svelte/icons/x';
@@ -25,10 +29,10 @@
 	}: { page: Page; controller: PageController | null; side: Side | null } = $props();
 
 	const STARTERS = [
-		'Summarize this page',
-		'Explain the hardest part simply',
-		'Quiz me on this page, one question at a time',
-		'Draw a diagram of the main idea'
+		{ icon: Lines, text: 'Summarize this page' },
+		{ icon: Bulb, text: 'Explain the hardest part simply' },
+		{ icon: Quiz, text: 'Quiz me on this page, one question at a time' },
+		{ icon: Shapes, text: 'Draw a diagram of the main idea' }
 	];
 
 	const chat = $derived(chatFor(page.id));
@@ -181,8 +185,11 @@
 				</article>
 			{:else if chat.messages.length === 0}
 				<div class="starters">
-					{#each STARTERS as starter (starter)}
-						<button onclick={() => send(starter)} disabled={!controller}>{starter}</button>
+					{#each STARTERS as { icon: Icon, text } (text)}
+						<button onclick={() => send(text)} disabled={!controller}>
+							<Icon size={17} />
+							{text}
+						</button>
 					{/each}
 				</div>
 			{/if}
@@ -243,7 +250,8 @@
 	.setup {
 		display: grid;
 		gap: 16px;
-		padding: 8px 16px;
+		overflow: hidden auto;
+		padding: 4px 16px 16px;
 	}
 	.setup > p {
 		margin: 0;
@@ -251,7 +259,7 @@
 	.list {
 		flex: 1;
 		overflow: hidden auto;
-		padding: 6px 16px 16px;
+		padding: 4px 16px 14px;
 	}
 	.question {
 		width: fit-content;
@@ -298,18 +306,28 @@
 	}
 	.starters {
 		display: grid;
-		justify-items: start;
-		gap: 2px;
-		margin: 4px -9px 0;
+		margin: 0 -8px;
 	}
 	.starters button {
-		padding: 7px 9px;
-		border-radius: 8px;
-		color: var(--accent);
+		display: flex;
+		align-items: center;
+		gap: 11px;
+		min-height: 36px;
+		padding: 0 8px;
+		border-radius: 9px;
 		text-align: left;
 	}
+	.starters button > :global(svg) {
+		flex: none;
+		color: var(--ink-soft);
+	}
 	.starters button:hover {
-		background: var(--accent-soft);
+		background: var(--hover);
+	}
+	@media (pointer: coarse) {
+		.starters button {
+			min-height: 44px;
+		}
 	}
 	.problem {
 		display: grid;
@@ -326,8 +344,8 @@
 		position: relative;
 		margin: 0 12px 12px;
 		border: 1px solid var(--line);
-		border-radius: 13px;
-		background: var(--raised);
+		border-radius: 10px;
+		background: var(--paper);
 	}
 	form:has(> textarea:focus) {
 		border-color: var(--accent);

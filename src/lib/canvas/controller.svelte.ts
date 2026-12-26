@@ -366,10 +366,10 @@ export class PageController {
 		const { x, y, w, h } = union([all, { x: 0, y: 0, w: 1, h: 1 }])!;
 		const { covered } = this;
 		const [left, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
-		const fit = Math.min((this.width - 2 * left) / w, (this.height - top - bottom) / h);
+		const fit = Math.min((this.clear - 2 * left) / w, (this.height - top - bottom) / h);
 		const z = Math.max(MIN_ZOOM, Math.min(1, fit));
 		this.setCamera({
-			x: x + w / 2 - this.width / 2 / z,
+			x: x + w / 2 - this.clear / 2 / z,
 			y: y + h / 2 - (top + (this.height - top - bottom) / 2) / z,
 			z
 		});
@@ -389,7 +389,7 @@ export class PageController {
 		const { covered } = this;
 		const highest = this.typesOnScreen ? 56 : covered.top;
 		const lowest = this.height - (this.typesOnScreen ? 16 : covered.bottom);
-		const [first, last] = [16, this.width - 24];
+		const [first, last] = [16, this.clear - 24];
 		const dy = low > lowest ? lowest - low : at.y < highest ? highest - at.y : 0;
 		const dx = at.x > last ? last - at.x : at.x < first ? first - at.x : 0;
 		if (dx || dy) this.setCamera(pan(this.camera, dx, dy));
@@ -400,6 +400,14 @@ export class PageController {
 		// On a phone the toolbar stays at the bottom.
 		const place = this.width < PHONE ? PHONE_PLACE : (settings.get('ui.toolbar') ?? HOME_PLACE);
 		return coveredBy(place, this.height);
+	}
+
+	/** How much of the right side of the view lies behind an open window. */
+	behind = $state(0);
+	/** The width that is in sight. Where a window covers nearly all of it, there is none to prefer. */
+	get clear(): number {
+		const left = this.width - this.behind;
+		return left < 240 ? this.width : left;
 	}
 
 	/** Whether an on-screen keyboard has taken so much room that the tools step aside. */
@@ -429,10 +437,10 @@ export class PageController {
 		const box = this.scene.bounds(id);
 		if (!box) return;
 		if (mark) this.pointedAt = { id, box };
-		const z = Math.min(1, (this.width - 80) / Math.max(1, box.w));
+		const z = Math.min(1, (this.clear - 80) / Math.max(1, box.w));
 		const tall = box.h * z > this.height - 120;
 		this.setCamera({
-			x: box.x + box.w / 2 - this.width / 2 / z,
+			x: box.x + box.w / 2 - this.clear / 2 / z,
 			y: tall ? box.y - 40 / z : box.y + box.h / 2 - this.height / 2 / z,
 			z
 		});
@@ -444,7 +452,7 @@ export class PageController {
 	}
 
 	get center(): Point {
-		return toPage(this.camera, { x: this.width / 2, y: this.height / 2 });
+		return toPage(this.camera, { x: this.clear / 2, y: this.height / 2 });
 	}
 
 	private wheel(e: WheelEvent): void {

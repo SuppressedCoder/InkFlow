@@ -40,3 +40,29 @@ export function coveredBy(place: BarPlace, height: number): { top: number; botto
 	if (place.y < 1 / 3) return { top: top + TALLEST + 12, bottom: 24 };
 	return { top: 56, bottom: 24 };
 }
+
+/** A window on the right keeps this far from the edges of the page. */
+export const WINDOW_EDGE = 12;
+
+/**
+ * How far from the top and bottom of a view a window on its right side stays. The toolbar keeps
+ * its place, so where the two would meet, the window takes the larger room above or below it.
+ */
+export function roomForWindow(
+	bar: { place: BarPlace; width: number; height: number } | null,
+	view: { width: number; height: number },
+	width: number
+): { top: number; bottom: number } {
+	const all = { top: BAR_ROOM.top, bottom: WINDOW_EDGE };
+	if (!bar) return all;
+	const { place } = bar;
+	const right = BAR_ROOM.side + place.x * (view.width - 2 * BAR_ROOM.side - bar.width) + bar.width;
+	if (right + WINDOW_EDGE <= view.width - WINDOW_EDGE - width) return all;
+	const top = BAR_ROOM.top + place.y * (view.height - BAR_ROOM.top - BAR_ROOM.bottom - bar.height);
+	const under = top + bar.height + 10;
+	// The pen in hand stands out above the toolbar.
+	const over = view.height - top + 16;
+	const roomOver = view.height - over - all.top;
+	const roomUnder = view.height - under - all.bottom;
+	return roomOver > roomUnder ? { ...all, bottom: over } : { ...all, top: under };
+}
