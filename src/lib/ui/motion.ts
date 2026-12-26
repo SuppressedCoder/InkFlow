@@ -1,12 +1,12 @@
-import { cubicIn, cubicOut } from 'svelte/easing';
+import { cubicIn, cubicInOut, cubicOut } from 'svelte/easing';
 import { prefersReducedMotion } from 'svelte/motion';
 import type { AnimationConfig } from 'svelte/animate';
 import type { TransitionConfig } from 'svelte/transition';
 
 /*
  * Motion for things that Svelte adds, removes, or moves. Motion that CSS can do alone is in
- * app.css. Only opacity and position on screen change here, never the size of the page, so
- * the canvas is laid out once and the pen never waits.
+ * app.css. Nothing here changes the size of the page, so the canvas is laid out once and the
+ * pen never waits.
  */
 
 /** In milliseconds. Leaving is faster than arriving. */
@@ -55,6 +55,46 @@ export function glide(_: Element, { from, to }: { from: DOMRect; to: DOMRect }):
 		duration: dy && seen ? timed(ENTER) : 0,
 		easing: cubicOut,
 		css: (_, away) => `translate:0 ${away * dy}px`
+	};
+}
+
+/**
+ * Grows a list item to its height and shrinks it back, so that the list makes room for it and
+ * closes up behind it, and nothing passes over anything else. The easing is the same both ways:
+ * when one part of a list closes as another opens, what is around them keeps still.
+ */
+export function unfold(item: HTMLElement): TransitionConfig {
+	const { height, marginTop } = getComputedStyle(item);
+	return {
+		duration: timed(ENTER),
+		easing: cubicInOut,
+		css: (t) =>
+			`overflow:hidden;opacity:${t};height:${t * parseFloat(height)}px;margin-top:${t * parseFloat(marginTop)}px`
+	};
+}
+
+/**
+ * For a list whose items unfold: call it before the list changes and what it gives after. Items
+ * that were only put in another order then move to their new places. `animate:` can't be used
+ * there, because it also moves the items that unfolding already moves.
+ */
+export function reorder(items: () => HTMLElement[]): () => void {
+	const before = new Map(items().map((item) => [item, item.getBoundingClientRect().top]));
+	return () => {
+		const after = items();
+		const same = after.length === before.size && after.every((item) => before.has(item));
+		if (!same || [...before.keys()].every((item, i) => item === after[i])) return;
+		for (const item of after) {
+			for (const old of item.getAnimations()) if (old.id === 'reorder') old.cancel();
+		}
+		const moves = after.map((item) => [item, before.get(item)! - item.getBoundingClientRect().top] as const);
+		for (const [item, dy] of moves) {
+			if (!dy) continue;
+			item.animate(
+				{ translate: [`0 ${dy}px`, '0 0'] },
+				{ id: 'reorder', duration: timed(ENTER), easing: 'ease-out' }
+			);
+		}
 	};
 }
 
