@@ -122,6 +122,8 @@
 		background: var(--raised);
 		box-shadow: var(--shadow);
 		outline: none;
+		transform-origin: 0 0;
+		animation: pop-in 130ms var(--ease);
 	}
 	button[role='menuitem'],
 	.colors button {

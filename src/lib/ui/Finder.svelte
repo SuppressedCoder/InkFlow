@@ -19,6 +19,7 @@
 	import MathText from '#lib/math/MathText.svelte';
 	import { call, type Page, type SearchHit } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
+	import { dialogIn, dialogOut, isLeaving, showDialog } from './motion.ts';
 	import { attempt } from './toast.svelte.ts';
 
 	let {
@@ -178,8 +179,10 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
 	aria-label="Search"
-	{@attach (dialog: HTMLDialogElement) => dialog.showModal()}
-	{onclose}
+	{@attach showDialog}
+	in:dialogIn
+	out:dialogOut
+	onclose={(e) => !isLeaving(e.currentTarget) && onclose()}
 	onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
 	onkeydown={keydown}
 >
@@ -247,6 +250,8 @@
 	}
 	dialog[open] {
 		display: flex;
+	}
+	dialog {
 		flex-direction: column;
 	}
 	dialog::backdrop {

@@ -1,11 +1,15 @@
 <script lang="ts" module>
 	export type Side = 'claude' | 'cards' | 'quizzes' | 'practice';
+
+	/** Whether a panel is on screen already, so that changing tabs doesn't slide in another. */
+	const shown = { now: false };
 </script>
 
 <script lang="ts">
 	import X from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
 	import { settings } from '#lib/settings.svelte.ts';
+	import { slideIn, slideOut } from './motion.ts';
 
 	let {
 		side = $bindable(),
@@ -30,7 +34,15 @@
 	let width = $state(settings.get('ui.claudeWidth'));
 </script>
 
-<aside class="panel" aria-label={title} style="width:{width}px">
+<aside
+	class="panel"
+	aria-label={title}
+	style="width:{width}px"
+	in:slideIn|global={{ edge: 'right', skip: shown.now }}
+	onintrostart={() => (shown.now = true)}
+	out:slideOut|global={{ edge: 'right', skip: side !== null }}
+	onoutrostart={() => (shown.now = side !== null)}
+>
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="edge"
@@ -71,6 +83,13 @@
 		max-width: 60vw;
 		border-left: 1px solid var(--line);
 		background: var(--rail);
+	}
+	/* On its way out, over the page. */
+	.panel:global([inert]) {
+		position: absolute;
+		z-index: 15;
+		inset-block: 0;
+		right: 0;
 	}
 	@media (max-width: 600px) {
 		.panel {

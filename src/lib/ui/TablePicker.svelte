@@ -33,6 +33,8 @@
 		border-radius: 14px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
+		transform-origin: 100% 100%;
+		animation: pop-in 150ms var(--ease);
 	}
 	.cells {
 		display: grid;

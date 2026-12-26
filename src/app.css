@@ -133,11 +133,85 @@ textarea {
 	}
 }
 
+/* Motion. What Svelte adds and removes is in lib/ui/motion.ts. */
+
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes rise-in {
+	from {
+		opacity: 0;
+		translate: 0 10px;
+	}
+}
+/* For menus and popovers, which set transform-origin to the corner they grow from. */
+@keyframes pop-in {
+	from {
+		opacity: 0;
+		scale: 0.95;
+	}
+}
+
+:where(.icon, .tool, .swatch, .new, .study, .rate, .sides button) {
+	transition:
+		scale 120ms var(--ease),
+		background-color 120ms,
+		color 120ms;
+}
+:where(.icon, .tool, .swatch, .new, .study, .rate, .sides button):active:not(:disabled) {
+	scale: 0.95;
+}
+
+dialog {
+	position: fixed;
+	z-index: 45;
+	inset: 0;
+	margin: auto;
+	opacity: 0;
+	scale: 0.98;
+	pointer-events: none;
+	transition:
+		opacity 140ms ease-in,
+		scale 140ms ease-in,
+		display 140ms allow-discrete,
+		overlay 140ms allow-discrete;
+}
+dialog[open] {
+	opacity: 1;
+	scale: 1;
+	pointer-events: auto;
+	transition-duration: 200ms;
+	transition-timing-function: var(--ease);
+	@starting-style {
+		opacity: 0;
+		scale: 0.96;
+	}
+}
+dialog::backdrop {
+	opacity: 0;
+	transition:
+		opacity 140ms,
+		display 140ms allow-discrete,
+		overlay 140ms allow-discrete;
+}
+dialog[open]::backdrop {
+	opacity: 1;
+	@starting-style {
+		opacity: 0;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
-	*::after {
-		transition-duration: 0.01ms !important;
+	*::after,
+	*::backdrop {
+		/* Even a very short one shows every change a frame late, moving the page included. */
+		transition: none !important;
 		animation-duration: 0.01ms !important;
+		animation-delay: 0s !important;
+		animation-iteration-count: 1 !important;
 	}
 }

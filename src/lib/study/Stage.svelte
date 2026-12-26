@@ -1,6 +1,7 @@
 <script lang="ts">
 	import X from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
+	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
 
 	/** A full window for studying: a bar on top, and nothing else around the work. */
 	let {
@@ -55,6 +56,8 @@
 	aria-label={label}
 	aria-modal="true"
 	tabindex="-1"
+	in:fadeIn|global
+	out:fadeOut|global
 	{@attach keepFocus}
 	onkeydown={keydown}
 >
@@ -164,6 +167,7 @@
 		padding: 0 24px 60px;
 		overflow: hidden auto;
 		text-align: center;
+		animation: rise-in 260ms var(--ease);
 	}
 	.stage :global(.end h2) {
 		margin: 0;

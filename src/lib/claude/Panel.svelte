@@ -8,6 +8,7 @@
 	import { importFiles } from '#lib/import-files.ts';
 	import { hasClaudeKey, type ChatMessage, type Page } from '#lib/ipc.ts';
 	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
+	import { fadeIn } from '#lib/ui/motion.ts';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import Answer from './Answer.svelte';
 	import { claudeApp } from './app.svelte.ts';
@@ -148,7 +149,7 @@
 		>
 			{#each chat.messages as message, i (message.id)}
 				{#if message.role === 'user'}
-					<p class="question"><MathText text={message.content} /></p>
+					<p class="question" in:fadeIn><MathText text={message.content} /></p>
 				{:else}
 					<article>
 						<Answer text={message.content} {cite} oncite={show} ondiagram={addDiagram} />
