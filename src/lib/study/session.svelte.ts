@@ -1,6 +1,6 @@
 import { call, type Card } from '#lib/ipc.ts';
 import { cards } from './cards.svelte.ts';
-import { dayEnd } from './days.ts';
+import { backToday, dayEnd } from './days.ts';
 import { addTime } from './time.ts';
 import type { CardText } from './words.ts';
 
@@ -66,7 +66,7 @@ export class Session {
 			const after = await cards.review(card.id, rating, elapsed);
 			void addTime(card.page_id, Math.min(elapsed, 60_000));
 			this.given = [...this.given, { card, rating }];
-			if (after.due < dayEnd()) this.queue = [...this.queue, after];
+			if (backToday(after.due)) this.queue = [...this.queue, after];
 			else this.done++;
 			this.advance();
 		} finally {
