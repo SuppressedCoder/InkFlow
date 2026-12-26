@@ -6,7 +6,7 @@ test('clicked points make a curve that can be changed later', async ({ app }) =>
 	await page.keyboard.press('Shift+Backquote');
 	await page.mouse.click(400, 500);
 	await page.mouse.click(600, 300);
-	await page.mouse.click(700, 100);
+	await page.mouse.click(700, 140);
 	await page.keyboard.press('Control+z');
 	await expect(knots).toHaveCount(2);
 	// Pressing and dragging puts the point where the drag ends.
