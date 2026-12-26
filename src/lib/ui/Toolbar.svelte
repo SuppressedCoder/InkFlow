@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Dots from '@lucide/svelte/icons/ellipsis';
 	import Eraser from '@lucide/svelte/icons/eraser';
+	import Grip from '@lucide/svelte/icons/grip-vertical';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Lasso from '@lucide/svelte/icons/lasso';
 	import MousePointer from '@lucide/svelte/icons/mouse-pointer-2';
@@ -16,6 +17,7 @@
 	import { inkOnDark } from '#lib/canvas/color.ts';
 	import { settings, type PenPreset } from '#lib/settings.svelte.ts';
 	import { INK_COLORS, INK_WIDTHS, tools } from '#lib/tools.svelte.ts';
+	import { HOME_PLACE, placeAt, type BarPlace } from './bar-place.ts';
 	import TablePicker from './TablePicker.svelte';
 
 	let { controller, oninsert }: { controller: PageController | null; oninsert: () => void } =
@@ -37,6 +39,38 @@
 	}
 	const shown = (hex: string) => (settings.dark ? inkOnDark(hex) : hex);
 	const edited = $derived(editingPen === null ? undefined : tools.pens[editingPen]);
+
+	// Moving the toolbar. On a phone it fills the width, so it stays where thumbs reach it.
+
+	let bar = $state<HTMLElement>();
+	/** Where on the toolbar it is held, while it is dragged. */
+	let held: { x: number; y: number } | null = null;
+	let dragged = $state<BarPlace | null>(null);
+	const place = $derived(small ? HOME_PLACE : (dragged ?? settings.get('ui.toolbar') ?? HOME_PLACE));
+
+	/** The place that puts the toolbar's corner at a point of the window. */
+	function placeFor(x: number, y: number): BarPlace {
+		const view = bar!.offsetParent!.getBoundingClientRect();
+		return placeAt(x - view.x, y - view.y, bar!.getBoundingClientRect(), view);
+	}
+	function hold(e: PointerEvent & { currentTarget: HTMLElement }) {
+		if (e.button !== 0 || held) return;
+		const { x, y } = bar!.getBoundingClientRect();
+		held = { x: e.clientX - x, y: e.clientY - y };
+		e.currentTarget.setPointerCapture(e.pointerId);
+	}
+	function drop() {
+		held = null;
+		if (dragged) settings.set('ui.toolbar', dragged);
+		dragged = null;
+	}
+	function moveByKey(e: KeyboardEvent) {
+		const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+		if (!step) return;
+		e.preventDefault();
+		const { x, y } = bar!.getBoundingClientRect();
+		settings.set('ui.toolbar', placeFor(x + step[0]! * 24, y + step[1]! * 24));
+	}
 </script>
 
 <svelte:window
@@ -51,7 +85,30 @@
 	}}
 />
 
-<div class={["toolbar", { small, away: controller?.typesOnScreen }]} role="toolbar" aria-label="Tools">
+<div
+	bind:this={bar}
+	class={["toolbar", { small, below: place.y < 0.5, away: controller?.typesOnScreen }]}
+	style="--x:{place.x};--y:{place.y}"
+	role="toolbar"
+	aria-label="Tools"
+>
+	{#if !small}
+		<button
+			class={['mover', { held: dragged }]}
+			title="Drag to move the toolbar. Double-click to put it back."
+			aria-label="Move the toolbar"
+			onmousedown={(e) => e.preventDefault()}
+			onpointerdown={hold}
+			onpointermove={(e) => {
+				if (held) dragged = placeFor(e.clientX - held.x, e.clientY - held.y);
+			}}
+			onlostpointercapture={drop}
+			ondblclick={() => settings.set('ui.toolbar', null)}
+			onkeydown={moveByKey}
+		>
+			<Grip size={16} />
+		</button>
+	{/if}
 	{#if edited && editingPen !== null}
 		{@render penOptions(editingPen, edited)}
 	{/if}
@@ -303,18 +360,37 @@
 <style>
 	.toolbar {
 		position: absolute;
-		bottom: 16px;
-		left: 50%;
+		/* The room around it is `BAR_ROOM`. */
+		top: calc(64px + var(--y) * (100% - 80px));
+		left: calc(8px + var(--x) * (100% - 16px));
 		display: flex;
 		align-items: center;
 		gap: 2px;
+		width: max-content;
 		max-width: calc(100% - 16px);
 		height: 48px;
 		padding: 0 6px;
 		border-radius: 14px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
-		transform: translateX(-50%);
+		transform: translate(calc(var(--x) * -100%), calc(var(--y) * -100%));
+	}
+	.mover {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 20px;
+		height: 36px;
+		border-radius: 9px;
+		color: var(--ink-soft);
+		cursor: grab;
+		touch-action: none;
+	}
+	.mover:hover {
+		background: var(--hover);
+	}
+	.mover.held {
+		cursor: grabbing;
 	}
 	.tool {
 		display: grid;
@@ -344,12 +420,18 @@
 		.tool.add {
 			width: 32px;
 		}
+		.mover {
+			width: 32px;
+			height: 44px;
+		}
 	}
 	.small {
-		width: calc(100% - 16px);
+		top: auto;
 		bottom: 10px;
+		width: calc(100% - 16px);
 		height: 58px;
 		justify-content: space-between;
+		transform: translateX(-50%);
 	}
 	.small .tool,
 	.history .tool {
@@ -478,6 +560,15 @@
 		transform-origin: 50% 100%;
 		animation: pop-in 150ms var(--ease);
 		transform: translateX(-50%);
+	}
+	/* Near the top of the page there is no room above the toolbar. */
+	.below .options {
+		top: calc(100% + 12px);
+		bottom: auto;
+	}
+	.below :global(.picker) {
+		top: calc(100% + 10px);
+		bottom: auto;
 	}
 	.small .options {
 		width: min(100%, 360px);

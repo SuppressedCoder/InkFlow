@@ -4,6 +4,7 @@ import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
 import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
+import { coveredBy, HOME_PLACE } from '#lib/ui/bar-place.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
@@ -357,8 +358,8 @@ export class PageController {
 		if (!all) return this.goHome();
 		// The title at the top left belongs to the page too.
 		const { x, y, w, h } = union([all, { x: 0, y: 0, w: 1, h: 1 }])!;
-		// The toolbar covers the bottom of the view.
-		const [left, top, bottom] = [40, 60, 110];
+		const { covered } = this;
+		const [left, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
 		const fit = Math.min((this.width - 2 * left) / w, (this.height - top - bottom) / h);
 		const z = Math.max(MIN_ZOOM, Math.min(1, fit));
 		this.setCamera({
@@ -368,7 +369,7 @@ export class PageController {
 		});
 	}
 
-	/** Moves the page so that typing stays in sight, above the toolbar or a keyboard. */
+	/** Moves the page so that typing stays in sight, clear of the toolbar and a keyboard. */
 	showCaret(): void {
 		const caret = this.editing && window.getSelection();
 		if (!caret || caret.rangeCount === 0) return;
@@ -379,11 +380,20 @@ export class PageController {
 		if (!top && !bottom) return;
 		const at = this.local({ clientX: left, clientY: top });
 		const low = at.y + bottom - top;
-		const [highest, lowest] = [56, this.height - (this.typesOnScreen ? 16 : 84)];
+		const { covered } = this;
+		const highest = this.typesOnScreen ? 56 : covered.top;
+		const lowest = this.height - (this.typesOnScreen ? 16 : covered.bottom);
 		const [first, last] = [16, this.width - 24];
 		const dy = low > lowest ? lowest - low : at.y < highest ? highest - at.y : 0;
 		const dx = at.x > last ? last - at.x : at.x < first ? first - at.x : 0;
 		if (dx || dy) this.setCamera(pan(this.camera, dx, dy));
+	}
+
+	/** How much of the top and bottom of the view is behind the toolbar. */
+	private get covered(): { top: number; bottom: number } {
+		// On a phone the toolbar stays at the bottom.
+		const place = this.width < PHONE ? null : settings.get('ui.toolbar');
+		return coveredBy(place ?? HOME_PLACE, this.height);
 	}
 
 	/** Whether an on-screen keyboard has taken so much room that the tools step aside. */
