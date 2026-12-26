@@ -156,6 +156,13 @@
 		width: min(640px, 100%);
 		height: min(400px, 100%);
 		transform-style: preserve-3d;
+		animation: deal 220ms var(--ease);
+	}
+	@keyframes deal {
+		from {
+			translate: 0 14px;
+			scale: 0.97;
+		}
 	}
 	.card.turned {
 		rotate: x 180deg;
@@ -171,6 +178,8 @@
 		background: var(--raised);
 		box-shadow: var(--shadow);
 		backface-visibility: hidden;
+		/* On the faces, as a see-through card would lose its depth and show both. */
+		animation: fade-in 160ms;
 	}
 	.back {
 		rotate: x 180deg;
@@ -239,6 +248,16 @@
 		font-size: 15px;
 		font-weight: 600;
 		text-align: center;
+		animation: rise-in 180ms var(--ease) backwards;
+	}
+	.rate:nth-child(2) {
+		animation-delay: 25ms;
+	}
+	.rate:nth-child(3) {
+		animation-delay: 50ms;
+	}
+	.rate:nth-child(4) {
+		animation-delay: 75ms;
 	}
 	.rate small {
 		color: var(--ink-soft);

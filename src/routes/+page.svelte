@@ -37,6 +37,7 @@
 	import { link } from '#lib/web/link.svelte.ts';
 	import { install } from '#lib/web/install.svelte.ts';
 	import { tab } from '#lib/web/tab.svelte.ts';
+	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
 	import Toasts from '#lib/ui/Toasts.svelte';
@@ -231,7 +232,7 @@
 	<div class="app">
 		{#if rail}
 			{#if narrow}
-				<button class="shade" aria-label="Hide the sidebar" onclick={() => showRail(false)}></button>
+				<button class="shade" aria-label="Hide the sidebar" in:fadeIn|global out:fadeOut|global onclick={() => showRail(false)}></button>
 			{/if}
 			<Rail onhide={() => showRail(false)} onnewpage={(section, parent) => attempt(newPage(section, parent))}>
 				{#snippet top()}
@@ -459,11 +460,14 @@
 		font-size: 17px;
 		font-weight: 650;
 		pointer-events: none;
+		animation: fade-in 120ms;
 	}
 	.app {
 		position: relative;
 		display: flex;
 		height: 100%;
+		/* Not hidden, as a field that gets the focus in a panel on its way in would scroll the app. */
+		overflow: clip;
 		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
 			env(safe-area-inset-left);
 		background: var(--paper);

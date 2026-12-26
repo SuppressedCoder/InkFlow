@@ -464,6 +464,8 @@
 		border-radius: 14px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
+		transform-origin: 100% 100%;
+		animation: pop-in 150ms var(--ease);
 	}
 	.list button {
 		display: flex;
@@ -555,16 +557,20 @@
 		border-radius: 14px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
+		transform-origin: 50% 100%;
+		animation: pop-in 150ms var(--ease);
 		transform: translateX(-50%);
 	}
 	/* Near the top of the page there is no room above the toolbar. */
 	.below .options {
 		top: calc(100% + 12px);
 		bottom: auto;
+		transform-origin: 50% 0;
 	}
 	.below :global(.picker) {
 		top: calc(100% + 10px);
 		bottom: auto;
+		transform-origin: 100% 0;
 	}
 	.small .options {
 		width: min(100%, 360px);

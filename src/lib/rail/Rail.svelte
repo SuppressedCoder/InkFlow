@@ -12,6 +12,7 @@
 	import { library, SECTION_COLORS } from '#lib/library.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import Menu, { type MenuAt, type MenuItem } from '#lib/ui/Menu.svelte';
+	import { fadeIn, glide, slideIn, slideOut } from '#lib/ui/motion.ts';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import { buildRows, dropOn, nextAfter, type Drop, type Row } from './rows.ts';
 
@@ -256,7 +257,12 @@
 	let width = $state(settings.get('ui.railWidth'));
 </script>
 
-<nav aria-label="Notebooks" style="width:{width}px">
+<nav
+	aria-label="Notebooks"
+	style="width:{width}px"
+	in:slideIn={{ edge: 'left' }}
+	out:slideOut={{ edge: 'left' }}
+>
 	<header>
 		{@render top?.()}
 		<button
@@ -296,6 +302,8 @@
 				aria-selected={!library.dashboard && row.id === library.pageId}
 				aria-expanded={row.table === 'page' ? undefined : !folded.has(row.id)}
 				data-row={row.id}
+				in:fadeIn
+				animate:glide
 				style="--depth:{row.depth};--tab:var(--tab-{row.table === 'section' ||
 				row.table === 'notebook'
 					? row.item.color
@@ -409,6 +417,11 @@
 		flex-direction: column;
 		height: 100%;
 		background: var(--rail);
+	}
+	/* On its way out, over the page. */
+	nav:global([inert]) {
+		position: absolute;
+		z-index: 12;
 	}
 	header {
 		display: flex;

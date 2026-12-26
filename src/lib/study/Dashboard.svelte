@@ -241,6 +241,7 @@
 		overflow: hidden auto;
 	}
 	.page {
+		animation: rise-in 240ms var(--ease);
 		display: grid;
 		gap: 44px;
 		width: min(760px, 100% - 64px);
@@ -374,6 +375,13 @@
 		width: min(24px, 62%);
 		border-radius: 4px 4px 0 0;
 		background: var(--accent);
+		transform-origin: 50% 100%;
+		animation: grow 360ms var(--ease);
+	}
+	@keyframes grow {
+		from {
+			scale: 1 0;
+		}
 	}
 	.ahead li:hover .bar {
 		background: color-mix(in srgb, var(--accent) 80%, var(--ink));

@@ -288,7 +288,7 @@
 			</div>
 		</div>
 	{/if}
-	<canvas bind:this={ink}></canvas>
+	<canvas bind:this={ink} class={{ ready: controller }}></canvas>
 	<canvas bind:this={active}></canvas>
 	<canvas bind:this={wet}></canvas>
 	{#if controller}
@@ -374,6 +374,11 @@
 		width: 0;
 		height: 0;
 		transform-origin: 0 0;
+	}
+	/* A page fades in without moving. The canvases for ink on its way from the pen are left alone. */
+	.world,
+	canvas.ready {
+		animation: fade-in 160ms;
 	}
 	.pointed {
 		position: absolute;

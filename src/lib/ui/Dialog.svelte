@@ -1,6 +1,7 @@
 <script lang="ts">
 	import X from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
+	import { dialogIn, dialogOut, isLeaving, showDialog } from './motion.ts';
 
 	let {
 		title,
@@ -14,8 +15,10 @@
 <dialog
 	style="width:min({width}px, calc(100vw - 32px))"
 	aria-label={title}
-	{@attach (dialog: HTMLDialogElement) => dialog.showModal()}
-	{onclose}
+	{@attach showDialog}
+	in:dialogIn
+	out:dialogOut
+	onclose={(e) => !isLeaving(e.currentTarget) && onclose()}
 	onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
 	onkeydown={(e) => e.stopPropagation()}
 >

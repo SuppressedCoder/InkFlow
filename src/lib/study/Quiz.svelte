@@ -181,6 +181,7 @@
 	.question {
 		width: min(640px, 100%);
 		margin: 0 auto;
+		animation: rise-in 220ms var(--ease);
 	}
 	.ask {
 		margin-bottom: 22px;
@@ -228,6 +229,15 @@
 		color: var(--ink-soft);
 		font: 500 12px var(--font);
 	}
+	ol .right > :global(svg) {
+		animation: check 260ms var(--ease);
+	}
+	@keyframes check {
+		from {
+			opacity: 0;
+			scale: 0.4;
+		}
+	}
 	ol .right {
 		box-shadow: inset 0 0 0 2px var(--accent);
 		color: var(--accent);
@@ -236,6 +246,17 @@
 	ol .wrong {
 		box-shadow: inset 0 0 0 1px var(--danger);
 		color: var(--danger);
+		animation: shake 280ms ease-in-out;
+	}
+	@keyframes shake {
+		20%,
+		60% {
+			translate: -4px 0;
+		}
+		40%,
+		80% {
+			translate: 4px 0;
+		}
 	}
 	textarea {
 		width: 100%;

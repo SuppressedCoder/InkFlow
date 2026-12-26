@@ -1,11 +1,17 @@
 <script lang="ts">
 	import X from '@lucide/svelte/icons/x';
+	import { fadeOut, glide } from './motion.ts';
 	import { toasts } from './toast.svelte.ts';
 </script>
 
 <div class="toasts" aria-live="polite">
 	{#each toasts.list as toast (toast.id)}
-		<div class={['toast', toast.kind]} role={toast.kind === 'error' ? 'alert' : 'status'}>
+		<div
+			class={['toast', toast.kind]}
+			role={toast.kind === 'error' ? 'alert' : 'status'}
+			out:fadeOut
+			animate:glide
+		>
 			<span>{toast.text}</span>
 			{#if toast.action}
 				<button
@@ -47,7 +53,7 @@
 		color: var(--paper);
 		box-shadow: var(--shadow);
 		pointer-events: auto;
-		animation: rise 180ms var(--ease);
+		animation: rise-in 180ms var(--ease);
 	}
 	.toast.error {
 		background: var(--danger);
@@ -65,11 +71,5 @@
 	.action {
 		padding: 0 9px;
 		font-weight: 650;
-	}
-	@keyframes rise {
-		from {
-			opacity: 0;
-			transform: translateY(8px);
-		}
 	}
 </style>
