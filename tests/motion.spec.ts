@@ -78,6 +78,31 @@ test('a dialog opens again while it is leaving, and one can follow another', asy
 	await expect(settings).toBeVisible();
 });
 
+test('a dialog opened again before the browser reports that it closed stays open', async ({ app }) => {
+	const { page } = app;
+	const settings = page.getByRole('dialog', { name: 'Settings' });
+	await page.keyboard.press('Control+k');
+	await expect(settings).toBeVisible();
+	const order = await page.evaluate(async () => {
+		const dialog = document.querySelector('dialog')!;
+		const order: string[] = [];
+		const reported = new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
+		void reported.then(() => order.push('reported'));
+		dialog.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+		// The app closes the dialog in a microtask, and the browser reports it in a later task.
+		for (let i = 0; i < 50 && dialog.open; i++) await Promise.resolve();
+		const press = { key: 'k', ctrlKey: true, bubbles: true, cancelable: true };
+		document.body.dispatchEvent(new KeyboardEvent('keydown', press));
+		for (let i = 0; i < 50 && !dialog.open; i++) await Promise.resolve();
+		order.push(dialog.open ? 'open again' : 'still closed');
+		await reported;
+		return order;
+	});
+	expect(order).toEqual(['open again', 'reported']);
+	await page.waitForTimeout(300);
+	await expect(settings).toBeVisible();
+});
+
 test('with less motion nothing slides, and the page moves without a delay', async ({ app }) => {
 	const { page } = app;
 	await page.emulateMedia({ reducedMotion: 'reduce' });
