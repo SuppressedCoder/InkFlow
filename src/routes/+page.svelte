@@ -179,9 +179,9 @@
 		e.preventDefault();
 		e.stopPropagation();
 	}
-	/** Keys pressed while the rail or a menu has the focus belong to it. */
+	/** Keys pressed while the rail, a menu, or the toolbar's handle has the focus belong to it. */
 	const onCanvas = (target: EventTarget | null) =>
-		!(target as Element | null)?.closest?.('nav, .menu, .panel');
+		!(target as Element | null)?.closest?.('nav, .menu, .panel, .mover');
 
 	/** The page that copying, cutting, and pasting are about, if it is what is in front. */
 	const clipboardPage = (e: ClipboardEvent) =>
