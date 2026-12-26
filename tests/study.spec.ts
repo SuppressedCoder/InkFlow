@@ -50,4 +50,22 @@ test.describe('with the sidebar', () => {
 		await page.getByRole('treeitem').getByText('Untitled page').click();
 		await expect(page.locator('[data-object]')).toContainText('Respiration makes ATP');
 	});
+
+	test('the dashboard follows a notebook that gets a new color or name', async ({ app }) => {
+		const { page } = app;
+		await page.getByRole('button', { name: /^Study/ }).click();
+		const row = page.getByRole('main').getByRole('row', { name: /My notebook/ });
+		await expect(row.locator('i')).toHaveAttribute('style', /--tab-blue/);
+
+		const notebook = page.getByRole('treeitem', { name: 'My notebook' });
+		await notebook.click({ button: 'right' });
+		await page.getByLabel('Color rose').click();
+		await expect(row.locator('i')).toHaveAttribute('style', /--tab-rose/);
+
+		await notebook.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Rename' }).click();
+		await page.keyboard.type('Biology');
+		await page.keyboard.press('Enter');
+		await expect(page.getByRole('main').getByRole('cell', { name: 'Biology', exact: true })).toBeVisible();
+	});
 });
