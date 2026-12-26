@@ -205,6 +205,12 @@
 		if (e.key === 'Alt' && tools.current === 'zoom') e.preventDefault();
 	}
 
+	/** Whether a pen is what points at the page. A finger or a resting hand has no cursor. */
+	let penNear = $state(false);
+	function watchPen({ pointerType }: PointerEvent) {
+		if (pointerType !== 'touch') penNear = pointerType === 'pen';
+	}
+
 	const cursor = $derived(controller ? controller.effectiveTool : 'text');
 	const created = $derived(
 		new Date(page.created_at).toLocaleDateString(undefined, {
@@ -226,11 +232,14 @@
 <div
 	class="page {page.template}"
 	data-cursor={cursor === 'zoom' && altHeld ? 'zoom-out' : cursor}
+	data-pen={penNear || undefined}
 	data-snap={controller?.snap?.does}
 	role="application"
 	aria-label="Page canvas"
 	bind:this={root}
 	style={paper}
+	onpointerenter={watchPen}
+	onpointermove={watchPen}
 	onclick={(e) => controller?.tap(e)}
 	oncontextmenu={(e) => e.preventDefault()}
 >
@@ -348,6 +357,12 @@
 	.page[data-cursor='path'],
 	.page[data-cursor='lasso'] {
 		cursor: crosshair;
+	}
+	/* A pen shows where it is by itself, so a small dot is enough. */
+	.page[data-pen]:is([data-cursor='ink'], [data-cursor='lasso']) {
+		cursor:
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='4' cy='4' r='2' stroke='white'/%3E%3C/svg%3E") 4 4,
+			crosshair;
 	}
 	/* A crosshair with a ring, as a click there closes the shape. */
 	.page[data-snap='close'] {

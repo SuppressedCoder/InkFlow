@@ -156,3 +156,15 @@ test('undo goes on after typing, and an emptied text box comes back', async ({ a
 	await page.keyboard.press('Control+z');
 	await expect(box).toHaveText('Osmosis');
 });
+
+test('a pen shows a small dot where a mouse shows a crosshair', async ({ app }) => {
+	const { page } = app;
+	const cursor = () => page.locator('.page').evaluate((el) => getComputedStyle(el).cursor);
+	await page.getByLabel('Pen 1').click();
+	await page.mouse.move(500, 400);
+	await expect.poll(cursor).toBe('crosshair');
+	await app.pen([[300, 300], [400, 320]]);
+	await expect.poll(cursor).toMatch(/^url\(.*\) 4 4, crosshair$/);
+	await page.mouse.move(500, 400);
+	await expect.poll(cursor).toBe('crosshair');
+});
