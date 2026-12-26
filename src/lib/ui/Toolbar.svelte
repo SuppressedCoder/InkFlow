@@ -565,10 +565,12 @@
 	.below .options {
 		top: calc(100% + 12px);
 		bottom: auto;
+		transform-origin: 50% 0;
 	}
 	.below :global(.picker) {
 		top: calc(100% + 10px);
 		bottom: auto;
+		transform-origin: 100% 0;
 	}
 	.small .options {
 		width: min(100%, 360px);
