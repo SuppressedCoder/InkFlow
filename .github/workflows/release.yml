@@ -1,17 +1,20 @@
 name: Release
 
-# Pushing a tag such as v0.2.0 builds InkFlow for every platform and publishes it, and
-# installed copies then update themselves. docs/releasing.md has the one-time setup.
+# Every merge into `main` builds InkFlow for every platform and publishes it, and
+# installed copies then update themselves. docs/releasing.md has the one-time setup;
+# until it is done, a merge publishes nothing. "Run workflow" releases `main` as it is.
 #
 # A pull request that changes how releases are made does the same with a throwaway key,
 # and publishes nothing.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/release.yml
       - scripts/release-*
+      - scripts/next-version.mjs
       - src-tauri/tauri.release.conf.json
 
 permissions:
@@ -22,8 +25,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  version:
+    name: Choose the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      ready: ${{ steps.ready.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAGS=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --paginate --jq '.[].ref | sub("refs/tags/"; "")')
+          VERSION=$(node scripts/next-version.mjs $TAGS)
+          echo "version=$VERSION" | tee -a "$GITHUB_OUTPUT"
+      - id: ready
+        env:
+          KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          PUBLIC: ${{ vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo ready=true >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::notice::Only main is released."
+          elif [ -z "$KEY" ] || [ -z "$PUBLIC" ]; then
+            echo "::notice::Nothing is released until the signing key is set up. See docs/releasing.md."
+          else
+            echo ready=true >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: ${{ matrix.name }}
+    needs: version
+    if: needs.version.outputs.ready == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -38,9 +74,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Check that the tag matches the version
-        if: github.event_name == 'push'
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Set the version
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/' Cargo.toml
+          grep -qx "version = \"$VERSION\"" Cargo.toml
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -64,7 +103,7 @@ jobs:
             echo "UPDATE_PUBLIC_KEY=$(cat "$RUNNER_TEMP/throwaway.pub")"
           } >> "$GITHUB_ENV"
       - name: Use the release signing key
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         env:
           PRIVATE: ${{ secrets.UPDATE_SIGNING_KEY }}
           PASSWORD: ${{ secrets.UPDATE_SIGNING_PASSWORD }}
@@ -91,25 +130,26 @@ jobs:
 
   publish:
     name: Publish
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: write
     env:
-      REPOSITORY: SuppressedCoder/inkflow-releases
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: built
       - run: |
-          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
-          node scripts/release-manifest.mjs "$VERSION" "$REPOSITORY" built release
+          node scripts/release-manifest.mjs "$VERSION" "$GITHUB_REPOSITORY" built release
           ls -lh release && cat release/latest.json
       - name: Publish the release
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         # It becomes visible only once every file is up, so no copy can find half a release.
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* --repo "$REPOSITORY" --draft --title "InkFlow ${GITHUB_REF_NAME#v}" --notes "Download the file for your system below. Installed copies update themselves."
-          gh release edit "$GITHUB_REF_NAME" --repo "$REPOSITORY" --draft=false --latest
+          gh release create "v$VERSION" release/* --draft --target "$GITHUB_SHA" --title "InkFlow $VERSION" --notes "Download the file for your system below. Installed copies update themselves."
+          gh release edit "v$VERSION" --draft=false --latest
