@@ -72,6 +72,8 @@ class Settings {
 	private systemDark = $state(false);
 	/** Whether something finer than a finger is there, such as a mouse. */
 	private pointed = $state(true);
+	/** Whether the screen can be touched, even if a mouse or touchpad is there too. */
+	private touchable = $state(false);
 
 	constructor() {
 		const query = matchMedia('(prefers-color-scheme: dark)');
@@ -83,6 +85,9 @@ class Settings {
 		const fine = matchMedia('(any-pointer: fine)');
 		this.pointed = fine.matches;
 		fine.addEventListener('change', (e) => (this.pointed = e.matches));
+		const coarse = matchMedia('(any-pointer: coarse)');
+		this.touchable = coarse.matches;
+		coarse.addEventListener('change', (e) => (this.touchable = e.matches));
 	}
 
 	async load(): Promise<void> {
@@ -114,6 +119,11 @@ class Settings {
 	get fingerDraws(): boolean {
 		const choice = this.values['ink.touch'];
 		return choice === 'auto' ? !this.values['ink.penSeen'] && !this.pointed : choice;
+	}
+
+	/** Whether buttons should be large enough for a pen or a finger. */
+	get largeButtons(): boolean {
+		return this.touchable || this.values['ink.penSeen'];
 	}
 
 	/** Whether fingers are all there is to point with, as on a phone. */

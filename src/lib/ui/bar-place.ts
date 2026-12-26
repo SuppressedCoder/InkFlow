@@ -4,7 +4,10 @@ export interface BarPlace {
 	y: number;
 }
 
-export const HOME_PLACE: BarPlace = { x: 0.5, y: 1 };
+/** At the top, a hand that holds a pen doesn't cover what it reaches for. */
+export const HOME_PLACE: BarPlace = { x: 0.5, y: 0 };
+/** On a phone, thumbs reach the bottom. */
+export const PHONE_PLACE: BarPlace = { x: 0.5, y: 1 };
 
 /** Room kept free around the toolbar. The buttons along the top of the page are never covered. */
 export const BAR_ROOM = { side: 8, top: 64, bottom: 16 };

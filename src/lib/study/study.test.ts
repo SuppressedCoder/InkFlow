@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Question } from '#lib/ipc.ts';
-import { dayEnd, dayName, dayStart, streak } from './days.ts';
+import { backToday, dayEnd, dayName, dayStart, streak } from './days.ts';
 import { shuffled, splitCard, waitText } from './words.ts';
 
 test('a study day lasts until 4 in the morning', () => {
@@ -39,4 +39,12 @@ test('shuffling keeps every choice', () => {
 	const { choices } = shuffled(question, () => 0);
 	expect(choices).not.toEqual(question.choices);
 	expect(choices.toSorted()).toEqual(question.choices);
+});
+
+test('a card due in minutes comes back even when the study day ends first', () => {
+	const now = new Date(2026, 0, 2, 3, 55);
+	const inMinutes = (n: number) => now.getTime() + n * 60_000;
+	expect(backToday(inMinutes(10), now)).toBe(true);
+	expect(backToday(inMinutes(24 * 60), now)).toBe(false);
+	expect(backToday(inMinutes(600), new Date(2026, 0, 2, 9))).toBe(true);
 });

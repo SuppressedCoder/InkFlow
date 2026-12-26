@@ -44,26 +44,6 @@ test('marked words become a card that can be studied', async ({ app }) => {
 	await expect(panel.getByRole('button', { name: /^Study/ })).toHaveCount(0);
 });
 
-test('a card learned just before the day ends still comes back', async ({ app }) => {
-	const { page } = app;
-	await page.getByRole('button', { name: 'Flashcards' }).click();
-	await page.getByRole('button', { name: 'New card' }).click();
-	await page.keyboard.type('One');
-	await page.keyboard.press('Tab');
-	await page.keyboard.type('Eins');
-	await page.keyboard.press('Control+Enter');
-	await page.keyboard.press('Escape');
-	await page.getByRole('button', { name: 'Study 1 card' }).click();
-	const study = page.getByRole('dialog', { name: 'Study flashcards' });
-	await expect(study).toContainText('One');
-	// On this clock the day is over before the card is due again.
-	await page.clock.setFixedTime(Date.now() - 2 * 24 * 60 * 60 * 1000);
-	await page.keyboard.press('Space');
-	await page.keyboard.press('3');
-	await expect(study.getByRole('button', { name: 'Show answer' })).toBeVisible();
-	await expect(study).toContainText('1 left');
-});
-
 test('cards can be changed, deleted, and brought back', async ({ app }) => {
 	const { page } = app;
 	await page.getByRole('button', { name: 'Flashcards' }).click();

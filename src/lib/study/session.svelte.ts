@@ -1,6 +1,6 @@
 import { call, type Card } from '#lib/ipc.ts';
 import { cards } from './cards.svelte.ts';
-import { dayEnd } from './days.ts';
+import { backToday, dayEnd } from './days.ts';
 import { addTime } from './time.ts';
 import type { CardText } from './words.ts';
 
@@ -8,9 +8,6 @@ export interface Scope {
 	page_id?: string;
 	notebook_id?: string;
 }
-
-/** Whether a card is new or forgotten and comes back within minutes. */
-const learning = (card: Card) => card.state === 1 || card.state === 3;
 
 /** One sitting with the cards that are due. */
 export class Session {
@@ -42,11 +39,13 @@ export class Session {
 	/** Cards being learned come back on time. When only they are left, they come early. */
 	private advance(): void {
 		const now = Date.now();
-		const soon = this.queue.filter(learning).sort((a, b) => a.due - b.due);
+		const learning = this.queue
+			.filter((c) => c.state === 1 || c.state === 3)
+			.sort((a, b) => a.due - b.due);
 		const next =
-			soon.find((c) => c.due <= now) ??
+			learning.find((c) => c.due <= now) ??
 			this.queue.find((c) => c.state === 0 || c.state === 2) ??
-			soon[0] ??
+			learning[0] ??
 			null;
 		this.show(next);
 	}
@@ -67,8 +66,7 @@ export class Session {
 			const after = await cards.review(card.id, rating, elapsed);
 			void addTime(card.page_id, Math.min(elapsed, 60_000));
 			this.given = [...this.given, { card, rating }];
-			// A card being learned stays in this sitting, even when the day ends before it is due.
-			if (learning(after) || after.due < dayEnd()) this.queue = [...this.queue, after];
+			if (backToday(after.due)) this.queue = [...this.queue, after];
 			else this.done++;
 			this.advance();
 		} finally {
