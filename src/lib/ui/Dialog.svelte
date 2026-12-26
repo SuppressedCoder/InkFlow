@@ -1,7 +1,7 @@
 <script lang="ts">
 	import X from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
-	import { dialogIn, dialogOut, isLeaving, showDialog } from './motion.ts';
+	import { closedByPerson, dialogIn, dialogOut, showDialog } from './motion.ts';
 
 	let {
 		title,
@@ -18,7 +18,7 @@
 	{@attach showDialog}
 	in:dialogIn
 	out:dialogOut
-	onclose={(e) => !isLeaving(e.currentTarget) && onclose()}
+	onclose={(e) => closedByPerson(e.currentTarget) && onclose()}
 	onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
 	onkeydown={(e) => e.stopPropagation()}
 >

@@ -19,7 +19,7 @@
 	import MathText from '#lib/math/MathText.svelte';
 	import { call, type Page, type SearchHit } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
-	import { dialogIn, dialogOut, isLeaving, showDialog } from './motion.ts';
+	import { closedByPerson, dialogIn, dialogOut, showDialog } from './motion.ts';
 	import { attempt } from './toast.svelte.ts';
 
 	let {
@@ -182,7 +182,7 @@
 	{@attach showDialog}
 	in:dialogIn
 	out:dialogOut
-	onclose={(e) => !isLeaving(e.currentTarget) && onclose()}
+	onclose={(e) => closedByPerson(e.currentTarget) && onclose()}
 	onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
 	onkeydown={keydown}
 >

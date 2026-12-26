@@ -61,10 +61,11 @@ export function glide(_: Element, { from, to }: { from: DOMRect; to: DOMRect }):
 const leaving = new WeakSet<HTMLDialogElement>();
 
 /**
- * Whether the app has let go of this dialog already. Its `close` event comes late, when another
- * dialog may have taken its place, and must not close that one.
+ * Whether a `close` event is news to the app. It comes late, when the app may have let go of the
+ * dialog for another one already, or opened the same one again, and must not close either.
  */
-export const isLeaving = (dialog: HTMLDialogElement): boolean => leaving.has(dialog);
+export const closedByPerson = (dialog: HTMLDialogElement): boolean =>
+	!leaving.has(dialog) && !dialog.open;
 
 /** Opens a dialog in front of everything, unless it is open. */
 export function showDialog(dialog: HTMLDialogElement): void {
