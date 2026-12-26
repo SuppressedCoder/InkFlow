@@ -154,6 +154,7 @@ export const TOOL_KEYS: [keys: string[], what: string][] = [
 	[['E'], 'Eraser'],
 	[['H'], 'Hand, to move the page'],
 	[['Space'], 'Hand while it is held'],
+	[['Z'], 'Zoom: click to zoom in, Alt+click to zoom out, or drag sideways'],
 	[['Shift', 'G'], 'Add a table'],
 	[['1', '–', '9'], 'A pen by its place in the toolbar'],
 	[['[', ']'], 'Thinner or thicker line'],
@@ -162,6 +163,9 @@ export const TOOL_KEYS: [keys: string[], what: string][] = [
 	[['Ctrl', 'D'], 'Do the last move again'],
 	[['Ctrl', 'U'], 'Snap to anchors, on or off'],
 	[['Ctrl', '⇧', 'A'], 'Select nothing'],
+	[['Ctrl', '+'], 'Zoom in'],
+	[['Ctrl', '-'], 'Zoom out'],
+	[['Ctrl', 'scroll'], 'Zoom at the pointer. A trackpad pinch does too.'],
 	[['Ctrl', '0'], 'Show the whole page'],
 	[['Ctrl', '1'], 'Actual size'],
 	[['Ctrl', 'K'], 'Settings'],
@@ -189,6 +193,7 @@ function toolKey(key: string, { repeat, shiftKey, code }: KeyboardEvent): boolea
 	else if (key === 'n') tools.pickKind('pencil');
 	else if (key === 'e') tools.current = 'eraser';
 	else if (key === 'h') tools.current = 'pan';
+	else if (key === 'z') tools.current = 'zoom';
 	else if (number >= 1 && number <= tools.pens.length) tools.pickPen(number - 1);
 	else return false;
 	return true;

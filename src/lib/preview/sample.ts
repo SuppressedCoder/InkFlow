@@ -99,6 +99,7 @@ const START = `Everything here is the real app: write, draw, search, and move th
 - Select a drawing and press Size to type its exact width, height, place, turn, or line thickness. Pull a side to stretch it.
 - Press Shift+G to add a table. Tab goes to the next cell, and the lines between columns can be dragged.
 - Switch tools with one key: V for Select, V again for Lasso, B for your next pen, T to type. They match Illustrator's where they can, and Settings has the full list.
+- Press Z and click to zoom in, or Alt+click to zoom out. Ctrl and the mouse wheel zoom too, and Ctrl+1 goes back to 100%.
 - Click any empty spot and type. Math such as y = x^2 - 3 turns into an equation.
 - Press Ctrl+F and search for a word, even one inside your PDF.
 - Open the Biology notebook and press Flashcards or Ask Claude.

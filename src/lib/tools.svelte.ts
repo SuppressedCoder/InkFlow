@@ -1,6 +1,6 @@
 import { settings, type PenPreset } from './settings.svelte.ts';
 
-export type ToolName = 'select' | 'text' | 'ink' | 'curve' | 'path' | 'eraser' | 'lasso' | 'pan';
+export type ToolName = 'select' | 'text' | 'ink' | 'curve' | 'path' | 'eraser' | 'lasso' | 'pan' | 'zoom';
 
 const STARTER_PENS: PenPreset[] = [
 	{ tool: 'pen', color: '#1c2230', width: 2.4 },

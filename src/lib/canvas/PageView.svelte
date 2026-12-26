@@ -197,6 +197,14 @@
 	const outline = ({ x, y, w, h }: Rect) =>
 		`width:${w + 12}px;height:${h + 12}px;transform:translate(${x - 6}px,${y - 6}px)`;
 
+	/** With Alt held, the Zoom tool zooms out. */
+	let altHeld = $state(false);
+	function watchAlt(e: KeyboardEvent) {
+		altHeld = e.altKey;
+		// On Windows, Alt alone would move the focus to the window's menu.
+		if (e.key === 'Alt' && tools.current === 'zoom') e.preventDefault();
+	}
+
 	const cursor = $derived(controller ? controller.effectiveTool : 'text');
 	const created = $derived(
 		new Date(page.created_at).toLocaleDateString(undefined, {
@@ -212,10 +220,12 @@
 	};
 </script>
 
+<svelte:window onkeydown={watchAlt} onkeyup={watchAlt} onblur={() => (altHeld = false)} />
+
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <div
 	class="page {page.template}"
-	data-cursor={cursor}
+	data-cursor={cursor === 'zoom' && altHeld ? 'zoom-out' : cursor}
 	data-snap={controller?.snap?.does}
 	role="application"
 	aria-label="Page canvas"
@@ -353,6 +363,12 @@
 	}
 	.page[data-cursor='eraser'] {
 		cursor: none;
+	}
+	.page[data-cursor='zoom'] {
+		cursor: zoom-in;
+	}
+	.page[data-cursor='zoom-out'] {
+		cursor: zoom-out;
 	}
 	.page[data-cursor='pan'] {
 		cursor: grab;
