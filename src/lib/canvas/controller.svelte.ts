@@ -6,7 +6,7 @@ import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table
 import { settings } from '#lib/settings.svelte.ts';
 import { coveredBy, HOME_PLACE } from '#lib/ui/bar-place.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
-import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
+import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
 import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
@@ -65,6 +65,7 @@ type Gesture =
 	| { kind: 'marquee'; from: Point }
 	| { kind: 'resize'; from: Point; box: Rect; side: Side }
 	| { kind: 'pan'; last: Point }
+	| { kind: 'zoom'; from: Point; start: Camera; moved: boolean }
 	| { kind: 'click'; from: Point; start: PointerEvent };
 
 /** Which questions show their clean copy, for when a page is opened again. */
@@ -352,6 +353,11 @@ export class PageController {
 		this.setCamera(zoomAt(this.camera, { x: this.width / 2, y: this.height / 2 }, zoom));
 	}
 
+	/** One click with the Zoom tool, at a point of the screen that stays where it is. */
+	private zoomStep(at: Point, out: boolean): void {
+		this.setCamera(zoomAt(this.camera, at, zoomStop(this.camera.z, out)));
+	}
+
 	/** Shows everything on the page at once. */
 	fitAll(): void {
 		const all = this.scene.extent;
@@ -502,12 +508,17 @@ export class PageController {
 			this.editing = null;
 			(document.activeElement as HTMLElement | null)?.blur();
 		}
-		if (this.curve && tool !== 'curve' && tool !== 'pan') this.finishCurve();
-		if (this.pen.path && tool !== 'path' && tool !== 'pan') this.finishPath();
+		const looking = tool === 'pan' || tool === 'zoom';
+		if (this.curve && tool !== 'curve' && !looking) this.finishCurve();
+		if (this.pen.path && tool !== 'path' && !looking) this.finishPath();
 		if (e.cancelable) e.preventDefault();
 		window.getSelection()?.removeAllRanges();
 		this.capture(e);
 
+		if (tool === 'zoom') {
+			this.gesture = { kind: 'zoom', from: this.local(e), start: this.camera, moved: false };
+			return;
+		}
 		if (this.grab(e, tool, at)) return;
 		if (this.selection.size > 0 && !(tool === 'select' && e.shiftKey)) this.select([]);
 		switch (tool) {
@@ -661,6 +672,14 @@ export class PageController {
 				}
 				break;
 			}
+			case 'zoom': {
+				const by = this.local(e).x - gesture.from.x;
+				gesture.moved ||= Math.abs(by) >= TAP_DISTANCE;
+				if (!gesture.moved) break;
+				// Twice as large for every 120 pixels to the right, around where the drag began.
+				this.setCamera(zoomAt(gesture.start, gesture.from, gesture.start.z * 2 ** (by / 120)));
+				break;
+			}
 			case 'pan': {
 				const now = this.local(e);
 				this.setCamera(pan(this.camera, now.x - gesture.last.x, now.y - gesture.last.y));
@@ -718,6 +737,9 @@ export class PageController {
 				break;
 			case 'resize':
 				this.commitShift();
+				break;
+			case 'zoom':
+				if (!gesture.moved) this.zoomStep(gesture.from, e.altKey);
 				break;
 			case 'click':
 				if (distance(gesture.from, this.local(e)) < TAP_DISTANCE) this.clickText(e);
@@ -817,6 +839,7 @@ export class PageController {
 		if (!at || (e.target as Element).closest('[data-ui]')) return;
 		if (distance(at, { x: e.clientX, y: e.clientY }) >= 12) return;
 		if (this.cropping) return this.finishCrop();
+		if (tools.current === 'zoom') return this.zoomStep(this.local(e), e.altKey);
 		if (tools.current === 'select') return this.selectAt(this.at(e));
 		if (tools.current === 'curve') {
 			if (this.pressCurve(this.at(e), 18 / this.camera.z) === false) this.clickKnot();
