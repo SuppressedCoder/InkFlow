@@ -1,0 +1,129 @@
+name: Checks
+
+# The one large pull request from `latest` into `main` shows the checks of the push to
+# `latest`, so it doesn't run them a second time.
+on:
+  pull_request:
+    branches: [latest]
+  push:
+    branches: [latest, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    name: UI types, tests, and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  core:
+    name: Rust format, lints, and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      INKFLOW_TEST_POSTGRES: host=localhost user=postgres password=test
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      # The app window needs WebKit on Linux, so it is checked by the Windows build instead.
+      - run: cargo clippy --workspace --exclude inkflow --all-targets --locked -- -D warnings
+      # The preview needs the core to build for the browser too.
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check -p web-preview --target wasm32-unknown-unknown --locked
+      # Sync is tested on a real database, because its rules about who may read what live there.
+      - run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "alter role postgres password 'test'"
+      - run: cargo test --workspace --exclude inkflow --locked -- --include-ignored
+
+  behavior:
+    name: UI behavior in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      INKFLOW_TEST_POSTGRES: host=localhost user=postgres password=test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p dev-bridge -p dev-cloud --locked
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Sync is tested on a real database, because its rules about who may read what live there.
+      - run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "alter role postgres password 'test'"
+      - run: npm run test:ui
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ui-test-results
+          path: test-results
+          retention-days: 7
+
+  web:
+    name: Web app in Chrome, Safari, and Firefox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      INKFLOW_TEST_POSTGRES: host=localhost user=postgres password=test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: npm ci
+      - run: cargo build -p dev-cloud --locked
+      - run: node scripts/build-web.mjs
+      - run: npx playwright install --with-deps chromium webkit firefox
+      - run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "alter role postgres password 'test'"
+      - run: npm run test:web
+      # What was on the page, for whoever only has the log.
+      - run: find test-results -name error-context.md -exec sed '/^# Test source/,$d' {} +
+        if: failure()
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: web-test-results
+          path: test-results
+          retention-days: 7
+      # `main` is the InkFlow to use, and `latest` has an address of its own for trying changes.
+      - name: Publish to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NAME: ${{ github.ref == 'refs/heads/main' && 'inkflow' || 'inkflow-latest' }}
+          ONLY_CHECK: ${{ github.event_name != 'push' }}
+        run: |
+          if [ "$ONLY_CHECK" = true ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            npx --yes wrangler@4.177.0 deploy --name "$NAME" --dry-run
+          else
+            npx --yes wrangler@4.177.0 deploy --name "$NAME"
+          fi

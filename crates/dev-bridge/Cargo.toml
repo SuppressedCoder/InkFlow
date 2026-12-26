@@ -1,0 +1,19 @@
+[package]
+name = "dev-bridge"
+description = "Serves inkflow-core over local HTTP so the UI can be developed and tested in a browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = "0.8"
+inkflow-ai.workspace = true
+inkflow-core.workspace = true
+inkflow-mcp.workspace = true
+inkflow-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio-stream = "0.1"
+tokio = { workspace = true, features = ["net"] }
+tower-http = { version = "0.6", features = ["cors"] }

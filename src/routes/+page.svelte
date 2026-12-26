@@ -1,0 +1,646 @@
+<script lang="ts">
+	import PanelLeft from '@lucide/svelte/icons/panel-left-open';
+	import Cards from '@lucide/svelte/icons/gallery-vertical-end';
+	import FilePlus from '@lucide/svelte/icons/file-plus-2';
+	import MessageCircle from '@lucide/svelte/icons/message-circle-question-mark';
+	import ImagePlus from '@lucide/svelte/icons/image-plus';
+	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
+	import Moon from '@lucide/svelte/icons/moon';
+	import Search from '@lucide/svelte/icons/search';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import CloudOff from '@lucide/svelte/icons/cloud-off';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import Table from '@lucide/svelte/icons/table';
+	import Sun from '@lucide/svelte/icons/sun';
+	import Trash from '@lucide/svelte/icons/trash-2';
+	import { untrack } from 'svelte';
+	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import { claudeApp } from '#lib/claude/app.svelte.ts';
+	import PageView from '#lib/canvas/PageView.svelte';
+	import { call, web, type Quiz } from '#lib/ipc.ts';
+	import { library } from '#lib/library.svelte.ts';
+	import { ACCEPT, importFiles } from '#lib/import-files.ts';
+	import Rail from '#lib/rail/Rail.svelte';
+	import { settings } from '#lib/settings.svelte.ts';
+	import PenTest from '#lib/ui/PenTest.svelte';
+	import { cards, markedText } from '#lib/study/cards.svelte.ts';
+	import type { Scope } from '#lib/study/session.svelte.ts';
+	import { trackTime } from '#lib/study/time.ts';
+	import Finder, { type Command } from '#lib/ui/Finder.svelte';
+	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
+	import type { Side } from '#lib/ui/SidePanel.svelte';
+	import { canvasKey, copySelection, pasteObjects, pasteTable, typing } from '#lib/ui/shortcuts.ts';
+	import { makeRoomForKeyboard } from '#lib/ui/keyboard.ts';
+	import { sync } from '#lib/sync.svelte.ts';
+	import Elsewhere from '#lib/web/Elsewhere.svelte';
+	import LinkCode from '#lib/web/LinkCode.svelte';
+	import { link } from '#lib/web/link.svelte.ts';
+	import { install } from '#lib/web/install.svelte.ts';
+	import { tab } from '#lib/web/tab.svelte.ts';
+	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
+	import { attempt } from '#lib/ui/toast.svelte.ts';
+	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
+	import Toasts from '#lib/ui/Toasts.svelte';
+	import Toolbar from '#lib/ui/Toolbar.svelte';
+	import TrashDialog from '#lib/ui/TrashDialog.svelte';
+
+	let controller = $state.raw<PageController | null>(null);
+	/** The page that was just made, so its title is ready to type. */
+	let fresh = $state<string | null>(null);
+	let problem = $state<string | null>(null);
+	let testing = $state(false);
+	let dialog = $state<'trash' | 'settings' | 'finder' | null>(null);
+	let side = $state<Side | null>(null);
+	/** Marked text on its way to the flashcards panel. */
+	let seed = $state.raw<ReturnType<typeof markedText>>(null);
+	let studying = $state.raw<Scope | null>(null);
+	let quiz = $state.raw<Quiz | null>(null);
+	let windowWidth = $state(innerWidth);
+	let windowHeight = $state(innerHeight);
+	/** Too narrow for the sidebar to sit beside the page, so it slides over it. */
+	const narrow = $derived(windowWidth < 760 || (settings.touchOnly && windowHeight < 480));
+	/** Held upright, a tablet has room beside the page for the sidebar or a panel, not both. */
+	const crowded = $derived(windowWidth < 1080 && !!side && !!library.page && !library.dashboard);
+	let drawer = $state(false);
+	const rail = $derived(narrow ? drawer : settings.get('ui.rail') && !crowded);
+	function showRail(show: boolean) {
+		if (narrow) drawer = show;
+		else {
+			if (show && crowded) side = null;
+			settings.set('ui.rail', show);
+		}
+	}
+	$effect(() => {
+		// Choosing a page, the study page, or a panel is what the drawer was opened for.
+		void [library.pageId, library.dashboard, side];
+		drawer = false;
+	});
+	$effect(() => makeRoomForKeyboard());
+	const fullWindow = $derived(!!studying || !!quiz);
+	const claude = $derived(settings.get('ai.on'));
+	const close = () => (dialog = null);
+	/** An object to show once its page is open. */
+	let goal = $state.raw<{ page: string; object: string } | null>(null);
+
+	$effect(() => {
+		if (!goal || controller?.pageId !== goal.page || controller.width === 0) return;
+		const { object } = goal;
+		const target = controller;
+		goal = null;
+		untrack(() => target.reveal(object, true));
+	});
+
+	$effect(() => {
+		const id = controller?.pageId;
+		if (id && !fullWindow) return trackTime(id);
+	});
+
+	/** Leaves whatever is on top of the notes and shows a page, or something on it. */
+	function openAt(page: string, object: string | null) {
+		studying = null;
+		quiz = null;
+		library.open(page);
+		if (object) goal = { page, object };
+	}
+
+	const flipTheme = () => settings.set('theme', settings.dark ? 'light' : 'dark');
+	const commands = $derived<Command[]>([
+		{ label: 'New page', icon: FilePlus, keys: 'Ctrl+N', run: () => attempt(newPage()) },
+		{ label: 'New notebook', icon: NotebookPen, run: () => attempt(library.addNotebook('New notebook', 'slate')) },
+		...(claude
+			? [{ label: 'Ask Claude', icon: MessageCircle, keys: 'Ctrl+J', run: () => (side = 'claude') }]
+			: []),
+		{ label: 'Study', icon: Cards, run: () => (library.dashboard = true) },
+		{ label: 'Flashcards for this page', icon: Cards, keys: 'Ctrl+Shift+K', run: newCard },
+		...(claude && library.page
+			? [{ label: 'Make practice questions', icon: ListChecks, run: () => (side = 'practice') }]
+			: []),
+		{ label: 'Add a table', icon: Table, keys: 'B', run: () => controller?.insertTable(3, 3) },
+		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
+		{
+			label: rail ? 'Hide the sidebar' : 'Show the sidebar',
+			icon: PanelLeft,
+			keys: 'Ctrl+\\',
+			run: () => showRail(!rail)
+		},
+		{
+			label: settings.dark ? 'Switch to light' : 'Switch to dark',
+			icon: settings.dark ? Sun : Moon,
+			run: flipTheme
+		},
+		{ label: 'Settings', icon: SettingsIcon, keys: 'Ctrl+K', run: () => (dialog = 'settings') },
+		{ label: 'Trash', icon: Trash, run: () => (dialog = 'trash') }
+	]);
+
+	const ready = settings.load().then(() => library.load());
+	attempt(ready.then(() => cards.refresh()));
+	attempt(claudeApp.load());
+	attempt(ready.then(() => sync.start()));
+
+	/** Shows what the Claude app added while the person was over there. */
+	let outside = call('outside_changes', {});
+	async function catchUp() {
+		sync.soon();
+		const before = outside;
+		outside = call('outside_changes', {});
+		if ((await before) === (await outside)) return;
+		await Promise.all([library.reload(), cards.reload(), claudeApp.load()]);
+	}
+	attempt(updates.start());
+	if (web) install.start();
+	attempt(saveBeforeClosing());
+
+	async function newPage(section = library.sectionId, parent?: string) {
+		if (!section) return;
+		const page = await library.addPage(section, parent);
+		fresh = page.id;
+		library.open(page.id);
+	}
+
+	/** Opens the flashcards panel, with a new card if some text is marked. */
+	function newCard() {
+		if (library.dashboard) return;
+		seed = markedText();
+		// Typing meant for the card must not replace the marked words while the panel loads.
+		if (seed) (document.activeElement as HTMLElement | null)?.blur();
+		side = 'cards';
+	}
+
+	function keydown(e: KeyboardEvent) {
+		if (dialog || fullWindow) return;
+		const mod = e.ctrlKey || e.metaKey;
+		const key = e.key.toLowerCase();
+		if (mod && key === 'n') attempt(newPage());
+		else if (mod && e.shiftKey && key === 'k') newCard();
+		else if (mod && key === 'f') dialog = 'finder';
+		else if (mod && key === 'j' && claude) side = side === 'claude' ? null : 'claude';
+		else if (mod && (key === 'k' || key === ',')) dialog = 'settings';
+		else if (mod && key === '\\') showRail(!rail);
+		else if (!(controller && onCanvas(e.target) && canvasKey(e, controller))) return;
+		e.preventDefault();
+		e.stopPropagation();
+	}
+	/** Keys pressed while the rail, a menu, or the toolbar's handle has the focus belong to it. */
+	const onCanvas = (target: EventTarget | null) =>
+		!(target as Element | null)?.closest?.('nav, .menu, .panel, .mover');
+
+	/** The page that copying, cutting, and pasting are about, if it is what is in front. */
+	const clipboardPage = (e: ClipboardEvent) =>
+		!dialog && !fullWindow && onCanvas(e.target) ? controller : null;
+
+	function copy(e: ClipboardEvent, cut: boolean) {
+		const page = clipboardPage(e);
+		if (page) copySelection(e, page, cut);
+	}
+
+	function paste(e: ClipboardEvent) {
+		if (!clipboardPage(e) || !controller || typing(e.target) || !e.clipboardData) return;
+		const files = [...e.clipboardData.files];
+		const text = e.clipboardData.getData('text/plain').trim();
+		if (pasteObjects(e.clipboardData, controller)) e.preventDefault();
+		// Office apps put a picture of copied text next to the text, which is worth more.
+		else if (files.length > 0 && !text) add(files);
+		else if (text && pasteTable(e.clipboardData.getData('text/html'), controller)) e.preventDefault();
+		else if (text) controller.insertText(text);
+	}
+
+	let picker = $state<HTMLInputElement>();
+	let dropping = $state(false);
+
+	function add(files: File[], at?: { clientX: number; clientY: number }) {
+		if (!controller || files.length === 0) return;
+		attempt(importFiles(files, controller, at && controller.at(at)));
+	}
+	const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
+</script>
+
+<svelte:window
+	bind:innerWidth={windowWidth}
+	bind:innerHeight={windowHeight}
+	onfocus={() => attempt(ready.then(catchUp))}
+	onkeydowncapture={keydown}
+	onkeyup={(e) => e.key === ' ' && controller?.holdSpace(false)}
+	onblur={() => controller?.holdSpace(false)}
+	oncopy={(e) => copy(e, false)}
+	oncut={(e) => copy(e, true)}
+	onpaste={paste}
+	ondragover={(e) => hasFiles(e) && e.preventDefault()}
+	ondrop={(e) => hasFiles(e) && e.preventDefault()}
+/>
+
+{#await ready then}
+	<div class="app">
+		{#if rail}
+			{#if narrow}
+				<button class="shade" aria-label="Hide the sidebar" in:fadeIn|global out:fadeOut|global onclick={() => showRail(false)}></button>
+			{/if}
+			<Rail onhide={() => showRail(false)} onnewpage={(section, parent) => attempt(newPage(section, parent))}>
+				{#snippet top()}
+					<button class="new" onclick={() => attempt(newPage())} disabled={!library.sectionId}>
+						<FilePlus size={16} /> New page
+					</button>
+					<button
+						class="icon"
+						title="Search (Ctrl+F)"
+						aria-label="Search"
+						onclick={() => (dialog = 'finder')}><Search size={17} /></button
+					>
+				{/snippet}
+				{#snippet study()}
+					<button
+						class={['study', { current: library.dashboard }]}
+						title="What to study today"
+						onclick={() => (library.dashboard = true)}
+					>
+						<Cards size={16} /> Study
+						{#if cards.due > 0}<span aria-label="{cards.due} due">{cards.due}</span>{/if}
+					</button>
+				{/snippet}
+				{#snippet foot()}
+					<button
+						class="icon"
+						title="Settings (Ctrl+K)"
+						aria-label="Settings"
+						onclick={() => (dialog = 'settings')}><SettingsIcon size={17} /></button
+					>
+					<button
+						class="icon"
+						title="Trash"
+						aria-label="Trash"
+						onclick={() => (dialog = 'trash')}><Trash size={17} /></button
+					>
+					<button
+						class="icon"
+						title={settings.dark ? 'Switch to light' : 'Switch to dark'}
+						aria-label={settings.dark ? 'Switch to light' : 'Switch to dark'}
+						onclick={flipTheme}
+					>
+						{#if settings.dark}<Sun size={17} />{:else}<Moon size={17} />{/if}
+					</button>
+					{#if sync.status?.email && sync.status.problem}
+						<button
+							class="icon"
+							title="Not synced. {sync.status.problem}"
+							aria-label="Not synced"
+							onclick={() => (dialog = 'settings')}><CloudOff size={17} /></button
+						>
+					{/if}
+					{#if updates.ready}
+						<button
+							class="update"
+							title={`Restart to install InkFlow ${updates.ready}`}
+							onclick={() => attempt(updates.restart())}>Restart to update</button
+						>
+					{/if}
+				{/snippet}
+			</Rail>
+		{/if}
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<main
+			class={{ dropping }}
+			ondragover={(e) => {
+				if (!hasFiles(e)) return;
+				e.preventDefault();
+				dropping = !!controller;
+			}}
+			ondragleave={(e) => {
+				if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dropping = false;
+			}}
+			ondrop={(e) => {
+				if (!hasFiles(e)) return;
+				e.preventDefault();
+				dropping = false;
+				add([...(e.dataTransfer?.files ?? [])], e);
+			}}
+		>
+			{#key library.dashboard ? null : library.pageId}
+				{#if library.dashboard}
+					{#await import('#lib/study/Dashboard.svelte') then { default: Dashboard }}
+						<Dashboard onstudy={(scope) => (studying = scope)} onquiz={(q) => (quiz = q)} />
+					{/await}
+				{:else if library.page}
+					<PageView
+						page={library.page}
+						naming={library.pageId === fresh}
+						bind:opened={controller}
+						onrename={(id, title) => attempt(library.patch('page', id, { title }))}
+						onerror={(message) => (problem = message)}
+					/>
+				{:else}
+					<div class="empty">
+						{#if library.section}
+							<p>This section has no pages yet.</p>
+							<button class="new" onclick={() => attempt(newPage())}>
+								<FilePlus size={16} /> New page
+							</button>
+						{:else}
+							<p>Choose a section on the left, or add one, to start writing.</p>
+						{/if}
+					</div>
+				{/if}
+			{/key}
+			{#if !rail}
+				<button
+					class="icon show-rail"
+					title="Show the sidebar (Ctrl+\)"
+					aria-label="Show the sidebar"
+					onclick={() => showRail(true)}><PanelLeft size={18} /></button
+				>
+			{/if}
+			{#if library.page && !library.dashboard}<Toolbar {controller} oninsert={() => picker?.click()} />{/if}
+			{#if !side && library.page && !library.dashboard}
+				<div class={["sides", { away: controller?.typesOnScreen }]}>
+					{#if claude}
+						<button aria-label="Ask Claude" title="Ask Claude (Ctrl+J)" onclick={() => (side = 'claude')}>
+							<MessageCircle size={17} /> <span>Ask Claude</span>
+						</button>
+					{/if}
+					<button aria-label="Flashcards" title="Flashcards (Ctrl+Shift+K)" onclick={newCard}>
+						<Cards size={17} /> <span>Flashcards</span>
+					</button>
+					{#if claude}
+						<button aria-label="Practice" title="Questions like on an AP exam" onclick={() => (side = 'practice')}>
+							<ListChecks size={17} /> <span>Practice</span>
+						</button>
+					{/if}
+				</div>
+			{/if}
+			{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
+			{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+		</main>
+		{#if library.dashboard || !library.page}
+			<!-- The panels are about a page. -->
+		{:else if claude && side === 'claude'}
+			{#await import('#lib/claude/Panel.svelte') then { default: Panel }}
+				<Panel page={library.page} {controller} bind:side />
+			{/await}
+		{:else if claude && side === 'quizzes'}
+			{#await import('#lib/study/QuizPanel.svelte') then { default: QuizPanel }}
+				<QuizPanel page={library.page} {controller} bind:side onquiz={(q) => (quiz = q)} />
+			{/await}
+		{:else if claude && side === 'practice'}
+			{#await import('#lib/practice/PracticePanel.svelte') then { default: PracticePanel }}
+				<PracticePanel page={library.page} {controller} bind:side />
+			{/await}
+		{:else if side === 'cards'}
+			{#await import('#lib/study/Panel.svelte') then { default: Panel }}
+				<Panel
+					page={library.page}
+					{controller}
+					bind:side
+					bind:seed
+					onstudy={(page_id) => (studying = { page_id })}
+				/>
+			{/await}
+		{/if}
+	</div>
+	{#if studying}
+		{#await import('#lib/study/Review.svelte') then { default: Review }}
+			<Review
+				scope={studying}
+				onclose={() => (studying = null)}
+				onopen={openAt}
+			/>
+		{/await}
+	{:else if quiz}
+		{#await import('#lib/study/Quiz.svelte') then { default: QuizStage }}
+			<QuizStage {quiz} onclose={() => (quiz = null)} onopen={openAt} />
+		{/await}
+	{/if}
+	<input
+		bind:this={picker}
+		type="file"
+		multiple
+		accept={ACCEPT}
+		hidden
+		onchange={(e) => {
+			add([...(e.currentTarget.files ?? [])]);
+			e.currentTarget.value = '';
+		}}
+	/>
+	{#if dialog === 'trash'}
+		<TrashDialog onclose={close} />
+	{:else if dialog === 'settings'}
+		<SettingsDialog
+			onclose={close}
+			onpentest={() => {
+				close();
+				testing = true;
+			}}
+		/>
+	{:else if dialog === 'finder'}
+		<Finder
+			{commands}
+			onclose={close}
+			onopen={(page, object) => {
+				library.open(page);
+				if (object) goal = { page, object };
+			}}
+		/>
+	{/if}
+	<Toasts />
+	{#if link.code}<LinkCode code={link.code} />{/if}
+	{#if tab.elsewhere}<Elsewhere />{/if}
+{:catch error}
+	<p class="problem" role="alert">InkFlow couldn’t open your library. {error.message}</p>
+{/await}
+
+<style>
+	main.dropping::after {
+		content: 'Drop to add to this page';
+		position: absolute;
+		z-index: 20;
+		inset: 10px;
+		display: grid;
+		place-items: center;
+		border: 2px solid var(--accent);
+		border-radius: 14px;
+		background: var(--accent-soft);
+		color: var(--accent);
+		font-size: 17px;
+		font-weight: 650;
+		pointer-events: none;
+		animation: fade-in 120ms;
+	}
+	.app {
+		position: relative;
+		display: flex;
+		height: 100%;
+		/* Not hidden, as a field that gets the focus in a panel on its way in would scroll the app. */
+		overflow: clip;
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+			env(safe-area-inset-left);
+		background: var(--paper);
+	}
+	.shade {
+		position: absolute;
+		z-index: 11;
+		inset: 0;
+		background: rgb(0 0 0 / 0.25);
+	}
+	.shade + :global(nav) {
+		position: absolute;
+		z-index: 12;
+		max-width: calc(100% - 48px);
+		box-shadow: var(--shadow);
+	}
+	main {
+		container-type: inline-size;
+		position: relative;
+		flex: 1;
+		min-width: 0;
+	}
+	.new {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		gap: 8px;
+		height: 32px;
+		padding: 0 10px;
+		border-radius: 8px;
+		font-weight: 550;
+	}
+	.study {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: calc(100% - 16px);
+		height: 32px;
+		margin: 0 8px 4px;
+		padding: 0 10px;
+		border-radius: 8px;
+		font-weight: 550;
+	}
+	.study:hover {
+		background: var(--hover);
+	}
+	.study.current {
+		background: var(--accent-soft);
+		color: var(--accent);
+	}
+	.study span {
+		margin-left: auto;
+		color: var(--ink-soft);
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
+	.new:hover:not(:disabled) {
+		background: var(--hover);
+	}
+	.new:disabled {
+		opacity: 0.4;
+	}
+	.icon {
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		border-radius: 8px;
+		color: var(--ink-soft);
+	}
+	.icon:hover {
+		background: var(--hover);
+		color: var(--ink);
+	}
+	.update {
+		height: 28px;
+		margin: 2px 4px 2px auto;
+		padding: 0 11px;
+		border-radius: 8px;
+		background: var(--accent);
+		color: var(--on-accent);
+		font-size: 13px;
+		font-weight: 550;
+	}
+	.show-rail {
+		position: absolute;
+		top: 10px;
+		left: 10px;
+	}
+	.sides {
+		position: absolute;
+		top: 10px;
+		right: 12px;
+		display: flex;
+		gap: 2px;
+		padding: 2px;
+		border-radius: 10px;
+		background: var(--raised);
+		box-shadow: var(--shadow);
+	}
+	.sides button {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		height: 30px;
+		padding: 0 11px;
+		border-radius: 8px;
+		font-weight: 550;
+	}
+	.sides button:hover {
+		background: var(--hover);
+	}
+	@media (pointer: coarse) {
+		.icon {
+			width: 44px;
+			height: 44px;
+		}
+		.new,
+		.study,
+		.sides button {
+			height: 44px;
+		}
+	}
+	/* The bar at the top of a phone: pictures only, so every button fits a finger. */
+	@container (max-width: 560px) {
+		.show-rail {
+			top: 4px;
+			left: 4px;
+			width: 44px;
+			height: 44px;
+		}
+		.sides {
+			top: 4px;
+			right: 4px;
+			padding: 0;
+			background: none;
+			box-shadow: none;
+		}
+		.sides button {
+			justify-content: center;
+			width: 44px;
+			height: 44px;
+			padding: 0;
+			color: var(--ink-soft);
+		}
+		.sides span,
+		.sides.away {
+			display: none;
+		}
+	}
+	.empty {
+		display: grid;
+		place-content: center;
+		justify-items: center;
+		gap: 8px;
+		height: 100%;
+		color: var(--ink-soft);
+	}
+	.empty .new {
+		flex: none;
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+	.problem {
+		position: absolute;
+		z-index: 20;
+		top: 12px;
+		left: 50%;
+		margin: 0;
+		padding: 8px 14px;
+		border-radius: 10px;
+		background: var(--danger);
+		color: var(--paper);
+		transform: translateX(-50%);
+	}
+</style>

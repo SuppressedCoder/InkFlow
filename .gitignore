@@ -39,6 +39,7 @@ build/Release
 
 # Dependency directories
 node_modules/
+
 jspm_packages/
 
 # Snowpack dependency directory (https://snowpack.dev/)
@@ -155,3 +156,23 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Rust and Tauri
+target/
+src-tauri/gen/
+
+# App build output
+build/
+build-preview/
+build-web/
+.wrangler/
+static/pdfjs/
+test-results/
+playwright-report/
+
+# Local data and signing keys
+*.db
+*.db-*
+*.key
+.dev-data/
+/release-key.json

@@ -1,0 +1,66 @@
+name: Windows installer
+
+# Builds an installer to try on a Surface or other Windows PC. Download it from the
+# run's "Artifacts" section. It runs only when work lands on `latest`, because
+# Windows minutes count double on private repositories.
+on:
+  push:
+    branches: [latest]
+    paths-ignore: ['**.md', 'docs/**', 'design/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer
+  # A finished installer is worth more than the newest one, so let each build end.
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Windows installer
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: cargo test -p inkflow --lib --locked
+      - run: npm run tauri build -- --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InkFlow-Windows
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14
+      # The plan's limit is 150 MB. This is the figure Task Manager shows, added up over
+      # the app and its web view, with a new library open and no graphics card.
+      - name: Measure memory
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $app = Start-Process target/release/InkFlow.exe -PassThru
+          Start-Sleep 45
+          if ($app.HasExited) { throw "InkFlow closed by itself with code $($app.ExitCode)" }
+          $all = Get-CimInstance Win32_Process
+          $ids = @($app.Id)
+          do {
+            $before = $ids.Count
+            $ids += @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | ForEach-Object ProcessId)
+          } while ($ids.Count -gt $before)
+          $rows = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -in $ids }
+          $out = @('| Process | Private MB |', '| --- | --- |')
+          foreach ($row in $rows) {
+            $line = ($all | Where-Object ProcessId -eq $row.IDProcess).CommandLine
+            $type = if ($line -match '--type=(\S+)') { " ($($Matches[1]))" } else { '' }
+            $out += "| $($row.Name)$type | $([math]::Round($row.WorkingSetPrivate / 1MB, 1)) |"
+          }
+          $total = ($rows | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+          $out += "| **Total** | **$([math]::Round($total, 1))** |"
+          $out | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          Stop-Process -Id $app.Id

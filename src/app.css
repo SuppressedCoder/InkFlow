@@ -1,0 +1,217 @@
+:root {
+	color-scheme: light;
+	--paper: #faf8f5;
+	--rail: #f1eeea;
+	--raised: #ffffff;
+	--ink: #1c2230;
+	--ink-soft: #5b6272;
+	--ink-faint: #868c9a;
+	--line: #dedad3;
+	--hover: rgb(28 34 48 / 0.06);
+	--pressed: rgb(28 34 48 / 0.11);
+	--accent: #2459e0;
+	--accent-soft: rgb(36 89 224 / 0.12);
+	--on-accent: #ffffff;
+	--danger: #b3261e;
+	--right: #237a37;
+	--grid: rgb(28 34 48 / 0.13);
+	--shadow: 0 1px 2px rgb(28 34 48 / 0.1), 0 6px 20px rgb(28 34 48 / 0.12);
+	--ease: cubic-bezier(0.2, 0, 0, 1);
+	--font: 'Inter Variable', system-ui, sans-serif;
+	--mono: ui-monospace, 'Cascadia Code', 'SF Mono', monospace;
+
+	--tab-blue: #4a78e0;
+	--tab-teal: #2f9a98;
+	--tab-amber: #d99a1c;
+	--tab-rose: #d65d7e;
+	--tab-violet: #8565d6;
+	--tab-green: #4f9d58;
+	--tab-orange: #df7a33;
+	--tab-sky: #4aa3d1;
+	--tab-plum: #a3538f;
+	--tab-olive: #8a8f35;
+	--tab-brick: #b5533f;
+	--tab-slate: #6f7789;
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--paper: #14171e;
+	--rail: #1a1e27;
+	--raised: #232834;
+	--ink: #eceae6;
+	--ink-soft: #a6abb8;
+	--ink-faint: #7a8091;
+	--line: #2f3542;
+	--hover: rgb(236 234 230 / 0.07);
+	--pressed: rgb(236 234 230 / 0.13);
+	--accent: #7ea2ff;
+	--accent-soft: rgb(126 162 255 / 0.18);
+	--on-accent: #10131a;
+	--danger: #ff8a80;
+	--right: #7bc484;
+	--grid: rgb(236 234 230 / 0.12);
+	--shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.4);
+
+	--tab-blue: #7ea2ff;
+	--tab-teal: #55c0bc;
+	--tab-amber: #eebb52;
+	--tab-rose: #ee86a3;
+	--tab-violet: #aa8ff0;
+	--tab-green: #7bc484;
+	--tab-orange: #f39d62;
+	--tab-sky: #7cc6ee;
+	--tab-plum: #ca80b8;
+	--tab-olive: #b7bc60;
+	--tab-brick: #dc8270;
+	--tab-slate: #9aa2b4;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
+	overscroll-behavior: none;
+}
+
+/* What an on-screen keyboard leaves free, where the browser doesn't shrink the page itself. */
+body {
+	height: var(--free-height, 100%);
+}
+
+body {
+	background: var(--paper);
+	color: var(--ink);
+	font: 400 14px/1.45 var(--font);
+	-webkit-font-smoothing: antialiased;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+	touch-action: manipulation;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	border: 0;
+	background: none;
+	padding: 0;
+	cursor: default;
+}
+
+input,
+textarea {
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+/* Phones zoom the whole page in when a smaller field takes the keyboard. */
+@media (pointer: coarse) {
+	input,
+	select,
+	textarea {
+		font-size: max(16px, 1em);
+	}
+}
+
+/* Motion. What Svelte adds and removes is in lib/ui/motion.ts. */
+
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes rise-in {
+	from {
+		opacity: 0;
+		translate: 0 10px;
+	}
+}
+/* For menus and popovers, which set transform-origin to the corner they grow from. */
+@keyframes pop-in {
+	from {
+		opacity: 0;
+		scale: 0.95;
+	}
+}
+
+:where(.icon, .tool, .swatch, .new, .study, .rate, .sides button) {
+	transition:
+		scale 120ms var(--ease),
+		background-color 120ms,
+		color 120ms;
+}
+:where(.icon, .tool, .swatch, .new, .study, .rate, .sides button):active:not(:disabled) {
+	scale: 0.95;
+}
+
+dialog {
+	position: fixed;
+	z-index: 45;
+	inset: 0;
+	margin: auto;
+	opacity: 0;
+	scale: 0.98;
+	pointer-events: none;
+	transition:
+		opacity 140ms ease-in,
+		scale 140ms ease-in,
+		display 140ms allow-discrete,
+		overlay 140ms allow-discrete;
+}
+dialog[open] {
+	opacity: 1;
+	scale: 1;
+	pointer-events: auto;
+	transition-duration: 200ms;
+	transition-timing-function: var(--ease);
+	@starting-style {
+		opacity: 0;
+		scale: 0.96;
+	}
+}
+dialog::backdrop {
+	opacity: 0;
+	transition:
+		opacity 140ms,
+		display 140ms allow-discrete,
+		overlay 140ms allow-discrete;
+}
+dialog[open]::backdrop {
+	opacity: 1;
+	@starting-style {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after,
+	*::backdrop {
+		/* Even a very short one shows every change a frame late, moving the page included. */
+		transition: none !important;
+		animation-duration: 0.01ms !important;
+		animation-delay: 0s !important;
+		animation-iteration-count: 1 !important;
+	}
+}

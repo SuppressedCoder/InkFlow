@@ -1,0 +1,1831 @@
+import { DOMParser as ProseMirrorParser } from '@tiptap/pm/model';
+import { flushSync } from 'svelte';
+import type { Editor } from '@tiptap/core';
+import { textSchema } from '#lib/editor/schema.ts';
+import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
+import { settings } from '#lib/settings.svelte.ts';
+import { coveredBy, HOME_PLACE } from '#lib/ui/bar-place.ts';
+import { tools, type ToolName } from '#lib/tools.svelte.ts';
+import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, type Camera } from './camera.ts';
+import { inkOnDark } from './color.ts';
+import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
+import { cropOf, fullRect } from './crop.ts';
+import { grow, union, type Point, type Rect } from './geometry.ts';
+import { LatencyMeter } from './latency.ts';
+import { plainText, type PageDoc, type PageObject } from './page-doc.ts';
+import { isSheet, Scene, type Placed } from './scene.ts';
+import { answerArea, digest, heightOf, partAt, shiftAt, type QuestionObject } from '#lib/practice/question.ts';
+import { corner, flatten, length } from './bezier.ts';
+import { anchorsThrough, segmentAt, smooth } from './curve.ts';
+import { PenPath, type OpenPath } from './pen-path.svelte.ts';
+import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
+import { follow, outline, recognize, type Shape } from './shapes.ts';
+import { anchorsOf, asInk, cleanPath, inkBounds, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
+import { TileCache } from './tiles.ts';
+import { WetInk, type PenStyle } from './wet-ink.ts';
+
+export interface Canvases {
+	root: HTMLElement;
+	ink: HTMLCanvasElement;
+	active: HTMLCanvasElement;
+	wet: HTMLCanvasElement;
+}
+
+/** The side or corner of the selection that is pulled: -1 for left and top, 1 for right and bottom. */
+export interface Side {
+	x: -1 | 0 | 1;
+	y: -1 | 0 | 1;
+}
+
+/** An anchor that the pointer has snapped to, and what a click there does. */
+export interface Snap extends Point {
+	does: 'anchor' | 'close' | 'finish';
+}
+
+/** A curve being placed or changed with the Curve tool. Its knots are in page coordinates. */
+export interface OpenCurve {
+	/** The finished curve that this changes, or null for a new one. */
+	id: string | null;
+	knots: Point[];
+	closed: boolean;
+	/** The knot that was pressed last. */
+	active: number;
+	changed: boolean;
+	/** How a finished curve looks. A new one looks like the pen that was used last. */
+	style: PenStyle | null;
+}
+
+type Gesture =
+	| { kind: 'knot'; from: Point; moved: boolean; added: boolean }
+	| { kind: 'path' }
+	| { kind: 'ink' }
+	| { kind: 'erase'; ids: Set<string>; last: Point }
+	| { kind: 'lasso' }
+	| { kind: 'move'; from: Point; moved: boolean; copy?: boolean; anchor?: Point | null }
+	| { kind: 'marquee'; from: Point }
+	| { kind: 'resize'; from: Point; box: Rect; side: Side }
+	| { kind: 'pan'; last: Point }
+	| { kind: 'click'; from: Point; start: PointerEvent };
+
+/** Which questions show their clean copy, for when a page is opened again. */
+const editedOn = new Map<string, ReadonlySet<string>>();
+
+const HOME: Camera = { x: -72, y: -56, z: 1 };
+const ERASER_RADIUS = 9;
+/** Up to this many strokes keep their thickness on screen while a side is pulled. */
+const MOST_EXACT = 60;
+const TAP_DISTANCE = 5;
+/** How close to an anchor the pointer snaps to it, in pixels of the screen. */
+const SNAP_DISTANCE = 9;
+/** How long a pen rests at the end of a rough shape before it becomes a clean one. */
+const HOLD_MS = 450;
+/** A resting hand still moves this much. */
+const HOLD_DISTANCE = 4;
+/** Smaller drawings, such as letters, never turn into shapes. */
+const LEAST_SHAPE = 36;
+/** Writing this close to the end of an answer space makes it taller, by a few lines. */
+const ANSWER_MARGIN = 48;
+const ANSWER_STEP = 96;
+/** Work this far beside a question belongs to it, and moves along when the question grows. */
+const BESIDE = 640;
+/** Below this width a page opens zoomed out, so a line of text fits. */
+const NARROW = 760;
+/** How wide text gets before it wraps. The text box has the same limit. */
+const LINE_WIDTH = 560;
+/** Below this width there is only room for the page. */
+export const PHONE = 560;
+const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
+
+export const latency = new LatencyMeter();
+
+/** Everything that happens between a pointer and one open page. */
+export class PageController {
+	readonly scene: Scene;
+	private tiles: TileCache;
+	private wet!: WetInk;
+	private canvases!: Canvases;
+
+	camera = $state.raw<Camera>(HOME);
+	/** False until the page has a view to go back to, or someone moves around. */
+	private viewed = false;
+	placed = $state.raw<{ id: string; object: Placed; box: Rect }[]>([]);
+	selection = $state.raw<ReadonlySet<string>>(new Set());
+	selectionBox = $state.raw<Rect | null>(null);
+	/** A move or resize that has been started but not saved yet. */
+	shift = $state.raw<Shift | null>(null);
+	lasso = $state.raw<Point[] | null>(null);
+	editing = $state<string | null>(null);
+	/** A picture being cropped: all of it, and the part to keep. Both are in page coordinates. */
+	cropping = $state.raw<{ id: string; full: Rect; keep: Rect } | null>(null);
+	/** Where the caret should go when a text box opens, in client coordinates. Null is the end. */
+	caret: Point | 'start' | null = null;
+	/** The open text box's editor, while the caret is in a table. */
+	tableEditor = $state.raw<Editor | null>(null);
+	eraser = $state.raw<Point | null>(null);
+	curve = $state.raw<OpenCurve | null>(null);
+	/** Where the next point of a curve would go. */
+	private ahead: Point | null = null;
+	/** The anchor that lights up because the pointer has snapped to it. */
+	snap = $state.raw<Snap | null>(null);
+	private texts = new Set<() => void>();
+	readonly pen = new PenPath(() => this.redraw());
+	canUndo = $state(false);
+	canRedo = $state(false);
+	width = $state(0);
+	height = $state(0);
+	private dpr = 1;
+
+	private gesture: Gesture | null = null;
+	private pointer: number | null = null;
+	private pointerType = '';
+	private rect = new DOMRect();
+	private touches = new Map<number, Point>();
+	private spaceHeld = $state(false);
+	private frame = 0;
+	private zoomedAt = 0;
+	private placedStale = true;
+	private penSeenAt = -Infinity;
+
+	constructor(
+		readonly page: PageDoc,
+		readonly pageId: string
+	) {
+		this.scene = new Scene(page);
+		this.scene.dark = settings.dark;
+		this.tiles = new TileCache(this.scene);
+		this.edited = editedOn.get(pageId) ?? this.edited;
+		this.veil();
+		page.onchange = (ids) => this.contentChanged(ids);
+		const undoChanged = () => {
+			this.canUndo = page.undo.canUndo();
+			this.canRedo = page.undo.canRedo();
+		};
+		page.undo.on('stack-item-added', undoChanged);
+		page.undo.on('stack-item-popped', undoChanged);
+		page.undo.on('stack-cleared', undoChanged);
+	}
+
+	attach(canvases: Canvases): () => void {
+		this.canvases = canvases;
+		this.wet = new WetInk(canvases.wet);
+		const { root } = canvases;
+		const observer = new ResizeObserver(() => this.resize());
+		observer.observe(root);
+		this.resize();
+		if (!this.viewed) this.goHome();
+
+		const stop = new AbortController();
+		const on = <K extends keyof HTMLElementEventMap>(
+			type: K,
+			run: (e: HTMLElementEventMap[K]) => void,
+			options: AddEventListenerOptions = {}
+		) => root.addEventListener(type, run, { ...options, signal: stop.signal });
+		on('pointerdown', (e) => this.down(e));
+		on('pointermove', (e) => this.move(e));
+		if (RAW) {
+			root.addEventListener('pointerrawupdate', (e) => this.rawMove(e as PointerEvent), {
+				signal: stop.signal
+			});
+		}
+		on('pointerup', (e) => this.up(e));
+		on('pointercancel', (e) => this.cancel(e));
+		on('dblclick', (e) => this.doubleClick(e));
+		on('pointerleave', () => {
+			this.eraser = null;
+			this.snap = null;
+			if (!this.ahead && !this.pen.ahead) return;
+			this.ahead = null;
+			this.pen.ahead = null;
+			this.redraw();
+		});
+		on('wheel', (e) => this.wheel(e), { passive: false });
+		return () => {
+			stop.abort();
+			observer.disconnect();
+			cancelAnimationFrame(this.frame);
+			this.tiles.clear();
+		};
+	}
+
+	// Drawing the view
+
+	private resize(): void {
+		const { root, ink, active, wet } = this.canvases;
+		this.rect = root.getBoundingClientRect();
+		this.width = this.rect.width;
+		this.height = this.rect.height;
+		this.dpr = window.devicePixelRatio || 1;
+		for (const canvas of [ink, active, wet]) {
+			const w = Math.max(1, Math.round(this.width * this.dpr));
+			const h = Math.max(1, Math.round(this.height * this.dpr));
+			if (canvas.width !== w) canvas.width = w;
+			if (canvas.height !== h) canvas.height = h;
+		}
+		this.placedStale = true;
+		this.showCaret();
+		// Drawn now, not on the next frame, because resizing a canvas clears it.
+		this.draw();
+	}
+
+	redraw(): void {
+		this.frame ||= requestAnimationFrame(() => this.draw());
+	}
+
+	private draw(): void {
+		cancelAnimationFrame(this.frame);
+		this.frame = 0;
+		const { ink } = this.canvases;
+		const settled = performance.now() - this.zoomedAt > 140;
+		const context = ink.getContext('2d')!;
+		const more = this.tiles.draw(context, this.camera, this.dpr, ink.width, ink.height, settled);
+		if (this.placedStale) {
+			this.placedStale = false;
+			const view = viewRect(this.camera, this.width, this.height);
+			this.placed = this.scene.placedIn(grow(view, 200 / this.camera.z));
+		}
+		this.drawActive();
+		if (more) this.redraw();
+	}
+
+	/** Paints the selected ink where it is being dragged to. */
+	private drawActive(): void {
+		const { active } = this.canvases;
+		const context = active.getContext('2d')!;
+		context.setTransform(1, 0, 0, 1, 0, 0);
+		context.clearRect(0, 0, active.width, active.height);
+		const k = this.camera.z * this.dpr;
+		context.setTransform(k, 0, 0, k, -this.camera.x * k, -this.camera.y * k);
+		if (this.curve) this.drawCurve(context, this.curve);
+		if (this.pen.path) this.drawPath(context, this.pen.path);
+		if (!this.shift) return;
+		const { shift } = this;
+		const inks = this.selectedInks.filter(([id]) => !this.scene.veiled.has(id)).map(([, ink]) => ink);
+		// Many strokes are stretched as pictures while they move, which is quicker.
+		const exact = shift.sx !== shift.sy && inks.length <= MOST_EXACT;
+		if (!exact) {
+			const { origin, dx, dy, sx, sy } = shift;
+			context.translate(origin.x + dx, origin.y + dy);
+			context.scale(sx, sy);
+			context.translate(-origin.x, -origin.y);
+		}
+		for (const ink of inks) {
+			context.globalAlpha = OPACITY[ink.tool];
+			context.fillStyle = this.scene.dark ? inkOnDark(ink.color) : ink.color;
+			context.fill(inkPath(exact ? shiftInk(ink, shift) : ink));
+		}
+	}
+
+	setDark(dark: boolean): void {
+		if (this.scene.dark === dark) return;
+		this.scene.dark = dark;
+		this.tiles.clear();
+		this.redraw();
+	}
+
+	/** Goes up with every change to the page. */
+	private version = $state(0);
+
+	private contentChanged(ids: Set<string>): void {
+		this.version++;
+		const { ink, added, placed } = this.scene.refresh(ids);
+		for (const area of ink) this.tiles.invalidate(area);
+		for (const entry of added) {
+			const isHighlighter = (entry.object as Ink).tool === 'highlighter';
+			const area = {
+				x: entry.minX,
+				y: entry.minY,
+				w: entry.maxX - entry.minX,
+				h: entry.maxY - entry.minY
+			};
+			this.tiles.append(area, (context) => {
+				if (isHighlighter) context.globalCompositeOperation = 'destination-over';
+				this.scene.paintInk(context, entry);
+			});
+		}
+		if (placed) this.placedStale = true;
+		if (this.edited.size > 0) {
+			this.showNewWork(ids);
+			this.veil();
+		}
+		if ([...this.selection].some((id) => !this.scene.get(id))) {
+			this.select([...this.selection].filter((id) => this.scene.get(id)));
+		} else if (this.selection.size > 0) this.measureSelection();
+		if (this.editing && !this.scene.get(this.editing)) this.editing = null;
+		if (this.cropping && ids.has(this.cropping.id)) this.cropping = null;
+		if (this.curve?.id && ids.has(this.curve.id)) this.dropCurve();
+		if (this.pen.path?.id && ids.has(this.pen.path.id)) this.dropPath();
+		this.redraw();
+	}
+
+	/** Has a text box on screen report its size when asked. Returns how to stop that. */
+	watchText(measure: () => void): () => void {
+		this.texts.add(measure);
+		return () => this.texts.delete(measure);
+	}
+
+	textMeasured(id: string, w: number, h: number): void {
+		this.scene.setTextSize(id, w, h);
+		if (this.selection.has(id)) this.measureSelection();
+		if (this.editing === id) this.makeRoom(this.scene.bounds(id)!, id);
+	}
+
+	// Moving around
+
+	setCamera(camera: Camera): void {
+		if (camera.z !== this.camera.z) {
+			this.zoomedAt = performance.now();
+			setTimeout(() => this.redraw(), 160);
+		}
+		this.camera = camera;
+		this.viewed = true;
+		this.placedStale = true;
+		this.redraw();
+	}
+
+	/** Restores a view before the page is on screen. */
+	setCameraSilently(camera: Camera): void {
+		this.camera = camera;
+		this.viewed = true;
+	}
+
+	zoomTo(zoom: number): void {
+		this.setCamera(zoomAt(this.camera, { x: this.width / 2, y: this.height / 2 }, zoom));
+	}
+
+	/** Shows everything on the page at once. */
+	fitAll(): void {
+		const all = this.scene.extent;
+		if (!all) return this.goHome();
+		// The title at the top left belongs to the page too.
+		const { x, y, w, h } = union([all, { x: 0, y: 0, w: 1, h: 1 }])!;
+		const { covered } = this;
+		const [left, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
+		const fit = Math.min((this.width - 2 * left) / w, (this.height - top - bottom) / h);
+		const z = Math.max(MIN_ZOOM, Math.min(1, fit));
+		this.setCamera({
+			x: x + w / 2 - this.width / 2 / z,
+			y: y + h / 2 - (top + (this.height - top - bottom) / 2) / z,
+			z
+		});
+	}
+
+	/** Moves the page so that typing stays in sight, clear of the toolbar and a keyboard. */
+	showCaret(): void {
+		const caret = this.editing && window.getSelection();
+		if (!caret || caret.rangeCount === 0) return;
+		const range = caret.getRangeAt(0);
+		const { startContainer: node } = range;
+		const line = node instanceof Element ? (node.children[range.startOffset] ?? node) : range;
+		const { left, top, bottom } = line.getBoundingClientRect();
+		if (!top && !bottom) return;
+		const at = this.local({ clientX: left, clientY: top });
+		const low = at.y + bottom - top;
+		const { covered } = this;
+		const highest = this.typesOnScreen ? 56 : covered.top;
+		const lowest = this.height - (this.typesOnScreen ? 16 : covered.bottom);
+		const [first, last] = [16, this.width - 24];
+		const dy = low > lowest ? lowest - low : at.y < highest ? highest - at.y : 0;
+		const dx = at.x > last ? last - at.x : at.x < first ? first - at.x : 0;
+		if (dx || dy) this.setCamera(pan(this.camera, dx, dy));
+	}
+
+	/** How much of the top and bottom of the view is behind the toolbar. */
+	private get covered(): { top: number; bottom: number } {
+		// On a phone the toolbar stays at the bottom.
+		const place = this.width < PHONE ? null : settings.get('ui.toolbar');
+		return coveredBy(place ?? HOME_PLACE, this.height);
+	}
+
+	/** Whether an on-screen keyboard has taken so much room that the tools step aside. */
+	get typesOnScreen(): boolean {
+		return !!this.editing && this.height < 480 && settings.touchOnly;
+	}
+
+	goHome(): void {
+		if (this.width >= NARROW) return this.setCamera(HOME);
+		let right = 1;
+		for (const [id, object] of this.scene.all()) {
+			if (isSheet(object) || object.t === 'text') {
+				right = Math.max(right, object.x + this.scene.bounds(id)!.w);
+			}
+		}
+		const margin = this.width < PHONE ? 20 : 48;
+		const z = Math.max(0.5, Math.min(1, (this.width - margin - 16) / right));
+		this.setCamera({ x: -margin / z, y: -64 / z, z });
+	}
+
+	/** An object that a search or a citation led to, outlined for a moment. */
+	pointedAt = $state.raw<{ id: string; box: Rect } | null>(null);
+
+	/** Brings an object into view, and points it out when `mark` is set. */
+	reveal(id: string, mark = false): void {
+		const box = this.scene.bounds(id);
+		if (!box) return;
+		if (mark) this.pointedAt = { id, box };
+		const z = Math.min(1, (this.width - 80) / Math.max(1, box.w));
+		const tall = box.h * z > this.height - 120;
+		this.setCamera({
+			x: box.x + box.w / 2 - this.width / 2 / z,
+			y: tall ? box.y - 40 / z : box.y + box.h / 2 - this.height / 2 / z,
+			z
+		});
+	}
+
+	/** Where the canvas is in the window. */
+	get screenRect(): DOMRect {
+		return this.canvases.root.getBoundingClientRect();
+	}
+
+	get center(): Point {
+		return toPage(this.camera, { x: this.width / 2, y: this.height / 2 });
+	}
+
+	private wheel(e: WheelEvent): void {
+		e.preventDefault();
+		if (this.gesture) return;
+		const unit = e.deltaMode === 1 ? 24 : 1;
+		if (e.ctrlKey || e.metaKey) {
+			// Trackpad pinches arrive as small ctrl+wheel steps, mouse wheels as big ones.
+			const step = Math.max(-60, Math.min(60, e.deltaY * unit));
+			this.setCamera(zoomAt(this.camera, this.local(e), this.camera.z * Math.exp(-step * 0.006)));
+			return;
+		}
+		const sideways = e.shiftKey && e.deltaX === 0;
+		const dx = sideways ? e.deltaY : e.deltaX;
+		const dy = sideways ? 0 : e.deltaY;
+		this.setCamera(pan(this.camera, -dx * unit, -dy * unit));
+	}
+
+	holdSpace(held: boolean): void {
+		this.spaceHeld = held;
+	}
+
+	/** The tool the next press will use, for the cursor. */
+	get effectiveTool(): ToolName {
+		return this.spaceHeld ? 'pan' : tools.current;
+	}
+
+	// Pointers
+
+	private local(e: { clientX: number; clientY: number }): Point {
+		return { x: e.clientX - this.rect.x, y: e.clientY - this.rect.y };
+	}
+
+	at(e: { clientX: number; clientY: number }): Point {
+		return toPage(this.camera, this.local(e));
+	}
+
+	private down(e: PointerEvent): void {
+		if ((e.target as Element).closest('[data-ui]')) return;
+		this.rect = this.canvases.root.getBoundingClientRect();
+		if (e.pointerType === 'pen') {
+			// Whatever a resting hand was doing ends when the pen comes down.
+			this.penSeenAt = performance.now();
+			if (!settings.get('ink.penSeen')) settings.set('ink.penSeen', true);
+			this.touches.clear();
+			this.tapAt = null;
+			if (this.pointer !== null && this.pointerType === 'touch') this.abandon();
+		}
+		if (e.pointerType === 'touch' && !this.touchDown(e)) return;
+		if (this.pointer !== null) return;
+		if (e.pointerType === 'mouse' && e.button === 2) return;
+		if (this.cropping && !this.spaceHeld && e.button !== 1) {
+			// A press beside the picture ends the crop and does nothing else.
+			e.preventDefault();
+			this.finishCrop();
+			return;
+		}
+
+		const tool = this.toolFor(e);
+		const at = this.at(e);
+		if (this.editing) {
+			this.editing = null;
+			(document.activeElement as HTMLElement | null)?.blur();
+		}
+		if (this.curve && tool !== 'curve' && tool !== 'pan') this.finishCurve();
+		if (this.pen.path && tool !== 'path' && tool !== 'pan') this.finishPath();
+		if (e.cancelable) e.preventDefault();
+		window.getSelection()?.removeAllRanges();
+		this.capture(e);
+
+		if (this.grab(e, tool, at)) return;
+		if (this.selection.size > 0 && !(tool === 'select' && e.shiftKey)) this.select([]);
+		switch (tool) {
+			case 'select':
+				this.gesture = { kind: 'marquee', from: at };
+				break;
+			case 'ink':
+				this.startInk(e);
+				break;
+			case 'curve': {
+				const added = this.pressCurve(at, SNAP_DISTANCE / this.camera.z);
+				if (added !== null) this.gesture = { kind: 'knot', from: at, moved: false, added };
+				break;
+			}
+			case 'path':
+				if (this.pressPath(e, SNAP_DISTANCE / this.camera.z)) this.gesture = { kind: 'path' };
+				break;
+			case 'eraser':
+				this.gesture = { kind: 'erase', ids: new Set(), last: at };
+				this.eraser = this.local(e);
+				this.eraseAlong(at, at);
+				break;
+			case 'lasso':
+				this.gesture = { kind: 'lasso' };
+				this.lasso = [at];
+				break;
+			case 'pan':
+				this.gesture = { kind: 'pan', last: this.local(e) };
+				break;
+			case 'text':
+				this.gesture = { kind: 'click', from: this.local(e), start: e };
+				break;
+		}
+	}
+
+	/** Takes hold of what was pressed, so one drag selects and moves it. */
+	private grab(e: PointerEvent, tool: ToolName, at: Point): boolean {
+		const held = !!this.selectionBox && this.inBox(this.selectionBox, at);
+		const under = this.scene.objectAt(at, 6 / this.camera.z);
+		if (tool === 'select' && e.shiftKey) {
+			if (!under || isSheet(under.object)) return false;
+			const ids = new Set(this.selection);
+			if (!ids.delete(under.id)) ids.add(under.id);
+			this.select(ids);
+			return true;
+		}
+		// A finger never types or draws here, so it can always move what is selected.
+		const free = tool === 'select' || tool === 'lasso' || e.pointerType === 'touch';
+		if (!(held && free && tool !== 'pan')) {
+			const type = under?.object.t;
+			// A drag that starts on a PDF page or a question picks up the notes written on it.
+			const wanted = tool === 'select' ? type && !isSheet(under!.object) : type === 'image';
+			// A pen may be writing on the picture, so with the Type tool only a mouse grabs it.
+			if (!wanted || !(tool === 'select' || (tool === 'text' && e.pointerType === 'mouse'))) {
+				return false;
+			}
+			if (!this.selection.has(under!.id)) this.select([under!.id]);
+		}
+		this.gesture = { kind: 'move', from: at, moved: false };
+		return true;
+	}
+
+	private capture(e: PointerEvent): void {
+		this.pointer = e.pointerId;
+		this.pointerType = e.pointerType;
+		this.lastAt = this.local(e);
+		this.canvases.root.setPointerCapture(e.pointerId);
+	}
+
+	private inBox(box: Rect, at: Point): boolean {
+		return at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h;
+	}
+
+	private toolFor(e: PointerEvent): ToolName {
+		if (this.spaceHeld || (e.pointerType === 'mouse' && e.button === 1)) return 'pan';
+		if (e.pointerType === 'pen') {
+			// Flipping a Surface pen over, or holding its side button.
+			if (e.button === 5 || e.buttons & 32) return 'eraser';
+			if (e.button === 2 || e.buttons & 2) return 'lasso';
+		}
+		return tools.current;
+	}
+
+	private move(e: PointerEvent): void {
+		if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
+			this.touchMove(e);
+			return;
+		}
+		if (tools.current === 'eraser' && !this.spaceHeld) this.eraser = this.local(e);
+		if (!this.gesture) this.hover(e);
+		if (e.pointerId !== this.pointer || !this.gesture) return;
+		const at = this.at(e);
+		this.lastAt = this.local(e);
+		const gesture = this.gesture;
+		switch (gesture.kind) {
+			case 'ink':
+				this.extendInk(e, !RAW);
+				break;
+			case 'erase': {
+				this.eraser = this.local(e);
+				let last = gesture.last;
+				for (const event of coalesced(e)) {
+					const next = this.at(event);
+					this.eraseAlong(last, next);
+					last = next;
+				}
+				gesture.last = last;
+				break;
+			}
+			case 'lasso':
+				this.lasso = [...(this.lasso ?? []), ...coalesced(e).map((c) => this.at(c))];
+				break;
+			case 'knot':
+				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
+				if (gesture.moved) this.moveKnot(this.snapMoved(at));
+				break;
+			case 'path':
+				this.snap = null;
+				this.pen.drag(at, e, 3 / this.camera.z, (p) => this.snapMoved(p));
+				break;
+			case 'marquee': {
+				const { from } = gesture;
+				this.lasso = [from, { x: at.x, y: from.y }, at, { x: from.x, y: at.y }];
+				break;
+			}
+			case 'move':
+				if (!gesture.moved) {
+					if (distance(gesture.from, at) * this.camera.z < 3) break;
+					gesture.moved = true;
+					gesture.copy = e.altKey;
+					gesture.anchor = this.anchorHeld(gesture.from);
+				}
+				this.preview({ ...STILL, ...this.moveBy(gesture.from, at, gesture.anchor) }, gesture.copy);
+				break;
+			case 'resize': {
+				const { box, from, side } = gesture;
+				const grownX = (box.w + (at.x - from.x) * side.x) / box.w;
+				const grownY = (box.h + (at.y - from.y) * side.y) / box.h;
+				const origin = {
+					x: side.x < 0 ? box.x + box.w : box.x,
+					y: side.y < 0 ? box.y + box.h : box.y
+				};
+				const least = 0.05;
+				if (side.x && side.y) {
+					const scale = Math.max(least, grownX, grownY);
+					this.preview({ ...STILL, sx: scale, sy: scale, origin });
+				} else {
+					const sx = side.x ? Math.max(least, grownX) : 1;
+					const sy = side.y ? Math.max(least, grownY) : 1;
+					this.preview({ ...STILL, sx, sy, origin });
+				}
+				break;
+			}
+			case 'pan': {
+				const now = this.local(e);
+				this.setCamera(pan(this.camera, now.x - gesture.last.x, now.y - gesture.last.y));
+				gesture.last = now;
+				break;
+			}
+			case 'click':
+				// A pen that moves is writing, whichever tool the keyboard was using.
+				if (e.pointerType === 'pen' && distance(gesture.from, this.local(e)) >= TAP_DISTANCE) {
+					tools.current = 'ink';
+					this.startInk(gesture.start);
+					this.extendInk(e, true);
+				}
+				break;
+		}
+	}
+
+	private rawMove(e: PointerEvent): void {
+		if (e.pointerId === this.pointer && this.gesture?.kind === 'ink') this.extendInk(e, true);
+	}
+
+	private up(e: PointerEvent): void {
+		if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
+			this.touches.delete(e.pointerId);
+			return;
+		}
+		if (e.pointerId !== this.pointer) return;
+		const gesture = this.gesture;
+		this.pointer = null;
+		this.gesture = null;
+		this.snap = null;
+		if (!gesture) return;
+		switch (gesture.kind) {
+			case 'ink':
+				this.finishInk();
+				break;
+			case 'erase':
+				this.finishErase(gesture.ids);
+				break;
+			case 'lasso':
+				this.finishLasso();
+				break;
+			case 'knot':
+				if (!gesture.moved && !gesture.added) this.clickKnot();
+				break;
+			case 'path':
+				if (this.pen.release()) this.finishPath();
+				break;
+			case 'marquee':
+				this.finishMarquee(gesture.from, this.at(e));
+				break;
+			case 'move':
+				if (gesture.moved) this.commitShift(gesture.copy);
+				else if (tools.current === 'select') this.selectAt(gesture.from);
+				break;
+			case 'resize':
+				this.commitShift();
+				break;
+			case 'click':
+				if (distance(gesture.from, this.local(e)) < TAP_DISTANCE) this.clickText(e);
+				break;
+		}
+	}
+
+	private cancel(e: PointerEvent): void {
+		this.touches.delete(e.pointerId);
+		if (e.pointerId !== this.pointer) return;
+		const gesture = this.gesture;
+		this.pointer = null;
+		this.gesture = null;
+		// Windows cancels a pen stroke when it takes over the pointer. Keep what was written.
+		if (gesture?.kind === 'ink') this.finishInk();
+		if (gesture?.kind === 'erase') {
+			for (const id of gesture.ids) this.unhide(id);
+		}
+		if (gesture?.kind === 'path') this.pen.cancel();
+		this.lasso = null;
+		this.snap = null;
+		if (this.shift) this.dropShift();
+		this.redraw();
+	}
+
+	// Touch: one finger pans, two zoom, and a palm next to a working pen does nothing.
+
+	private touchDown(e: PointerEvent): boolean {
+		const first = this.pointer;
+		const finger = first !== null && this.pointerType === 'touch';
+		if ((first !== null && !finger) || performance.now() - this.penSeenAt < 500) return false;
+		if (finger) {
+			// A second finger turns whatever the first one started into a pinch.
+			this.abandon();
+			this.touches.set(first, this.lastAt);
+		} else if (this.touches.size === 0) {
+			// Reading and typing need a finger to move around, whatever else it may do.
+			if (settings.fingerDraws && tools.current !== 'text' && tools.current !== 'select') return true;
+			this.tapAt = { x: e.clientX, y: e.clientY };
+			if (this.selectionBox && this.inBox(this.selectionBox, this.at(e))) return true;
+			if (tools.current === 'path' && this.pen.holds(this.at(e), 18 / this.camera.z)) {
+				this.tapAt = null;
+				return true;
+			}
+		}
+		this.touches.set(e.pointerId, this.local(e));
+		e.preventDefault();
+		this.canvases.root.setPointerCapture(e.pointerId);
+		return false;
+	}
+
+	/** Drops what a finger started, as if it had not touched the page. */
+	private abandon(): void {
+		const { gesture } = this;
+		this.gesture = null;
+		this.pointer = null;
+		this.tapAt = null;
+		this.lasso = null;
+		this.eraser = null;
+		this.snap = null;
+		if (gesture?.kind === 'ink') {
+			this.letGo();
+			this.wet.finish();
+			this.wet.wipe();
+		} else if (gesture?.kind === 'erase') for (const id of gesture.ids) this.unhide(id);
+		else if (gesture?.kind === 'knot' && gesture.added) this.removeKnot();
+		else if (gesture?.kind === 'path') this.pen.cancel();
+		if (this.shift) this.dropShift();
+		this.redraw();
+	}
+
+	private tapAt: Point | null = null;
+	private lastAt: Point = { x: 0, y: 0 };
+
+	private touchMove(e: PointerEvent): void {
+		const before = [...this.touches.values()];
+		const from = this.touches.get(e.pointerId)!;
+		const now = this.local(e);
+		this.touches.set(e.pointerId, now);
+		if (before.length === 1) {
+			this.setCamera(pan(this.camera, now.x - from.x, now.y - from.y));
+			return;
+		}
+		if (before.length !== 2) return;
+		const after = [...this.touches.values()];
+		const mid = (p: Point[]) => ({ x: (p[0]!.x + p[1]!.x) / 2, y: (p[0]!.y + p[1]!.y) / 2 });
+		const [a, b] = [mid(before), mid(after)];
+		const ratio = distance(after[0]!, after[1]!) / Math.max(1, distance(before[0]!, before[1]!));
+		const moved = pan(this.camera, b.x - a.x, b.y - a.y);
+		this.setCamera(zoomAt(moved, b, moved.z * ratio));
+	}
+
+	/** A finger tap reaches the page as a click. It types, or selects a picture under any tool. */
+	tap(e: MouseEvent): void {
+		const at = this.tapAt;
+		this.tapAt = null;
+		if (!at || (e.target as Element).closest('[data-ui]')) return;
+		if (distance(at, { x: e.clientX, y: e.clientY }) >= 12) return;
+		if (this.cropping) return this.finishCrop();
+		if (tools.current === 'select') return this.selectAt(this.at(e));
+		if (tools.current === 'curve') {
+			if (this.pressCurve(this.at(e), 18 / this.camera.z) === false) this.clickKnot();
+			return;
+		}
+		if (tools.current === 'path') {
+			if (this.pressPath(e, 18 / this.camera.z) && this.pen.release()) this.finishPath();
+			return;
+		}
+		const under = this.scene.placedAt(this.at(e));
+		this.select(under?.object.t === 'image' ? [under.id] : []);
+		if (tools.current === 'text') this.clickText(e);
+	}
+
+	/** With the Select tool, a double click edits text and curves, and crops a picture. */
+	private doubleClick(e: MouseEvent): void {
+		if (tools.current !== 'select' || (e.target as Element).closest('[data-ui]')) return;
+		const under = this.scene.objectAt(this.at(e), 6 / this.camera.z);
+		if (under?.object.t === 'image') return this.startCrop(under.id);
+		if (under && this.hasPoints(under.id)) return this.editPoints(under.id);
+		if (!this.scene.textAt(this.at(e))) return;
+		this.select([]);
+		this.clickText(e);
+	}
+
+	// Ink
+
+	/** A mouse or finger has no pressure, so thickness follows speed instead. */
+	private simulated = false;
+
+	private startInk(e: PointerEvent): void {
+		const pen = tools.pen;
+		const color = this.scene.dark ? inkOnDark(pen.color) : pen.color;
+		this.gesture = { kind: 'ink' };
+		this.simulated = e.pointerType !== 'pen';
+		this.letGo();
+		this.wet.begin({ ...pen, color }, this.simulated, this.camera, this.dpr);
+		latency.strokeStarted(e.timeStamp);
+		this.extendInk(e, true);
+	}
+
+	private inkPoint(e: PointerEvent): InkPoint {
+		const { x, y } = this.at(e);
+		if (e.pointerType !== 'pen') return [x, y, 0.5];
+		let pressure = Math.max(0.03, e.pressure);
+		if (tools.pen.tool === 'pencil') {
+			// Laying a pencil on its side widens the line, as on paper.
+			const tilt = Math.hypot(e.tiltX, e.tiltY) / 90;
+			pressure = Math.min(1, pressure * 0.7 + tilt * 0.6);
+		}
+		return [x, y, pressure];
+	}
+
+	private extendInk(e: PointerEvent, keep: boolean): void {
+		const started = performance.now();
+		if (this.snapped) {
+			const { shape, held } = this.snapped;
+			// The hand that was resting may still shake a little.
+			if (distance(this.local(e), held) < HOLD_DISTANCE) return;
+			this.wet.replace(cleanInk(follow(shape, toPage(this.camera, held), this.at(e))));
+			return;
+		}
+		if (keep) {
+			const events = coalesced(e);
+			this.wet.add(events.map((c) => this.inkPoint(c)));
+			this.lastAt = this.local(e);
+			this.wet.paint();
+			latency.record(e.timeStamp, started, performance.now(), events.length);
+			this.watchForHold();
+		}
+		if (e.type === 'pointermove') {
+			const ahead = e.getPredictedEvents?.().slice(0, 2) ?? [];
+			if (ahead.length > 0) this.wet.paint(ahead.map((p) => this.inkPoint(p)));
+		}
+	}
+
+	private hold: { at: Point; timer: ReturnType<typeof setTimeout> } | null = null;
+	/** The clean shape in place of what was drawn, and where the pointer was when it appeared. */
+	private snapped: { shape: Shape; held: Point } | null = null;
+
+	private watchForHold(): void {
+		if (this.hold && distance(this.hold.at, this.lastAt) < HOLD_DISTANCE) return;
+		clearTimeout(this.hold?.timer);
+		if (!settings.get('ink.snap')) return;
+		this.hold = { at: this.lastAt, timer: setTimeout(() => this.snapShape(), HOLD_MS) };
+	}
+
+	private snapShape(): void {
+		if (this.gesture?.kind !== 'ink') return;
+		const drawn = this.wet.path.map(([x, y]) => ({ x, y }));
+		const shape = recognize(drawn, LEAST_SHAPE / this.camera.z);
+		if (!shape) return;
+		this.snapped = { shape, held: this.lastAt };
+		this.wet.replace(cleanInk(shape));
+	}
+
+	private letGo(): void {
+		clearTimeout(this.hold?.timer);
+		this.hold = null;
+		this.snapped = null;
+	}
+
+	private finishInk(): void {
+		const clean = !!this.snapped;
+		this.letGo();
+		const points = this.wet.finish();
+		if (points.length > 0) {
+			const pen = tools.pen;
+			const ink: Ink = {
+				t: 'ink',
+				z: this.page.nextZ(),
+				tool: pen.tool,
+				color: pen.color,
+				width: pen.width,
+				sim: this.simulated,
+				...(clean && { clean }),
+				s: 1,
+				...packPoints(points)
+			};
+			this.page.step(() => this.makeRoom(inkBounds(ink), this.page.add(ink)));
+		}
+		// Finished ink appears and wet ink goes in the same frame, so nothing flickers.
+		this.draw();
+		this.wet.wipe();
+	}
+
+	// Practice questions
+
+	/** A question with everything written on it, which moves and goes away together. */
+	private withWork(id: string): string[] {
+		const q = this.scene.get(id);
+		if (q?.t !== 'question') return [id];
+		return [id, ...this.workOn(q).map(([other]) => other)];
+	}
+
+	/** What lies on a question, by its middle. */
+	private workOn(q: QuestionObject): [id: string, object: PageObject][] {
+		return [...this.scene.all()].filter(([id, object]) => {
+			if (isSheet(object)) return false;
+			const { x, y, w, h } = this.scene.bounds(id)!;
+			return this.inBox(q, { x: x + w / 2, y: y + h / 2 });
+		});
+	}
+
+	/** The part of a question that something is an answer to, or -1. */
+	private partOf(q: QuestionObject, id: string): number {
+		const { x, y, w, h } = this.scene.bounds(id)!;
+		return partAt(q, x + w / 2, y + h / 2);
+	}
+
+	/** The work in one answer space. */
+	workIn(q: QuestionObject, part: number): [id: string, object: PageObject][] {
+		return this.workOn(q).filter(([id]) => this.partOf(q, id) === part);
+	}
+
+	/**
+	 * A key for the work in each answer space, or an empty one where there is none. It changes
+	 * when the work does, but not when it only moves along with the question.
+	 */
+	workKeys(q: QuestionObject): string[] {
+		// Read so that this is worked out again after every change.
+		void this.version;
+		const found: string[][] = q.parts.map(() => []);
+		for (const [id, object] of this.workOn(q)) {
+			found[this.partOf(q, id)]?.push(object.t === 'text' ? id + plainText(object.body) : id);
+		}
+		return found.map((ids) => (ids.length > 0 ? digest(ids.sort().join('\n')) : ''));
+	}
+
+	/** Questions that show Claude's clean copy instead of the work itself. */
+	edited = $state.raw<ReadonlySet<string>>(new Set());
+
+	/** Switches a question between Raw and Edited. The work itself never changes. */
+	showEdited(id: string, edited: boolean): void {
+		const next = new Set(this.edited);
+		if (edited) next.add(id);
+		else next.delete(id);
+		this.edited = next;
+		editedOn.set(this.pageId, next);
+		this.veil();
+		this.redraw();
+	}
+
+	/** Hides the work that a clean copy is shown for. */
+	private veil(): void {
+		const { scene } = this;
+		const veiled = new Set<string>();
+		for (const id of this.edited) {
+			const q = scene.get(id);
+			if (q?.t !== 'question') continue;
+			for (const [work] of this.workOn(q)) if (q.parts[this.partOf(q, work)]?.tidy) veiled.add(work);
+		}
+		const before = scene.veiled;
+		const changed = [...before, ...veiled].filter((id) => before.has(id) !== veiled.has(id));
+		if (changed.length === 0) return;
+		scene.veiled = veiled;
+		this.placedStale = true;
+		for (const id of changed) if (scene.get(id)?.t === 'ink') this.tiles.invalidate(scene.bounds(id)!);
+	}
+
+	/** Goes back to Raw where someone writes on a clean copy, or they wouldn't see it. */
+	private showNewWork(ids: Set<string>): void {
+		for (const id of this.edited) {
+			const q = this.scene.get(id);
+			if (q?.t !== 'question') continue;
+			const isNew = ([work]: [string, PageObject]) =>
+				ids.has(work) && !this.scene.veiled.has(work) && !!q.parts[this.partOf(q, work)]?.tidy;
+			if (this.workOn(q).some(isNew)) this.showEdited(id, false);
+		}
+	}
+
+	/** Makes an answer space taller when what was just written gets near its end. */
+	private makeRoom({ x, y, w, h }: Rect, writing: string): void {
+		for (const [id, q] of this.scene.all()) {
+			if (q.t !== 'question') continue;
+			const part = partAt(q, x + w / 2, y + h / 2);
+			if (part < 0) continue;
+			const area = answerArea(q, part);
+			const short = y + h + ANSWER_MARGIN - (area.y + area.h);
+			if (short <= 0) return;
+			const parts = q.parts.map((p, i) => (i === part ? { ...p, space: p.space + short + ANSWER_STEP } : p));
+			this.reflow(id, q, { ...q, parts }, writing);
+			return;
+		}
+	}
+
+	/** Changes a question as one step for undo. What is on it and below it makes way. */
+	changeQuestion(id: string, change: (q: QuestionObject) => QuestionObject): void {
+		const q = this.scene.get(id);
+		if (q?.t === 'question') this.page.step(() => this.reflow(id, q, change(q)));
+	}
+
+	private reflow(id: string, before: QuestionObject, changed: QuestionObject, writing?: string): void {
+		const after = { ...changed, h: heightOf(changed) };
+		for (const [other, object] of [...this.scene.all()]) {
+			if (other === id || other === writing) continue;
+			const box = this.scene.bounds(other)!;
+			// Another column of the page stays as it is.
+			if (box.x + box.w < before.x - BESIDE || box.x > before.x + before.w + BESIDE) continue;
+			const at = isSheet(object) ? box.y : box.y + box.h / 2;
+			const by = shiftAt(before, after, at - before.y);
+			if (Math.abs(by) > 0.5) this.page.patch(other, { y: object.y + by });
+		}
+		this.page.add(after, id);
+	}
+
+	// Snapping to anchors
+
+	/** An anchor of another drawing that is close enough to snap to. */
+	private anchorNear(at: Point, reach: number, except?: ReadonlySet<string>): Point | null {
+		return settings.get('ink.anchors') ? this.scene.anchorAt(at, reach, except) : null;
+	}
+
+	/** Shows what a click would do here, with the Pen tool or the Curve tool in hand. */
+	private hover(e: PointerEvent): void {
+		const tool = this.effectiveTool;
+		this.snap = null;
+		if (tool !== 'path' && tool !== 'curve') return;
+		const at = this.at(e);
+		const reach = SNAP_DISTANCE / this.camera.z;
+		const { curve, pen } = this;
+		const own = curve?.knots ?? pen.path?.anchors ?? [];
+		const growing = curve ? !curve.id : !!pen.path?.growing;
+		const near = own.map((p) => distance(p, at));
+		const nearest = near.indexOf(Math.min(...near));
+		if (near.length > 0 && near[nearest]! <= reach) {
+			const { x, y } = own[nearest]!;
+			const last = nearest === own.length - 1;
+			const closes = growing && nearest === 0 && own.length > (curve ? 2 : 1);
+			// The first click on an anchor with a handle only takes the handle away.
+			const straight = curve ? true : length(pen.path!.anchors[nearest]!.out) === 0;
+			const ends = growing && last && own.length > 1 && straight;
+			this.snap = { x, y, does: closes ? 'close' : ends ? 'finish' : 'anchor' };
+			this.ahead = null;
+			pen.ahead = null;
+			this.redraw();
+			return;
+		}
+		if (own.length > 0 && !growing) return;
+		const free = tool === 'path' && e.shiftKey && own.length > 0;
+		const found = free ? null : this.anchorNear(at, reach);
+		if (found) this.snap = { x: found.x, y: found.y, does: 'anchor' };
+		if (curve) {
+			this.ahead = found ?? at;
+			this.redraw();
+		} else pen.hover(found ?? at, e.shiftKey);
+	}
+
+	/** Where a point that is dragged to `at` goes: onto an anchor nearby, or just there. */
+	private snapMoved(at: Point): Point {
+		const reach = SNAP_DISTANCE / this.camera.z;
+		const own = this.curve ?? this.pen.path;
+		const points = this.curve?.knots ?? this.pen.path?.anchors ?? [];
+		const found =
+			(settings.get('ink.anchors') &&
+				points.find((p, i) => i !== own!.active && distance(p, at) <= reach)) ||
+			this.anchorNear(at, reach);
+		this.snap = found ? { x: found.x, y: found.y, does: 'anchor' } : null;
+		return found ? { x: found.x, y: found.y } : at;
+	}
+
+	/** The anchor of a selected drawing that was pressed, which then snaps to others. */
+	private anchorHeld(at: Point): Point | null {
+		const reach = SNAP_DISTANCE / this.camera.z;
+		return (
+			this.selectedInks.flatMap(([, ink]) => anchorsOf(ink)).find((p) => distance(p, at) <= reach) ?? null
+		);
+	}
+
+	private moveBy(from: Point, at: Point, anchor?: Point | null): { dx: number; dy: number } {
+		const by = { dx: at.x - from.x, dy: at.y - from.y };
+		this.snap = null;
+		if (!anchor) return by;
+		const there = { x: anchor.x + by.dx, y: anchor.y + by.dy };
+		const found = this.anchorNear(there, SNAP_DISTANCE / this.camera.z, this.selection);
+		if (!found) return by;
+		this.snap = { x: found.x, y: found.y, does: 'anchor' };
+		return { dx: found.x - anchor.x, dy: found.y - anchor.y };
+	}
+
+	// Curves
+
+	/**
+	 * Presses the page with the Curve tool. Says whether that added a point, or null when it
+	 * ended a change to a finished curve.
+	 */
+	private pressCurve(at: Point, reach: number): boolean | null {
+		const place = this.anchorNear(at, reach) ?? at;
+		this.snap = null;
+		this.ahead = null;
+		if (!this.curve) {
+			const id = this.scene.inkAt(at, reach).findLast((i) => (this.scene.get(i) as Ink).knots);
+			if (id) this.reopenCurve(id);
+		}
+		const { curve } = this;
+		if (!curve) {
+			this.curve = { id: null, knots: [place], closed: false, active: 0, changed: true, style: null };
+			this.redraw();
+			return true;
+		}
+		const { knots, closed, id } = curve;
+		const near = knots.map((k) => distance(k, at));
+		const nearest = near.indexOf(Math.min(...near));
+		if (near[nearest]! <= reach) {
+			this.curve = { ...curve, active: nearest };
+			return false;
+		}
+		let index = knots.length;
+		if (id) {
+			const segment = segmentAt(knots, closed, at, reach);
+			if (segment === null) {
+				this.finishCurve();
+				return null;
+			}
+			index = segment + 1;
+		}
+		this.curve = { ...curve, knots: knots.toSpliced(index, 0, id ? at : place), active: index, changed: true };
+		this.redraw();
+		return true;
+	}
+
+	private reopenCurve(id: string): void {
+		const ink = this.scene.get(id);
+		if (ink?.t !== 'ink' || !ink.knots) return;
+		this.hideInk(id);
+		this.curve = {
+			id,
+			knots: ink.knots.map(([x, y]) => ({ x: ink.x + x * ink.s, y: ink.y + y * ink.s })),
+			closed: !!ink.closed,
+			active: -1,
+			changed: false,
+			style: { tool: ink.tool, color: ink.color, width: ink.width * ink.s }
+		};
+		this.redraw();
+	}
+
+	private moveKnot(to: Point): void {
+		const curve = this.curve;
+		if (!curve) return;
+		this.curve = { ...curve, knots: curve.knots.with(curve.active, to), changed: true };
+		this.redraw();
+	}
+
+	/** A click on the last point of a new curve ends it, and one on the first closes it. */
+	private clickKnot(): void {
+		const curve = this.curve;
+		if (!curve || curve.id) return;
+		const { knots, active } = curve;
+		if (active === 0 && knots.length > 2) this.curve = { ...curve, closed: true };
+		else if (active < knots.length - 1) return;
+		this.finishCurve();
+	}
+
+	/** Takes away the point that was pressed last. */
+	removeKnot(): void {
+		const curve = this.curve;
+		if (!curve || curve.active < 0) return;
+		const knots = curve.knots.toSpliced(curve.active, 1);
+		if (knots.length === 0) return this.dropCurve();
+		const active = Math.max(0, curve.active - 1);
+		this.curve = { ...curve, knots, active, changed: true };
+		if (knots.length < 2 && curve.id) this.finishCurve();
+		this.redraw();
+	}
+
+	finishCurve(): void {
+		const curve = this.curve;
+		if (!curve) return;
+		this.dropCurve();
+		const { id, knots, closed, changed } = curve;
+		if (!changed) return;
+		if (knots.length < 2) {
+			if (id) this.page.step(() => this.page.remove([id]));
+			return;
+		}
+		this.saveLine(curve, smooth(knots, closed), (at) => ({
+			knots: knots.map((k) => [k.x - at.x, k.y - at.y])
+		}));
+	}
+
+	/** Saves an open curve or path, given what to keep so that its points can be changed again. */
+	private saveLine(
+		{ id, closed, style }: Pick<OpenPath, 'id' | 'closed' | 'style'>,
+		line: Point[],
+		points: (at: Point) => Pick<Ink, 'knots' | 'anchors'>
+	): void {
+		const packed = packPoints(asInk(line));
+		const { tool, color, width } = style ?? tools.pen;
+		const z = (id && this.scene.get(id)?.z) || this.page.nextZ();
+		const ink: Ink = {
+			t: 'ink', z, tool, color, width, sim: false, clean: true, s: 1, ...packed, closed,
+			...points(packed)
+		};
+		this.page.step(() => this.makeRoom(inkBounds(ink), this.page.add(ink, id ?? undefined)));
+	}
+
+	/** Puts the curve away without saving it. */
+	dropCurve(): void {
+		const id = this.curve?.id;
+		this.curve = null;
+		this.ahead = null;
+		if (id) this.unhide(id);
+		this.redraw();
+	}
+
+	private drawCurve(context: CanvasRenderingContext2D, curve: OpenCurve): void {
+		const { id, knots, closed, style } = curve;
+		const ahead = !id && this.ahead;
+		const closes = this.snap?.does === 'close';
+		const line = closes || !ahead ? smooth(knots, closed || closes) : smooth([...knots, ahead], false);
+		this.drawLine(context, line, style, ahead || closes ? 0.4 : 1);
+	}
+
+	private drawLine(
+		context: CanvasRenderingContext2D, line: Point[], style: PenStyle | null, strength: number
+	): void {
+		const { tool, color, width } = style ?? tools.pen;
+		context.fillStyle = this.scene.dark ? inkOnDark(color) : color;
+		context.globalAlpha = OPACITY[tool] * strength;
+		context.fill(cleanPath(asInk(line), width));
+	}
+
+	// Paths of the Pen tool
+
+	/** Presses the page with the Pen tool. Returns false when that ended the path. */
+	private pressPath(e: MouseEvent, reach: number): boolean {
+		const at = this.at(e);
+		if (!this.pen.path && (e.ctrlKey || e.metaKey)) {
+			const id = this.scene.inkAt(at, reach).findLast((i) => this.hasPoints(i));
+			if (id) this.reopenPath(id);
+			return false;
+		}
+		this.snap = null;
+		if (this.pen.press(at, reach, e, this.anchorNear(at, reach) ?? at)) return true;
+		this.finishPath();
+		return false;
+	}
+
+	/** Whether this is a line whose points can be changed. */
+	hasPoints(id: string): boolean {
+		const object = this.scene.get(id);
+		return object?.t === 'ink' && !!(object.knots ?? object.anchors);
+	}
+
+	/** Opens a finished curve or path with the tool that made it. */
+	editPoints(id: string): void {
+		const object = this.scene.get(id);
+		if (object?.t !== 'ink') return;
+		this.select([]);
+		tools.pickLine(object.anchors ? 'path' : 'curve');
+		if (object.anchors) this.reopenPath(id);
+		else this.reopenCurve(id);
+	}
+
+	/** Opens a finished path. A curve of the Curve tool opens as the same line with handles. */
+	private reopenPath(id: string): void {
+		const ink = this.scene.get(id);
+		if (ink?.t !== 'ink') return;
+		if (ink.knots) {
+			this.reopenCurve(id);
+			this.curveToPath();
+			return;
+		}
+		const { x, y, s, tool, color, width } = ink;
+		this.hideInk(id);
+		this.pen.open({
+			id,
+			anchors: (ink.anchors ?? []).map(([ax, ay, ix, iy, ox, oy]) => ({
+				x: x + ax * s, y: y + ay * s, in: { x: ix * s, y: iy * s }, out: { x: ox * s, y: oy * s }
+			})),
+			closed: !!ink.closed,
+			active: -1,
+			growing: false,
+			changed: false,
+			style: { tool, color, width: width * s }
+		});
+	}
+
+	/** Goes on with the open curve in the Pen tool. */
+	curveToPath(): void {
+		const { curve } = this;
+		if (!curve) return;
+		const { id, knots, closed, active, changed, style } = curve;
+		this.curve = null;
+		this.ahead = null;
+		const anchors = anchorsThrough(knots, closed);
+		this.pen.open({ id, anchors, closed, active, growing: !id, changed, style });
+	}
+
+	finishPath(): void {
+		const { path } = this.pen;
+		if (!path) return;
+		this.dropPath();
+		const { id, anchors, closed, changed } = path;
+		if (!changed) return;
+		if (anchors.length < 2) {
+			if (id) this.page.step(() => this.page.remove([id]));
+			return;
+		}
+		this.saveLine(path, flatten(anchors, closed), (at) => ({
+			anchors: anchors.map((a) => [a.x - at.x, a.y - at.y, a.in.x, a.in.y, a.out.x, a.out.y])
+		}));
+	}
+
+	/** Puts the path away without saving it. */
+	dropPath(): void {
+		const id = this.pen.path?.id;
+		this.pen.open(null);
+		if (id) this.unhide(id);
+	}
+
+	/** Takes the pressed point away, and the path with its last one. */
+	removeAnchor(): void {
+		if (!this.pen.remove()) this.finishPath();
+	}
+
+	private drawPath(context: CanvasRenderingContext2D, path: OpenPath): void {
+		const { anchors, closed, style } = path;
+		const { ahead } = this.pen;
+		if (this.snap?.does === 'close') this.drawLine(context, flatten(anchors, true), style, 0.4);
+		else if (ahead) this.drawLine(context, flatten([anchors.at(-1)!, corner(ahead)], false), style, 0.4);
+		this.drawLine(context, flatten(anchors, closed), style, 1);
+	}
+
+	/** Keeps the crop, curve, or path that is still open. */
+	finishOpen(): void {
+		this.finishCrop();
+		this.finishCurve();
+		this.finishPath();
+	}
+
+	// Eraser
+
+	private eraseAlong(from: Point, to: Point): void {
+		if (this.gesture?.kind !== 'erase') return;
+		const radius = ERASER_RADIUS / this.camera.z;
+		const steps = Math.max(1, Math.ceil(distance(from, to) / radius));
+		for (let i = 0; i <= steps; i++) {
+			const at = {
+				x: from.x + ((to.x - from.x) * i) / steps,
+				y: from.y + ((to.y - from.y) * i) / steps
+			};
+			for (const id of this.scene.inkAt(at, radius)) {
+				this.gesture.ids.add(id);
+				this.hideInk(id);
+				this.redraw();
+			}
+		}
+	}
+
+	private finishErase(ids: Set<string>): void {
+		if (ids.size > 0) this.page.step(() => this.page.remove(ids));
+		for (const id of ids) this.scene.hidden.delete(id);
+	}
+
+	private hideInk(id: string): void {
+		this.scene.hidden.add(id);
+		this.tiles.invalidate(this.scene.bounds(id)!);
+	}
+
+	private unhide(id: string): void {
+		this.scene.hidden.delete(id);
+		const box = this.scene.bounds(id);
+		if (box) this.tiles.invalidate(box);
+	}
+
+	// Selecting, moving, and resizing
+
+	private finishLasso(): void {
+		const loop = this.lasso ?? [];
+		this.lasso = null;
+		if (loop.length > 2) this.select(this.scene.inLasso(loop));
+	}
+
+	private finishMarquee(from: Point, to: Point): void {
+		this.lasso = null;
+		if (distance(from, to) * this.camera.z < TAP_DISTANCE) return this.selectAt(to);
+		const corners = [from, { x: to.x, y: from.y }, to, { x: from.x, y: to.y }];
+		this.select([...this.selection, ...this.scene.inLasso(corners)]);
+	}
+
+	private selectAt(at: Point): void {
+		const under = this.scene.objectAt(at, 6 / this.camera.z);
+		this.select(under ? this.withWork(under.id) : []);
+	}
+
+	select(ids: Iterable<string>): void {
+		this.selection = new Set(ids);
+		this.measureSelection();
+	}
+
+	selectAll(): void {
+		tools.current = 'select';
+		this.select([...this.scene.all()].filter(([, o]) => !isSheet(o)).map(([id]) => id));
+	}
+
+	private measureSelection(): void {
+		const boxes = [...this.selection].map((id) => this.scene.bounds(id)).filter((b) => !!b);
+		this.selectionBox = union(boxes);
+	}
+
+	/** Pulls a corner, which keeps proportions, or a side, which stretches. */
+	startResize(e: PointerEvent, side: Side = { x: 1, y: 1 }): void {
+		// A side lands exactly under the pointer, so it leaves out the room around thick lines.
+		const box = side.x && side.y ? this.selectionBox : this.selectionSize;
+		if (!box) return;
+		e.preventDefault();
+		this.rect = this.canvases.root.getBoundingClientRect();
+		this.capture(e);
+		this.gesture = { kind: 'resize', from: this.at(e), box, side };
+	}
+
+	/** Moves one text box by its grip. */
+	startMove(e: PointerEvent, id: string): void {
+		e.preventDefault();
+		this.rect = this.canvases.root.getBoundingClientRect();
+		this.select([id]);
+		this.capture(e);
+		this.gesture = { kind: 'move', from: this.at(e), moved: false };
+	}
+
+	private preview(shift: Shift, copy = false): void {
+		if (!this.shift && !copy) {
+			for (const id of this.selection) {
+				if (this.scene.get(id)?.t === 'ink') this.hideInk(id);
+			}
+		}
+		this.shift = shift;
+		this.redraw();
+	}
+
+	private dropShift(): void {
+		for (const id of this.selection) this.unhide(id);
+		this.shift = null;
+	}
+
+	private commitShift(copy = false): void {
+		const shift = this.shift;
+		if (!shift) return;
+		const { sx, sy, turn } = shift;
+		this.dropShift();
+		this.last = { shift, copy };
+		if (copy) {
+			// Only moves can leave a copy behind.
+			this.insertCopies(copyObjects(this.scene, this.selection), { x: shift.dx, y: shift.dy });
+			return;
+		}
+		this.page.step(() => {
+			for (const id of this.selection) {
+				const object = this.scene.get(id);
+				if (!object) continue;
+				const at = shifted(shift, object);
+				if ((sx === 1 && sy === 1 && turn === 0) || object.t === 'question') this.page.patch(id, at);
+				else if (object.t === 'ink') this.page.add(shiftInk(object, shift), id);
+				else if (object.t === 'text') {
+					scaleTables(object.body, sx);
+					// A box that fits its table keeps doing so.
+					if (object.w === null && hasTable(object.body)) this.page.patch(id, at);
+					else {
+						const w = Math.max(60, (this.scene.bounds(id)?.w ?? 240) * sx);
+						this.page.patch(id, { ...at, w });
+					}
+				} else this.page.patch(id, { ...at, w: object.w * sx, h: object.h * sy });
+			}
+		});
+		this.redraw();
+	}
+
+	/** The last move, resize, or turn, and whether it made a copy. */
+	private last: { shift: Shift; copy: boolean } | null = null;
+
+	/** Does the last move, resize, or turn once more. Before the first one, it makes a copy. */
+	transformAgain(): void {
+		const box = this.selectionSize;
+		if (!this.last || !box) return this.duplicate();
+		const { shift, copy } = this.last;
+		const { sx, sy, turn } = shift;
+		if ((turn !== 0 && this.selectionLine === null) || (sx !== sy && !this.canStretch)) return;
+		// A resize or a turn is about the thing itself, wherever it is now.
+		const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+		const moved = sx === 1 && sy === 1 && turn === 0;
+		this.shift = moved ? shift : { ...shift, dx: 0, dy: 0, origin: turn ? middle : box };
+		this.commitShift(copy);
+	}
+
+	private apply(shift: Partial<Shift>): void {
+		this.shift = { ...STILL, ...shift };
+		this.commitShift();
+	}
+
+	nudge(dx: number, dy: number): void {
+		this.apply({ dx, dy });
+	}
+
+	// Exact sizes
+
+	private get selectedInks(): [id: string, ink: Ink][] {
+		return [...this.selection].flatMap((id) => {
+			const object = this.scene.get(id);
+			return object?.t === 'ink' ? [[id, object] as [string, Ink]] : [];
+		});
+	}
+
+	selectionHas(type: PageObject['t']): boolean {
+		return [...this.selection].some((id) => this.scene.get(id)?.t === type);
+	}
+
+	/** The box around the selection, measured along the middle of its lines. */
+	get selectionSize(): Rect | null {
+		// Read so that this is measured again whenever the selection changes.
+		if (!this.selectionBox) return null;
+		const boxes = [...this.selection]
+			.filter((id) => this.scene.get(id)?.t !== 'ink')
+			.map((id) => this.scene.bounds(id));
+		const inks = lineBox(this.selectedInks.map(([, ink]) => ink));
+		return union([...boxes, inks].filter((b) => !!b));
+	}
+
+	/** Whether the sides can be pulled. Text and PDF pages keep their proportions. */
+	get canStretch(): boolean {
+		return !this.selectionHas('text') && !this.selectionHas('pdf') && !this.selectionHas('question');
+	}
+
+	/** How thick the selected lines are, or null when something else is selected too. */
+	get selectionLine(): number | 'mixed' | null {
+		const inks = this.selectedInks;
+		if (!this.selectionBox || inks.length === 0 || inks.length < this.selection.size) return null;
+		const [first, ...others] = inks.map(([, ink]) => ink.width * ink.s);
+		return others.every((w) => Math.abs(w - first!) < 0.05) ? first! : 'mixed';
+	}
+
+	/** Gives the selection this width or height, measured from its top left corner. */
+	setSize(side: 'w' | 'h', to: number, together: boolean): void {
+		const box = this.selectionSize;
+		if (!box || box[side] === 0 || to < 1) return;
+		const scale = to / box[side];
+		const [sx, sy] = together ? [scale, scale] : side === 'w' ? [scale, 1] : [1, scale];
+		this.apply({ sx, sy, origin: { x: box.x, y: box.y }, keepLines: true });
+	}
+
+	setPlace(to: Partial<Point>): void {
+		const box = this.selectionSize;
+		if (box) this.apply({ dx: (to.x ?? box.x) - box.x, dy: (to.y ?? box.y) - box.y });
+	}
+
+	/** Turns the selected ink clockwise around its middle. */
+	turnSelection(degrees: number): void {
+		const box = this.selectionSize;
+		if (!box || this.selectionLine === null || degrees % 360 === 0) return;
+		const origin = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+		this.apply({ turn: (degrees * Math.PI) / 180, origin });
+	}
+
+	setLineWidth(width: number): void {
+		const wanted = Math.max(0.2, Math.min(200, width));
+		this.page.step(() => {
+			for (const [id, ink] of this.selectedInks) this.page.patch(id, { width: wanted / ink.s });
+		});
+	}
+
+	deleteSelection(): void {
+		const ids = this.selection;
+		this.select([]);
+		if (ids.size > 0) this.page.step(() => this.page.remove(ids));
+	}
+
+	/** Copies the selected objects a little lower on the same page. */
+	duplicate(): void {
+		this.insertCopies(copyObjects(this.scene, this.selection), { x: 24, y: 24 });
+	}
+
+	/** Adds copied objects and selects them. */
+	insertCopies(copies: ObjectCopy[], offset: Point): void {
+		const ids = this.page.step(() => copies.map((c) => pasteObject(this.page, c, offset)));
+		tools.current = 'select';
+		this.select(ids);
+	}
+
+	/** Adds plain text in a new box at the middle of the view. */
+	insertText(text: string): void {
+		const content = {
+			type: 'doc',
+			content: text.split(/\r?\n/).map((line) => ({
+				type: 'paragraph',
+				content: line ? [{ type: 'text', text: line }] : []
+			}))
+		};
+		const { x, y } = this.center;
+		const w = text.length > 60 ? 560 : null;
+		const copy = { t: 'text' as const, z: 0, x: x - (w ?? 120) / 2, y: y - 40, w, content };
+		this.insertCopies([copy], { x: 0, y: 0 });
+	}
+
+	/** Adds an empty table near the middle of the view, ready to type in its first cell. */
+	insertTable(rows: number, columns: number): void {
+		const { x, y } = this.center;
+		const content = emptyTable(rows, columns);
+		const [w, h] = [tableWidth(columns), rows * 34];
+		const at = this.freeBelow({ x: x - w / 2, y: y - h / 2, w, h });
+		const copy = { t: 'text' as const, z: 0, ...at, w: null, content };
+		const id = this.page.step(() => pasteObject(this.page, copy, { x: 0, y: 0 }));
+		this.select([]);
+		tools.current = 'text';
+		this.caret = 'start';
+		if (at.y + h > this.camera.y + (this.height - 120) / this.camera.z) {
+			this.setCamera({ ...this.camera, y: at.y + h / 2 - this.height / 2 / this.camera.z });
+		}
+		this.draw();
+		this.startEditing(id);
+	}
+
+	/** The first place from here down that covers no text, picture, or ink. PDF pages and questions can be covered. */
+	private freeBelow(area: Rect): Point {
+		// Text typed just now has grown its box, which is otherwise noticed a frame later.
+		for (const measure of this.texts) measure();
+		const taken = (at: Rect) =>
+			!this.scene.isEmpty(at) || this.scene.placedIn(at).some((p) => !isSheet(p.object));
+		let { y } = area;
+		while (taken(grow({ ...area, y }, 12))) y += 24;
+		return { x: area.x, y };
+	}
+
+	/** Adds formatted text in a new box beside what is in view. */
+	insertHtml(html: string, w: number | null = 520): void {
+		const holder = document.createElement('div');
+		holder.innerHTML = html;
+		const content = ProseMirrorParser.fromSchema(textSchema).parse(holder).toJSON();
+		const { x, y } = toPage(this.camera, { x: 60, y: 80 });
+		const copy = { t: 'text' as const, z: 0, x, y, w, content };
+		this.insertCopies([copy], { x: 0, y: 0 });
+	}
+
+	/** Puts equations under the selected handwriting, or in its place. One undo takes both back. */
+	insertMath(equations: string[], replace: boolean): void {
+		const box = this.selectionBox;
+		if (!box) return;
+		const content = {
+			type: 'doc',
+			content: equations.map((tex) => ({
+				type: 'paragraph',
+				content: [{ type: 'text', text: `$$${tex}$$` }]
+			}))
+		};
+		const y = replace ? box.y : box.y + box.h + 12;
+		const copy = { t: 'text' as const, z: 0, x: box.x, y, w: null, content };
+		const ink = [...this.selection].filter((id) => this.scene.get(id)?.t === 'ink');
+		this.page.step(() => {
+			if (replace) this.page.remove(ink);
+			this.insertCopies([copy], { x: 0, y: 0 });
+		});
+	}
+
+	/** Every page of the PDF that the selected page came from. */
+	selectWholePdf(): void {
+		const first = [...this.selection][0];
+		const object = first ? this.scene.get(first) : undefined;
+		if (object?.t !== 'pdf') return;
+		const same = [...this.scene.all()].filter(([, o]) => o.t === 'pdf' && o.asset === object.asset);
+		this.select(same.map(([id]) => id));
+	}
+
+	/** The selected picture, if that is all that is selected. */
+	get selectedImage(): string | null {
+		const [id, more] = this.selection;
+		return id && !more && this.scene.get(id)?.t === 'image' ? id : null;
+	}
+
+	/** The selected curve or path, if that is all that is selected. */
+	get selectedLine(): string | null {
+		const [id, more] = this.selection;
+		return id && !more && this.hasPoints(id) ? id : null;
+	}
+
+	startCrop(id: string): void {
+		const object = this.scene.get(id);
+		if (object?.t !== 'image') return;
+		this.select([id]);
+		const { x, y, w, h } = object;
+		this.cropping = { id, full: fullRect(object), keep: { x, y, w, h } };
+	}
+
+	setCrop(keep: Rect): void {
+		if (this.cropping) this.cropping = { ...this.cropping, keep };
+	}
+
+	/** The rest of the picture stays in the file, so it can be cropped again later. */
+	finishCrop(): void {
+		const cropping = this.cropping;
+		this.cropping = null;
+		const object = cropping && this.scene.get(cropping.id);
+		if (object?.t !== 'image') return;
+		const { id, full, keep } = cropping!;
+		const same = (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(object[k] - keep[k]) < 0.01);
+		if (!same) this.page.step(() => this.page.patch(id, { ...keep, crop: cropOf(full, keep) }));
+	}
+
+	cancelCrop(): void {
+		this.cropping = null;
+	}
+
+	recolorSelection(color: string): void {
+		this.page.step(() => {
+			for (const id of this.selection) {
+				if (this.scene.get(id)?.t === 'ink') this.page.patch(id, { color });
+			}
+		});
+	}
+
+	// Text
+
+	private clickText(e: { clientX: number; clientY: number }): void {
+		const at = this.at(e);
+		const found = this.scene.textAt(at);
+		this.caret = found ? { x: e.clientX, y: e.clientY } : null;
+		if (found) {
+			this.startEditing(found.id);
+			return;
+		}
+		const under = this.scene.placedAt(at);
+		if (under?.object.t === 'image') {
+			this.select([under.id]);
+			return;
+		}
+		// The first line's middle sits where the click was.
+		this.page.undo.stopCapturing();
+		const room = this.camera.x + (this.width - 16) / this.camera.z - at.x;
+		// On a phone, lines end at the edge of the screen.
+		const w = this.width < PHONE ? Math.round(Math.max(160, Math.min(LINE_WIDTH, room))) : null;
+		const id = this.page.addText(at.x, at.y - 12, w);
+		this.draw();
+		this.startEditing(id);
+	}
+
+	private startEditing(id: string): void {
+		this.editing = id;
+		// The editor takes the keyboard now, not a moment later, so no key is lost.
+		flushSync();
+	}
+
+	stopEditing(): void {
+		this.editing = null;
+	}
+
+	undo(): void {
+		this.page.undo.undo();
+	}
+
+	redo(): void {
+		this.page.undo.redo();
+	}
+
+	/** The selection box in screen coordinates, following a drag. */
+	get selectionOnScreen(): Rect | null {
+		const box = this.selectionBox;
+		if (!box) return null;
+		const s = this.shift ?? STILL;
+		const p = toScreen(this.camera, shifted(s, box));
+		const { z } = this.camera;
+		return { x: p.x, y: p.y, w: box.w * s.sx * z, h: box.h * s.sy * z };
+	}
+}
+
+const cleanInk = (shape: Shape): InkPoint[] => asInk(outline(shape));
+
+function coalesced(e: PointerEvent): PointerEvent[] {
+	const events = e.getCoalescedEvents?.() ?? [];
+	return events.length > 0 ? events : [e];
+}
+
+function distance(a: Point, b: Point): number {
+	return Math.hypot(a.x - b.x, a.y - b.y);
+}

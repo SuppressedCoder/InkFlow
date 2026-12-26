@@ -1,0 +1,17 @@
+[package]
+name = "dev-cloud"
+description = "Stands in for Supabase in tests: the real migrations on a real Postgres, behind the same addresses"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { workspace = true, features = ["net"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-uuid-1"] }
+tower-http = { version = "0.6", features = ["cors"] }
+uuid = { version = "1", features = ["serde", "v4"] }

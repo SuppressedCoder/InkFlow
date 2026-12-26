@@ -1,0 +1,94 @@
+import { cubicIn, cubicOut } from 'svelte/easing';
+import { prefersReducedMotion } from 'svelte/motion';
+import type { AnimationConfig } from 'svelte/animate';
+import type { TransitionConfig } from 'svelte/transition';
+
+/*
+ * Motion for things that Svelte adds, removes, or moves. Motion that CSS can do alone is in
+ * app.css. Only opacity and position on screen change here, never the size of the page, so
+ * the canvas is laid out once and the pen never waits.
+ */
+
+/** In milliseconds. Leaving is faster than arriving. */
+const ENTER = 220;
+const LEAVE = 150;
+
+const timed = (duration: number) => (prefersReducedMotion.current ? 0 : duration);
+
+type Edge = 'left' | 'right';
+const offset = (edge: Edge, share: number) => `translate:${(edge === 'left' ? -100 : 100) * share}% 0`;
+
+/** Brings a panel in from the edge of the window it belongs to. */
+export const slideIn = (_: Element, { edge, skip }: { edge: Edge; skip?: boolean }): TransitionConfig => ({
+	duration: skip ? 0 : timed(ENTER),
+	easing: cubicOut,
+	css: (_, away) => offset(edge, away)
+});
+
+/**
+ * Sends a panel back to its edge. Svelte makes it `inert` meanwhile, and the panel's own style
+ * lifts it out of the layout then, so the page has its full width from the start.
+ */
+export const slideOut = (_: Element, { edge, skip }: { edge: Edge; skip?: boolean }): TransitionConfig => ({
+	duration: skip ? 0 : timed(LEAVE),
+	easing: cubicIn,
+	css: (_, away) => offset(edge, away)
+});
+
+export const fadeIn = (_: Element): TransitionConfig => ({
+	duration: timed(ENTER),
+	easing: cubicOut,
+	css: (t) => `opacity:${t}`
+});
+
+export const fadeOut = (_: Element): TransitionConfig => ({
+	duration: timed(LEAVE),
+	easing: cubicIn,
+	css: (t) => `opacity:${t}`
+});
+
+/** Moves a list item to its new place. Items that stay out of sight just appear there. */
+export function glide(_: Element, { from, to }: { from: DOMRect; to: DOMRect }): AnimationConfig {
+	const dy = from.top - to.top;
+	const seen = Math.min(from.top, to.top) < innerHeight && Math.max(from.bottom, to.bottom) > 0;
+	return {
+		duration: dy && seen ? timed(ENTER) : 0,
+		easing: cubicOut,
+		css: (_, away) => `translate:0 ${away * dy}px`
+	};
+}
+
+const leaving = new WeakSet<HTMLDialogElement>();
+
+/**
+ * Whether a `close` event is news to the app. It comes late, when the app may have let go of the
+ * dialog for another one already, or opened the same one again, and must not close either.
+ */
+export const closedByPerson = (dialog: HTMLDialogElement): boolean =>
+	!leaving.has(dialog) && !dialog.open;
+
+/** Opens a dialog in front of everything, unless it is open. */
+export function showDialog(dialog: HTMLDialogElement): void {
+	leaving.delete(dialog);
+	if (!dialog.open) dialog.showModal();
+}
+
+/** Opens a dialog again that is still fading out. */
+export function dialogIn(dialog: HTMLDialogElement): TransitionConfig {
+	showDialog(dialog);
+	return { duration: 0 };
+}
+
+/**
+ * Closes a dialog and keeps it around while app.css fades it out. It is closed first, so the
+ * page underneath takes the pen and the keyboard right away.
+ */
+export function dialogOut(dialog: HTMLDialogElement): TransitionConfig {
+	leaving.add(dialog);
+	if (dialog.open) {
+		dialog.close();
+		// The browser gives the focus back to what opened the dialog, where canvas shortcuts don't work.
+		(document.activeElement as HTMLElement | null)?.blur();
+	}
+	return { duration: timed(LEAVE) };
+}

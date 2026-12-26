@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = ["crates/inkflow-core", "crates/inkflow-mcp", "crates/inkflow-sync", "crates/dev-cloud", "crates/dev-bridge", "crates/inkflow-ai", "crates/web-preview", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+publish = false
+
+[workspace.dependencies]
+inkflow-core = { path = "crates/inkflow-core" }
+inkflow-ai = { path = "crates/inkflow-ai" }
+inkflow-mcp = { path = "crates/inkflow-mcp" }
+inkflow-sync = { path = "crates/inkflow-sync" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

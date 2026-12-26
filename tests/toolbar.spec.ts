@@ -1,0 +1,102 @@
+import { expect, test, type App } from './app.ts';
+
+const bar = (app: App) => app.page.getByRole('toolbar', { name: 'Tools' });
+const boxOf = async (app: App) => (await bar(app).boundingBox())!;
+async function grip(app: App): Promise<[number, number]> {
+	const { x, y, width, height } = (await app.page.getByLabel('Move the toolbar').boundingBox())!;
+	return [x + width / 2, y + height / 2];
+}
+/** Whether a pop-up can be seen and pressed at each of its corners. */
+const whole = (app: App, name: string) =>
+	app.page.getByRole('group', { name }).evaluate((group) => {
+		const { left, top, right, bottom } = group.getBoundingClientRect();
+		const corners = [[left + 14, top + 14], [right - 14, top + 14], [left + 14, bottom - 14], [right - 14, bottom - 14]];
+		return corners.every(([x, y]) => group.contains(document.elementFromPoint(x!, y!)));
+	});
+
+test('the toolbar is dragged anywhere, stays on the page, and is there next time', async ({ app }) => {
+	const { page } = app;
+	const home = await boxOf(app);
+	expect(home.y + home.height).toBe(800 - 16);
+	const [x, y] = await grip(app);
+	await app.drag([[x, y], [x - 200, y - 300]]);
+	const moved = await boxOf(app);
+	expect(moved.x).toBeCloseTo(home.x - 200, 0);
+	expect(moved.y).toBeCloseTo(home.y - 300, 0);
+
+	await app.saved();
+	await app.open();
+	expect((await boxOf(app)).x).toBeCloseTo(moved.x, 0);
+	expect((await boxOf(app)).y).toBeCloseTo(moved.y, 0);
+
+	// It can't be lost past an edge, not even when the window shrinks.
+	await app.drag([await grip(app), [1270, 795]]);
+	await page.setViewportSize({ width: 800, height: 600 });
+	const corner = await boxOf(app);
+	expect(corner.x + corner.width).toBeCloseTo(800 - 8, 0);
+	expect(corner.y + corner.height).toBeCloseTo(600 - 16, 0);
+	await page.setViewportSize({ width: 1280, height: 800 });
+
+	await page.getByLabel('Move the toolbar').dblclick();
+	expect(await boxOf(app)).toEqual(home);
+});
+
+test('at the top, the toolbar leaves the buttons there free and opens downwards', async ({ app }) => {
+	const { page } = app;
+	await app.drag([await grip(app), [1000, 5]]);
+	for (const name of ['Show the sidebar', 'Ask Claude', 'Flashcards', 'Practice']) {
+		await page.getByRole('button', { name, exact: true }).click({ trial: true });
+	}
+	await page.getByLabel('Pen 1').click();
+	await page.getByLabel('Pen 1').click();
+	expect(await whole(app, 'Pen options')).toBe(true);
+	await page.getByLabel('Add a table').click();
+	expect(await whole(app, 'Table size')).toBe(true);
+	await page.getByRole('button', { name: '2 by 2' }).click();
+	await expect(page.locator('.box table')).toBeVisible();
+});
+
+test('moving the toolbar keeps the text being typed open', async ({ app }) => {
+	const { page } = app;
+	await page.mouse.click(300, 300);
+	await page.keyboard.type('Half a ');
+	const [x, y] = await grip(app);
+	await app.drag([[x, y], [x, y - 200]]);
+	await page.keyboard.type('sentence');
+	await expect(page.locator('.box.editing')).toHaveText('Half a sentence');
+});
+
+test('arrow keys move the toolbar from its handle', async ({ app }) => {
+	const home = await boxOf(app);
+	await app.page.getByLabel('Move the toolbar').focus();
+	await app.page.keyboard.press('ArrowUp');
+	await app.page.keyboard.press('ArrowLeft');
+	const moved = await boxOf(app);
+	expect(moved.x).toBeCloseTo(home.x - 24, 0);
+	expect(moved.y).toBeCloseTo(home.y - 24, 0);
+});
+
+test('a pen drags the toolbar without drawing', async ({ app }) => {
+	const home = await boxOf(app);
+	await app.page.getByLabel('Pen 1').click();
+	const [x, y] = await grip(app);
+	await app.pen([[x, y], [x, y - 100], [x, y - 200]]);
+	expect((await boxOf(app)).y).toBeCloseTo(home.y - 200, 0);
+	await expect(app.page.getByLabel('Undo')).toBeDisabled();
+});
+
+test.describe('on a touchscreen', () => {
+	test.use({ hasTouch: true, viewport: { width: 912, height: 1368 } });
+
+	test('a finger drags the toolbar', async ({ app }) => {
+		const home = await boxOf(app);
+		const cdp = await app.page.context().newCDPSession(app.page);
+		const [x, y] = await grip(app);
+		const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number }[]) =>
+			cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+		await touch('touchStart', { x, y });
+		for (let i = 1; i <= 5; i++) await touch('touchMove', { x, y: y - i * 100 });
+		await touch('touchEnd');
+		expect((await boxOf(app)).y).toBeCloseTo(home.y - 500, 0);
+	});
+});
