@@ -35,7 +35,7 @@
 		const left = keep.x + keep.w / 2 - barWidth / 2;
 		const top = keep.y > 64 ? keep.y - 54 : keep.y + keep.h + 16;
 		return {
-			left: Math.max(8, Math.min(controller.width - barWidth - 8, left)),
+			left: Math.max(8, Math.min(controller.clear - barWidth - 8, left)),
 			top: Math.max(8, Math.min(controller.height - 110, top))
 		};
 	});

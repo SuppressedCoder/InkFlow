@@ -268,8 +268,8 @@
 <nav
 	aria-label="Notebooks"
 	style="width:{width}px"
-	in:slideIn={{ edge: 'left' }}
-	out:slideOut={{ edge: 'left' }}
+	in:slideIn
+	out:slideOut
 >
 	<header>
 		{@render top?.()}

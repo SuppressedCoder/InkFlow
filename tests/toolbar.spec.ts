@@ -44,7 +44,7 @@ test('the toolbar is dragged anywhere, stays on the page, and is there next time
 test('at the top, the toolbar leaves the buttons there free and opens downwards', async ({ app }) => {
 	const { page } = app;
 	await app.drag([await grip(app), [1000, 5]]);
-	for (const name of ['Show the sidebar', 'Ask Claude', 'Flashcards', 'Practice']) {
+	for (const name of ['Show the sidebar', 'Ask Claude', 'Flashcards', 'Quizzes', 'Practice']) {
 		await page.getByRole('button', { name, exact: true }).click({ trial: true });
 	}
 	await page.getByLabel('Pen 1').click();
@@ -157,4 +157,36 @@ test('the toolbar never covers the title of a page that was just opened', async 
 	const title = (await app.page.getByLabel('Page title').boundingBox())!;
 	const { y, height } = await boxOf(app);
 	expect(title.y).toBeGreaterThanOrEqual(y + height);
+});
+
+test('no bar moves when a window opens, and the window covers neither', async ({ app }) => {
+	const { page } = app;
+	const study = page.getByRole('toolbar', { name: 'Study this page' });
+	const places = async () => [await boxOf(app), await study.boundingBox()];
+	const lookAt = async (width: number, height: number, x: number, y: number) => {
+		await page.setViewportSize({ width, height });
+		await app.call('setting_set', { key: 'ui.rail', value: true });
+		await app.call('setting_set', { key: 'ui.toolbar', value: { x, y } });
+		await app.open();
+		const before = await places();
+		for (const name of ['Ask Claude', 'Flashcards', 'Quizzes', 'Practice']) {
+			await study.getByRole('button', { name }).click();
+			const open = page.getByRole('complementary', { name });
+			await expect(open).toBeVisible();
+			expect(await places()).toEqual(before);
+			const box = (await open.boundingBox())!;
+			for (const bar of await places()) {
+				const apart = box.y >= bar!.y + bar!.height || box.y + box.height <= bar!.y ||
+					box.x >= bar!.x + bar!.width;
+				expect(apart, `${name} at ${width}, ${x}, ${y}`).toBe(true);
+			}
+		}
+		await study.getByRole('button', { name: 'Practice' }).click();
+		await expect(page.getByRole('complementary')).toHaveCount(0);
+		expect(await places()).toEqual(before);
+	};
+	await lookAt(1280, 800, 0.5, 0);
+	await lookAt(1280, 800, 0, 0);
+	await lookAt(1280, 800, 1, 1);
+	await lookAt(912, 1368, 0.5, 0);
 });

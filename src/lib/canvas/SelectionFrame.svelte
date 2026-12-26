@@ -32,7 +32,7 @@
 	let barHeight = $state(38);
 	const barLeft = $derived.by(() => {
 		const middle = (frame?.x ?? 0) + (frame?.w ?? 0) / 2 - barWidth / 2;
-		return Math.max(8, Math.min(controller.width - barWidth - 8, middle));
+		return Math.max(8, Math.min(controller.clear - barWidth - 8, middle));
 	});
 	// Above the selection if there is room, below it otherwise, and always on screen.
 	const barTop = $derived.by(() => {

@@ -13,7 +13,7 @@ test.describe('with the sidebar', () => {
 		await page.keyboard.type('Respiration makes ATP');
 		await page.keyboard.press('Escape');
 		await page.getByRole('button', { name: 'Flashcards' }).click();
-		await page.getByRole('tab', { name: 'Quizzes' }).click();
+		await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
 		await page.getByRole('button', { name: 'Make a quiz on this page' }).click();
 		claude.replies.push({ text: [JSON.stringify({ title: 'Respiration', questions })] });
 		await page.getByLabel('Claude API key').fill('sk-good');

@@ -103,7 +103,7 @@ test.describe('with fingers', () => {
 test.describe('with the sidebar', () => {
 	test.use({ rail: true });
 
-	test('held upright, the toolbar stays whole and the sidebar makes room for a panel', async ({ app }) => {
+	test('held upright, the toolbar stays whole and the sidebar stays when a window opens', async ({ app }) => {
 		const { page } = app;
 		const sidebar = page.getByRole('navigation', { name: 'Notebooks' });
 		const inside = async () => {
@@ -118,11 +118,10 @@ test.describe('with the sidebar', () => {
 		await expect(sidebar).toBeVisible();
 		await inside();
 		await page.getByRole('button', { name: 'Flashcards' }).click();
-		await expect(sidebar).toHaveCount(0);
-		await inside();
-		await page.getByRole('button', { name: 'Show the sidebar' }).click();
+		await expect(page.getByRole('complementary')).toBeVisible();
 		await expect(sidebar).toBeVisible();
-		await expect(page.getByRole('complementary')).toHaveCount(0);
+		await inside();
+		await page.getByRole('button', { name: 'Close Flashcards' }).click();
 
 		await page.setViewportSize({ width: 412, height: 860 });
 		await expect(sidebar).toHaveCount(0);
