@@ -3,6 +3,7 @@
 	import { findEquations } from '#lib/math/equations.ts';
 	import { typeset } from '#lib/math/typed.ts';
 	import { settings } from '#lib/settings.svelte.ts';
+	import { untrack } from 'svelte';
 	import type { CardText } from './words.ts';
 
 	let {
@@ -30,10 +31,13 @@
 	);
 	const math = $derived([stored.front, stored.back].filter((side) => findEquations(side).length > 0));
 
-	/** Puts the cursor in the first field that still needs something. */
+	/**
+	 * Puts the cursor in the first field that still needs something. The text is read without
+	 * following it, or the cursor would jump at every letter.
+	 */
 	function focus(form: HTMLFormElement) {
 		const fields = form.querySelectorAll('textarea');
-		const field = fields[text.front && !text.back ? 1 : 0]!;
+		const field = fields[untrack(() => text.front && !text.back) ? 1 : 0]!;
 		field.focus();
 		field.setSelectionRange(field.value.length, field.value.length);
 	}
