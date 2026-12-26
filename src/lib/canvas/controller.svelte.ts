@@ -4,7 +4,7 @@ import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
 import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
-import { coveredBy, HOME_PLACE } from '#lib/ui/bar-place.ts';
+import { coveredBy, HOME_PLACE, PHONE_PLACE } from '#lib/ui/bar-place.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
@@ -398,8 +398,8 @@ export class PageController {
 	/** How much of the top and bottom of the view is behind the toolbar. */
 	private get covered(): { top: number; bottom: number } {
 		// On a phone the toolbar stays at the bottom.
-		const place = this.width < PHONE ? null : settings.get('ui.toolbar');
-		return coveredBy(place ?? HOME_PLACE, this.height);
+		const place = this.width < PHONE ? PHONE_PLACE : (settings.get('ui.toolbar') ?? HOME_PLACE);
+		return coveredBy(place, this.height);
 	}
 
 	/** Whether an on-screen keyboard has taken so much room that the tools step aside. */
@@ -408,7 +408,8 @@ export class PageController {
 	}
 
 	goHome(): void {
-		if (this.width >= NARROW) return this.setCamera(HOME);
+		const { top } = this.covered;
+		if (this.width >= NARROW) return this.setCamera({ ...HOME, y: -top });
 		let right = 1;
 		for (const [id, object] of this.scene.all()) {
 			if (isSheet(object) || object.t === 'text') {
@@ -417,7 +418,7 @@ export class PageController {
 		}
 		const margin = this.width < PHONE ? 20 : 48;
 		const z = Math.max(0.5, Math.min(1, (this.width - margin - 16) / right));
-		this.setCamera({ x: -margin / z, y: -64 / z, z });
+		this.setCamera({ x: -margin / z, y: -Math.max(64, top) / z, z });
 	}
 
 	/** An object that a search or a citation led to, outlined for a moment. */
