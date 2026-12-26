@@ -9,7 +9,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/SuppressedCoder/inkflow-releases/releases/latest/download/latest.json"
+        "https://github.com/SuppressedCoder/InkFlow/releases/latest/download/latest.json"
       ],
       "requireSignedVersion": true
     }

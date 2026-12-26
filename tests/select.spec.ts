@@ -157,7 +157,7 @@ test('one key picks a tool, and the same key again takes the next in its group',
 	await page.keyboard.press('1');
 	await page.keyboard.press(']');
 	await page.getByLabel('Pen 1').click();
-	await expect(page.getByLabel('Width 3.6')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByLabel('Width 1.9')).toHaveAttribute('aria-pressed', 'true');
 
 	await page.keyboard.down('v');
 	for (let i = 0; i < 4; i++) await page.keyboard.down('v');

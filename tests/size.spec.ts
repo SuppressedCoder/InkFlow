@@ -16,7 +16,7 @@ test('a drawing gets the exact size, place, turn, and thickness that is typed', 
 	await expect(field('Height')).toHaveValue('100');
 	await type('Width', '300');
 	await expect(field('Height')).toHaveValue('150');
-	await expect(field('Line thickness')).toHaveValue('2.4');
+	await expect(field('Line thickness')).toHaveValue('1.3');
 	await expect.poll(() => app.inkIn(690, 340, 20, 20)).toBeGreaterThan(20);
 	await page.getByRole('button', { name: 'Keep proportions' }).click();
 	await type('Height', '1 in');
@@ -63,7 +63,7 @@ test('pulling a side stretches a drawing and keeps its line as it was', async ({
 	await expect(width).toHaveValue('200');
 	await pull('-1 0', -100, 0);
 	await expect(width).toHaveValue('300');
-	await expect(line).toHaveValue('2.4');
+	await expect(line).toHaveValue('1.3');
 	await expect.poll(() => app.inkIn(290, 385, 30, 25)).toBeGreaterThan(20);
 	await expect.poll(() => app.inkIn(440, 290, 20, 20)).toBeGreaterThan(20);
 	// The curve can still be changed.
@@ -74,7 +74,7 @@ test('pulling a side stretches a drawing and keeps its line as it was', async ({
 	await page.mouse.click(450, 300);
 	// A corner keeps proportions and makes the line thicker, away from the opposite corner.
 	await pull('-1 -1', -303, -10);
-	await expect(line).toHaveValue('4.8');
+	await expect(line).toHaveValue('2.6');
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Control+z');
 	await page.mouse.click(450, 300);

@@ -1,8 +1,8 @@
 name: Windows installer
 
 # Builds an installer to try on a Surface or other Windows PC. Download it from the
-# run's "Artifacts" section. It runs only when work lands on `latest`, because
-# Windows minutes count double on private repositories.
+# run's "Artifacts" section. It runs when work lands on `latest`. Unlike a release, it
+# never updates itself.
 on:
   push:
     branches: [latest]

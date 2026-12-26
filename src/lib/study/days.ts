@@ -14,6 +14,12 @@ export function dayStart(offset = 0, now = new Date()): number {
 
 export const dayEnd = (now?: Date) => dayStart(1, now);
 
+const SOON_MS = 60 * 60 * 1000;
+
+/** Whether a card that was just answered comes back in the same sitting, even when the day ends in between. */
+export const backToday = (due: number, now = new Date()) =>
+	due < Math.max(dayEnd(now), now.getTime() + SOON_MS);
+
 /** A study day by name, such as "2026-01-31". */
 export function dayName(offset = 0, now?: Date): string {
 	const day = new Date(dayStart(offset, now));

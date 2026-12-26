@@ -89,7 +89,7 @@
 		{#if !kinds.has('question')}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
-			class={['handle', { idle: controller.effectiveTool === 'pan' }]}
+			class={['handle', { idle: ['pan', 'zoom'].includes(controller.effectiveTool) }]}
 			data-ui
 			title="Drag to resize"
 			onpointerdown={(e) => controller.startResize(e)}

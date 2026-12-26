@@ -54,6 +54,8 @@ test('cards can be changed, deleted, and brought back', async ({ app }) => {
 	await page.keyboard.press('Control+Enter');
 	await page.keyboard.press('Escape');
 	const card = page.getByRole('article');
+	await expect(card).toContainText('One');
+	await expect(card).toContainText('Eins');
 	await card.getByRole('button', { name: 'Edit card' }).click();
 	await page.getByLabel('Back').fill('Uno');
 	await page.getByRole('button', { name: 'Save card' }).click();

@@ -1,13 +1,16 @@
 import { settings, type PenPreset } from './settings.svelte.ts';
 
-export type ToolName = 'select' | 'text' | 'ink' | 'curve' | 'path' | 'eraser' | 'lasso' | 'pan';
+export type ToolName = 'select' | 'text' | 'ink' | 'curve' | 'path' | 'eraser' | 'lasso' | 'pan' | 'zoom';
+
+/** The width a new pen of each kind starts with. The pen's is 0.35 mm on paper, a usual pen in OneNote. */
+export const USUAL_WIDTH: Record<PenPreset['tool'], number> = { pen: 1.3, pencil: 1.9, highlighter: 18 };
 
 const STARTER_PENS: PenPreset[] = [
-	{ tool: 'pen', color: '#1c2230', width: 2.4 },
-	{ tool: 'pen', color: '#2459e0', width: 2.4 },
-	{ tool: 'pen', color: '#c62f3b', width: 2.4 },
-	{ tool: 'pencil', color: '#5b6272', width: 2 },
-	{ tool: 'highlighter', color: '#f2c400', width: 18 }
+	{ tool: 'pen', color: '#1c2230', width: USUAL_WIDTH.pen },
+	{ tool: 'pen', color: '#2459e0', width: USUAL_WIDTH.pen },
+	{ tool: 'pen', color: '#c62f3b', width: USUAL_WIDTH.pen },
+	{ tool: 'pencil', color: '#5b6272', width: USUAL_WIDTH.pencil },
+	{ tool: 'highlighter', color: '#f2c400', width: USUAL_WIDTH.highlighter }
 ];
 
 export const INK_COLORS = [
@@ -24,10 +27,18 @@ export const INK_COLORS = [
 ];
 
 export const INK_WIDTHS: Record<PenPreset['tool'], number[]> = {
-	pen: [1.2, 1.8, 2.4, 3.6, 5.5],
-	pencil: [1.2, 2, 3, 4.5, 7],
+	// 0.25, 0.35, 0.5, 0.7, and 1 mm.
+	pen: [0.9, 1.3, 1.9, 2.6, 3.8],
+	pencil: [0.9, 1.3, 1.9, 2.6, 3.8],
 	highlighter: [10, 14, 18, 26, 36]
 };
+
+/** The widths that pens started with before they became thinner. They can't be picked anymore. */
+const OLD_USUAL: Partial<Record<PenPreset['tool'], number>> = { pen: 2.4, pencil: 2 };
+
+/** A saved pen that still has its old starting width gets the new one. */
+export const thinned = (pen: PenPreset): PenPreset =>
+	pen.width === OLD_USUAL[pen.tool] ? { ...pen, width: USUAL_WIDTH[pen.tool] } : pen;
 
 /** The tool in hand, shared by the toolbar, the page, and keyboard shortcuts. */
 class Tools {
@@ -36,8 +47,10 @@ class Tools {
 	/** The tool that the Curve button takes up: the automatic curve or the Pen tool. */
 	line = $state<'curve' | 'path'>('curve');
 
+	private kept = $derived(settings.get('ink.pens')?.map(thinned) ?? STARTER_PENS);
+
 	get pens(): PenPreset[] {
-		return settings.get('ink.pens') ?? STARTER_PENS;
+		return this.kept;
 	}
 
 	get pen(): PenPreset {

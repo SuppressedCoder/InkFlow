@@ -16,8 +16,8 @@
 	import { PHONE, type PageController } from '#lib/canvas/controller.svelte.ts';
 	import { inkOnDark } from '#lib/canvas/color.ts';
 	import { settings, type PenPreset } from '#lib/settings.svelte.ts';
-	import { INK_COLORS, INK_WIDTHS, tools } from '#lib/tools.svelte.ts';
-	import { HOME_PLACE, placeAt, type BarPlace } from './bar-place.ts';
+	import { INK_COLORS, INK_WIDTHS, tools, USUAL_WIDTH } from '#lib/tools.svelte.ts';
+	import { HOME_PLACE, PHONE_PLACE, placeAt, type BarPlace } from './bar-place.ts';
 	import TablePicker from './TablePicker.svelte';
 
 	let { controller, oninsert }: { controller: PageController | null; oninsert: () => void } =
@@ -46,7 +46,7 @@
 	/** Where on the toolbar it is held, while it is dragged. */
 	let held: { x: number; y: number } | null = null;
 	let dragged = $state<BarPlace | null>(null);
-	const place = $derived(small ? HOME_PLACE : (dragged ?? settings.get('ui.toolbar') ?? HOME_PLACE));
+	const place = $derived(small ? PHONE_PLACE : (dragged ?? settings.get('ui.toolbar') ?? HOME_PLACE));
 
 	/** The place that puts the toolbar's corner at a point of the window. */
 	function placeFor(x: number, y: number): BarPlace {
@@ -79,6 +79,8 @@
 	}}
 	onpointerdown={(e) => {
 		const { target } = e;
+		// A hand resting on the page while its pen picks an option doesn't close the options.
+		if (e.pointerType === 'touch' && settings.get('ink.penSeen')) return;
 		if (!(target as Element).closest('.toolbar')) editingPen = null;
 		if (!(target as Element).closest('.table')) pickingTable = false;
 		if (!(target as Element).closest('.more')) more = false;
@@ -87,7 +89,7 @@
 
 <div
 	bind:this={bar}
-	class={["toolbar", { small, below: place.y < 0.5, away: controller?.typesOnScreen }]}
+	class={["toolbar", { small, large: settings.largeButtons, below: place.y < 0.5, away: controller?.typesOnScreen }]}
 	style="--x:{place.x};--y:{place.y}"
 	role="toolbar"
 	aria-label="Tools"
@@ -302,7 +304,7 @@
 			{#each ['pen', 'pencil', 'highlighter'] as const as kind (kind)}
 				<button
 					aria-pressed={pen.tool === kind}
-					onclick={() => tools.changePen(index, { tool: kind, width: INK_WIDTHS[kind][2]! })}
+					onclick={() => tools.changePen(index, { tool: kind, width: USUAL_WIDTH[kind] })}
 				>
 					{NAMES[kind]}
 				</button>
@@ -337,7 +339,7 @@
 					onclick={() => tools.changePen(index, { width })}
 				>
 					<span
-						style="height:{Math.max(1.5, pen.tool === 'highlighter' ? width / 2 : width * 1.5)}px;
+						style="height:{pen.tool === 'highlighter' ? width / 2 : width * 2}px;
 							background:{shown(pen.color)}"
 					></span>
 				</button>
@@ -374,6 +376,8 @@
 		background: var(--raised);
 		box-shadow: var(--shadow);
 		transform: translate(calc(var(--x) * -100%), calc(var(--y) * -100%));
+		/* A pen that slips a little while it taps still presses the button. */
+		touch-action: none;
 	}
 	.mover {
 		display: grid;
@@ -409,21 +413,19 @@
 	.away {
 		display: none;
 	}
-	@media (pointer: coarse) {
-		.toolbar {
-			height: 54px;
-		}
-		.tool {
-			width: 44px;
-			height: 44px;
-		}
-		.tool.add {
-			width: 32px;
-		}
-		.mover {
-			width: 32px;
-			height: 44px;
-		}
+	.large {
+		height: 54px;
+	}
+	.large .tool {
+		width: 44px;
+		height: 44px;
+	}
+	.large .tool.add {
+		width: 32px;
+	}
+	.large .mover {
+		width: 32px;
+		height: 44px;
 	}
 	.small {
 		top: auto;
@@ -508,6 +510,7 @@
 		padding: 14px 4px 0;
 		overflow: auto hidden;
 		scrollbar-width: none;
+		touch-action: pan-x;
 	}
 	.pen {
 		flex: none;
@@ -578,24 +581,6 @@
 	.small .colors {
 		flex-wrap: wrap;
 		justify-content: space-between;
-	}
-	@media (pointer: coarse) {
-		.options .kinds button,
-		.options .widths button {
-			height: 40px;
-		}
-		.options .swatch {
-			width: 38px;
-			height: 38px;
-		}
-		.options .swatch::before {
-			inset: 6px;
-		}
-		.options .colors {
-			display: grid;
-			grid-template-columns: repeat(6, 1fr);
-			justify-items: center;
-		}
 	}
 	.kinds {
 		display: grid;
@@ -668,5 +653,42 @@
 	.widths span {
 		width: 24px;
 		border-radius: 20px;
+	}
+	/* The tools have room to spare, so they narrow a little before a pen is out of sight. */
+	.large:not(.small) .pens {
+		flex-shrink: 1;
+	}
+	.large .tool:not(.add) {
+		min-width: 36px;
+	}
+	.large:not(.small) .pen {
+		flex: 0 1 auto;
+		width: 38px;
+		min-width: 30px;
+	}
+	.large:not(.small) .pen svg {
+		margin: 0 auto;
+	}
+	.large .kinds button,
+	.large .widths button {
+		height: 44px;
+	}
+	.large .swatch {
+		width: 44px;
+		height: 44px;
+	}
+	.large .swatch::before {
+		inset: 7px;
+	}
+	.large .colors {
+		display: grid;
+		grid-template-columns: repeat(6, 1fr);
+		justify-items: center;
+	}
+	.large :global(.picker .cells) {
+		grid-template-columns: repeat(6, 38px);
+	}
+	.large :global(.picker .cells button) {
+		height: 38px;
 	}
 </style>
