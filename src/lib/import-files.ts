@@ -1,5 +1,6 @@
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
 import type { Point } from '#lib/canvas/geometry.ts';
+import { fitOnSheet, roomOn, TOP } from '#lib/canvas/paper.ts';
 import { importAsset } from '#lib/ipc.ts';
 import { pageSizes } from '#lib/pdf/files.ts';
 import { readUnreadText } from '#lib/pdf/text.ts';
@@ -23,6 +24,8 @@ export const ACCEPT = Object.keys(TYPES)
 const PAGE_GAP = 20;
 /** Leaves room for the page title. */
 const FIRST_Y = 96;
+/** A page of a PDF has margins of its own, so it may come this close to the end of a sheet. */
+const BELOW = 28;
 
 const typeOf = (file: File) =>
 	file.type || TYPES[file.name.split('.').pop()!.toLowerCase()] || 'application/octet-stream';
@@ -69,13 +72,17 @@ async function addFiles(files: readonly File[], controller: PageController, at: 
 async function addPdf(file: File, name: string, controller: PageController): Promise<void> {
 	const asset = await importAsset(name, 'application/pdf', await file.arrayBuffer());
 	const sizes = await pageSizes(asset.hash);
-	const { page, scene } = controller;
+	const { page, scene, paper } = controller;
+	const widest = paper ? roomOn(paper) : 960;
+	// Every page fits on a sheet, also under the title.
+	const tallest = paper ? paper.h - (FIRST_Y - TOP) - BELOW : Infinity;
 	const extent = scene.extent;
 	let y = extent ? Math.max(FIRST_Y, extent.y + extent.h + 48) : FIRST_Y;
 	const ids = page.step(() =>
 		sizes.map(({ w, h }, index) => {
-			const scale = w > 960 ? 960 / w : w < 480 ? 640 / w : 1;
+			const scale = Math.min(w > widest ? widest / w : w < 480 ? 640 / w : 1, tallest / h);
 			const size = { w: w * scale, h: h * scale };
+			y = fitOnSheet(paper, y, size.h, BELOW);
 			const id = page.add({ t: 'pdf', z: page.nextZ(), asset: asset.hash, page: index, x: 0, y, ...size });
 			y += size.h + PAGE_GAP;
 			return id;

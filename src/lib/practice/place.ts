@@ -1,4 +1,5 @@
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
+import { fitOnSheet } from '#lib/canvas/paper.ts';
 import type { ExamSet } from '#lib/ipc.ts';
 import { measured } from './measure.ts';
 import { FIRST_SPACE, WIDTH, type QuestionObject } from './question.ts';
@@ -33,6 +34,7 @@ export async function placeQuestions(controller: PageController, set: ExamSet, e
 	let y = extent ? Math.max(FIRST_Y, extent.y + extent.h + GAP) : FIRST_Y;
 	const ids = page.step(() =>
 		laid.map((question) => {
+			y = fitOnSheet(controller.paper, y, question.h);
 			const id = page.add({ ...question, z: page.nextZ(), y, number: ++number });
 			y += question.h + GAP;
 			return id;
