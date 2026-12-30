@@ -340,6 +340,7 @@
 							naming={library.pageId === fresh}
 							bind:opened={controller}
 							onrename={(id, title) => attempt(library.patch('page', id, { title }))}
+							onresize={(id, paper_size) => attempt(library.patch('page', id, { paper_size }))}
 							onerror={(message) => (problem = message)}
 						/>
 					{:else}

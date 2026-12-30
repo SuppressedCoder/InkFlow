@@ -149,6 +149,8 @@
 			paper:
 				row.table === 'page'
 					? {
+							size: row.item.paper_size,
+							resize: (paper_size) => attempt(library.patch('page', row.id, { paper_size })),
 							current: row.item.template,
 							pick: (template) => attempt(library.patch('page', row.id, { template }))
 						}

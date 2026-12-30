@@ -17,6 +17,7 @@ import { isSheet, Scene, type Placed } from './scene.ts';
 import { answerArea, digest, heightOf, partAt, shiftAt, type QuestionObject } from '#lib/practice/question.ts';
 import { corner, flatten, length } from './bezier.ts';
 import { anchorsThrough, segmentAt, smooth } from './curve.ts';
+import { keepOnPaper, LEFT, onPaper, TOP, zoomToFit, type Paper } from './paper.ts';
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
@@ -107,6 +108,8 @@ export class PageController {
 	private canvases!: Canvases;
 
 	camera = $state.raw<Camera>(HOME);
+	/** What the page is laid out on, or null for an infinite canvas. */
+	paper = $state.raw<Paper | null>(null);
 	/** False until the page has a view to go back to, or someone moves around. */
 	private viewed = false;
 	placed = $state.raw<{ id: string; object: Placed; box: Rect }[]>([]);
@@ -222,6 +225,7 @@ export class PageController {
 			if (canvas.width !== w) canvas.width = w;
 			if (canvas.height !== h) canvas.height = h;
 		}
+		this.camera = this.keep(this.camera);
 		this.placedStale = true;
 		this.showCaret();
 		// Drawn now, not on the next frame, because resizing a canvas clears it.
@@ -288,6 +292,7 @@ export class PageController {
 
 	private contentChanged(ids: Set<string>): void {
 		this.version++;
+		this.extent = undefined;
 		const { ink, added, placed } = this.scene.refresh(ids);
 		for (const area of ink) this.tiles.invalidate(area);
 		for (const entry of added) {
@@ -326,6 +331,7 @@ export class PageController {
 
 	textMeasured(id: string, w: number, h: number): void {
 		this.scene.setTextSize(id, w, h);
+		this.extent = undefined;
 		if (this.selection.has(id)) this.measureSelection();
 		if (this.editing === id) this.makeRoom(this.scene.bounds(id)!, id);
 	}
@@ -337,10 +343,41 @@ export class PageController {
 			this.zoomedAt = performance.now();
 			setTimeout(() => this.redraw(), 160);
 		}
-		this.camera = camera;
+		this.camera = this.keep(camera);
 		this.viewed = true;
 		this.placedStale = true;
 		this.redraw();
+	}
+
+	/** The box around everything on the page, worked out again after a change. */
+	private extent: Rect | null | undefined;
+
+	/** The nearest view that shows the paper. On an infinite canvas, every view will do. */
+	private keep(camera: Camera): Camera {
+		if (!this.paper || this.width === 0) return camera;
+		if (this.extent === undefined) this.extent = this.scene.extent;
+		return keepOnPaper(camera, this.paper, this.extent, this.clear, this.covered.top);
+	}
+
+	/** Lays the page out anew. What is on it stays where it is. */
+	setPaper(paper: Paper | null): void {
+		if (paper === this.paper) return;
+		this.paper = paper;
+		if (this.width === 0) return;
+		if (this.scene.size === 0) return this.goHome();
+		if (!paper) return;
+		this.setCamera({ ...this.camera, z: Math.min(this.camera.z, zoomToFit(paper, this.clear)) });
+	}
+
+	/** Brings paper back into view after a window opened over a part of it. */
+	settle(): void {
+		if (this.paper && this.width > 0) this.setCamera(this.camera);
+	}
+
+	/** Whether nothing is on the page yet. */
+	get empty(): boolean {
+		void this.version;
+		return this.scene.size === 0;
 	}
 
 	/** Restores a view before the page is on screen. */
@@ -363,7 +400,9 @@ export class PageController {
 		const all = this.scene.extent;
 		if (!all) return this.goHome();
 		// The title at the top left belongs to the page too.
-		const { x, y, w, h } = union([all, { x: 0, y: 0, w: 1, h: 1 }])!;
+		const { paper } = this;
+		const start = paper ? { x: LEFT, y: TOP, w: paper.w, h: 1 } : { x: 0, y: 0, w: 1, h: 1 };
+		const { x, y, w, h } = union([all, start])!;
 		const { covered } = this;
 		const [left, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
 		const fit = Math.min((this.clear - 2 * left) / w, (this.height - top - bottom) / h);
@@ -417,6 +456,10 @@ export class PageController {
 
 	goHome(): void {
 		const { top } = this.covered;
+		if (this.paper) {
+			const z = zoomToFit(this.paper, this.clear);
+			return this.setCamera({ x: LEFT, y: TOP - top / z, z });
+		}
 		if (this.width >= NARROW) return this.setCamera({ ...HOME, y: -top });
 		let right = 1;
 		for (const [id, object] of this.scene.all()) {
@@ -530,7 +573,9 @@ export class PageController {
 		}
 		if (this.grab(e, tool, at)) return;
 		if (this.selection.size > 0 && !(tool === 'select' && e.shiftKey)) this.select([]);
-		switch (tool) {
+		// Beside the paper there is nothing to write on, so a press there moves the page.
+		const writes = tool === 'ink' || (tool === 'text' && !this.scene.placedAt(at));
+		switch (writes && !this.canWriteAt(at) ? 'pan' : tool) {
 			case 'select':
 				this.gesture = { kind: 'marquee', from: at };
 				break;
@@ -561,6 +606,10 @@ export class PageController {
 				this.gesture = { kind: 'click', from: this.local(e), start: e };
 				break;
 		}
+	}
+
+	private canWriteAt(at: Point): boolean {
+		return !this.paper || onPaper(this.paper, at);
 	}
 
 	/** Takes hold of what was pressed, so one drag selects and moves it. */
@@ -1716,7 +1765,9 @@ export class PageController {
 		const holder = document.createElement('div');
 		holder.innerHTML = html;
 		const content = ProseMirrorParser.fromSchema(textSchema).parse(holder).toJSON();
-		const { x, y } = toPage(this.camera, { x: 60, y: 80 });
+		const corner = toPage(this.camera, { x: 60, y: 80 });
+		const { y } = corner;
+		const x = this.paper ? 0 : corner.x;
 		const copy = { t: 'text' as const, z: 0, x, y, w, content };
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
@@ -1812,11 +1863,14 @@ export class PageController {
 			this.select([under.id]);
 			return;
 		}
+		if (!this.canWriteAt(at)) return;
 		// The first line's middle sits where the click was.
 		this.page.undo.stopCapturing();
-		const room = this.camera.x + (this.width - 16) / this.camera.z - at.x;
-		// On a phone, lines end at the edge of the screen.
-		const w = this.width < PHONE ? Math.round(Math.max(160, Math.min(LINE_WIDTH, room))) : null;
+		// On a phone, lines end at the edge of the screen, and on paper before the edge of the sheet.
+		const screen = this.width < PHONE ? this.camera.x + (this.width - 16) / this.camera.z - at.x : Infinity;
+		const sheet = this.paper ? LEFT + this.paper.w - 24 - at.x : Infinity;
+		const room = Math.min(sheet, Math.max(160, screen));
+		const w = room < LINE_WIDTH || this.width < PHONE ? Math.round(Math.max(60, Math.min(LINE_WIDTH, room))) : null;
 		const id = this.page.addText(at.x, at.y - 12, w);
 		this.draw();
 		this.startEditing(id);

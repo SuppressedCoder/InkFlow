@@ -1,3 +1,4 @@
+import type { PaperSize } from './canvas/paper.ts';
 import type { Unit } from './canvas/units.ts';
 import { call } from './ipc.ts';
 import type { BarPlace } from './ui/bar-place.ts';
@@ -36,6 +37,8 @@ interface Values {
 	'practice.exam': string;
 	'page.last': string | null;
 	'page.template': Template;
+	/** How new pages are laid out, or `null` for an infinite canvas. */
+	'page.size': PaperSize | null;
 }
 
 export type Template = 'blank' | 'lined' | 'grid' | 'dotted';
@@ -64,7 +67,8 @@ const DEFAULTS: Values = {
 	'text.math': true,
 	'practice.exam': '',
 	'page.last': null,
-	'page.template': 'blank'
+	'page.template': 'blank',
+	'page.size': null
 };
 
 class Settings {

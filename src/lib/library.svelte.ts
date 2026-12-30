@@ -215,7 +215,7 @@ class Library {
 			.sort(byKey);
 		const template: Template = settings.get('page.template');
 		const sort_key = keyBefore(list, null);
-		return this.create('page', { section_id, parent_page_id, template, sort_key });
+		return this.create('page', { section_id, parent_page_id, template, paper_size: settings.get('page.size'), sort_key });
 	}
 
 	/** Moves a page, with its subpages, next to or under another page. */
