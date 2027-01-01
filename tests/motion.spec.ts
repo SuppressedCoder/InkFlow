@@ -159,7 +159,8 @@ test('nothing in the sidebar overlaps while notebooks and sections open and clos
 
 	// Changing one's mind halfway.
 	await page.locator('[data-row] > .main').first().click();
-	await page.waitForTimeout(60);
+	// Long enough to have moved a good way, however fast the computer is.
+	await page.waitForTimeout(110);
 	expect(await press(0), 'opening again while closing').toEqual(still);
 	await expect(page.getByRole('treeitem').first()).toHaveAttribute('aria-expanded', 'true');
 });
