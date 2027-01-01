@@ -55,6 +55,38 @@ test('a bar formats the text that is being typed', async ({ app }) => {
 	await expect(page.locator('.box h2 u')).toHaveText('Mitosis');
 });
 
+test('the bar for a text right below the title leaves the title in sight', async ({ app }) => {
+	const { page } = app;
+	const title = page.getByLabel('Page title');
+	const bar = page.getByRole('toolbar', { name: 'Text' });
+	const apart = async () => {
+		const [a, b] = [(await title.boundingBox())!, (await bar.boundingBox())!];
+		return a.x + a.width <= b.x || b.y >= a.y + a.height;
+	};
+	await title.fill('Mitosis');
+	await page.keyboard.press('Enter');
+	// Once something is on the page, the choice of its kind no longer stands below the title.
+	await page.keyboard.press('b');
+	await app.pen([[600, 500], [700, 520]]);
+	await page.keyboard.press('t');
+	await app.pen([[80, 190]]);
+	await page.keyboard.type('Cells divide in four phases');
+	await expect(bar).toBeVisible();
+	expect(await apart()).toBe(true);
+	await bar.getByRole('button', { name: 'Done' }).click();
+
+	// A longer title is shown in full and leaves no room beside it.
+	await title.fill('Mitosis, and how it differs from meiosis in all of its phases, with examples');
+	await page.keyboard.press('Enter');
+	expect(await title.evaluate((field) => field.scrollWidth <= field.clientWidth)).toBe(true);
+	await page.getByText('Cells divide').click();
+	await expect(bar).toBeVisible();
+	expect(await apart()).toBe(true);
+	// Nor does it cover the text.
+	const text = (await page.getByLabel('Text box').boundingBox())!;
+	expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual(text.y + text.height);
+});
+
 /**
  * Whether Windows may turn handwriting into text here. Chromium allows it in a field that
  * could be scrolled both ways by touch, which every element around it has a say in.

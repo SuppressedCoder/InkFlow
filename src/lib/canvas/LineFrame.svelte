@@ -53,7 +53,12 @@
 		{/each}
 	</svg>
 {/if}
-<div class="bar" role="toolbar" aria-label="Curve">
+<div
+	class="bar"
+	role="toolbar"
+	aria-label="Curve"
+	style="bottom:{controller.covered.bottom}px;left:{controller.clear / 2}px;max-width:{controller.clear - 16}px"
+>
 	<div class="kinds" data-ui>
 		<button
 			aria-pressed={tools.current === 'curve'}
@@ -132,13 +137,10 @@
 	}
 	.bar {
 		position: absolute;
-		bottom: 88px;
-		left: 50%;
 		display: flex;
 		align-items: center;
 		gap: 2px;
 		width: max-content;
-		max-width: calc(100% - 16px);
 		padding: 4px;
 		border-radius: 10px;
 		background: var(--raised);

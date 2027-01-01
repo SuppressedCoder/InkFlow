@@ -139,36 +139,61 @@ function otherKey(key: string, e: KeyboardEvent, controller: PageController): bo
  * same tool or command, except that plain E is the eraser too. The others stay off keys that
  * Illustrator uses.
  */
-export const TOOL_KEYS: [keys: string[], what: string][] = [
-	[['V'], 'Select, then Lasso'],
-	[['A'], 'Change the points of the selected drawing'],
-	[['Q'], 'Lasso'],
-	[['P'], 'Pen tool'],
-	[['Shift', '~'], 'Auto curve'],
-	[['T'], 'Type'],
-	[['B'], 'Ink pen, then your next pen'],
-	[['Shift', 'B'], 'Highlighter'],
-	[['N'], 'Pencil'],
-	[['E'], 'Eraser'],
-	[['H'], 'Hand, to move the page'],
-	[['Space'], 'Hand while it is held'],
-	[['Z'], 'Zoom: click to zoom in, Alt+click to zoom out, or drag sideways'],
-	[['Shift', 'G'], 'Add a table'],
-	[['1', '–', '9'], 'A pen by its place in the toolbar'],
-	[['[', ']'], 'Thinner or thicker line'],
-	[['Shift', 'C'], 'Switch a point between corner and smooth'],
-	[['Alt'], 'Hold and drag to copy'],
-	[['Ctrl', 'D'], 'Do the last move again'],
-	[['Ctrl', 'U'], 'Snap to anchors, on or off'],
-	[['Ctrl', '⇧', 'A'], 'Select nothing'],
-	[['Ctrl', '+'], 'Zoom in'],
-	[['Ctrl', '-'], 'Zoom out'],
-	[['Ctrl', 'scroll'], 'Zoom at the pointer. A trackpad pinch does too.'],
-	[['Ctrl', '0'], 'Show the whole page'],
-	[['Ctrl', '1'], 'Actual size'],
-	[['Ctrl', 'K'], 'Settings'],
-	[['Ctrl', 'F'], 'Search'],
-	[['Esc'], 'Stop typing, so these keys work']
+export const KEYS: { about: string; keys: [keys: string[], what: string][] }[] = [
+	{
+		about: 'Tools',
+		keys: [
+			[['V'], 'Select, then Lasso'],
+			[['Q'], 'Lasso'],
+			[['T'], 'Type'],
+			[['B'], 'Ink pen, then your next pen'],
+			[['1', '–', '9'], 'A pen by its place in the toolbar'],
+			[['N'], 'Pencil'],
+			[['Shift', 'B'], 'Highlighter'],
+			[['E'], 'Eraser'],
+			[['P'], 'Pen tool'],
+			[['Shift', '~'], 'Auto curve'],
+			[['H'], 'Hand, to move the page'],
+			[['Z'], 'Zoom: click to zoom in, Alt+click to zoom out, or drag sideways']
+		]
+	},
+	{
+		about: 'Drawing and editing',
+		keys: [
+			[['[', ']'], 'Thinner or thicker line'],
+			[['A'], 'Change the points of the selected drawing'],
+			[['Shift', 'C'], 'Switch a point between corner and smooth'],
+			[['Ctrl', 'U'], 'Snap to anchors, on or off'],
+			[['Alt'], 'Hold and drag to copy'],
+			[['Ctrl', 'D'], 'Do the last move again'],
+			[['Ctrl', 'Shift', 'A'], 'Select nothing'],
+			[['Shift', 'G'], 'Add a table'],
+			[['Esc'], 'Stop typing, so these keys work']
+		]
+	},
+	{
+		about: 'The page in view',
+		keys: [
+			[['Space'], 'Hand while it is held'],
+			[['Ctrl', 'scroll'], 'Zoom at the pointer. A trackpad pinch does too.'],
+			[['Ctrl', '+'], 'Zoom in'],
+			[['Ctrl', '-'], 'Zoom out'],
+			[['Ctrl', '0'], 'Show the whole page'],
+			[['Ctrl', '1'], 'Actual size'],
+			[['Home'], 'Back to the title']
+		]
+	},
+	{
+		about: 'Everything else',
+		keys: [
+			[['Ctrl', 'N'], 'New page'],
+			[['Ctrl', 'F'], 'Search, also for what the app can do'],
+			[['Ctrl', 'J'], 'Ask Claude'],
+			[['Ctrl', 'Shift', 'K'], 'Flashcards, with a new card from marked text'],
+			[['Ctrl', '\\'], 'Show or hide the sidebar'],
+			[['Ctrl', 'K'], 'Settings']
+		]
+	}
 ];
 
 function toolKey(key: string, { repeat, shiftKey, code }: KeyboardEvent): boolean {

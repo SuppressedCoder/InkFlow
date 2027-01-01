@@ -91,6 +91,12 @@ export class App {
 		await this.page.keyboard.press('Enter');
 	}
 
+	/** Opens the settings at one of their parts. */
+	async settings(part: 'General' | 'Pages' | 'Writing' | 'Claude' | 'Sync' | 'Keys'): Promise<void> {
+		await this.page.keyboard.press('Control+,');
+		await this.page.getByRole('tab', { name: part }).click();
+	}
+
 	/** Uses the library as the Claude app does, through a second program. Gives each answer's text. */
 	async asClaudeApp(calls: [tool: string, args: (last: string) => object][]): Promise<string[]> {
 		const connector = spawn(join(BINARIES, 'dev-bridge'), ['mcp', this.library], { stdio: ['pipe', 'pipe', 'inherit'] });

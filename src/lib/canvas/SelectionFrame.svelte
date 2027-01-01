@@ -14,6 +14,7 @@
 	import { ownReader } from '#lib/claude/own-reader.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { INK_COLORS } from '#lib/tools.svelte.ts';
+	import { placeBar } from './bar.ts';
 	import { toScreen } from './camera.ts';
 	import { inkOnDark } from './color.ts';
 	import type { PageController, Side } from './controller.svelte.ts';
@@ -39,17 +40,10 @@
 	let sizing = $state(false);
 	let barWidth = $state(0);
 	let barHeight = $state(38);
-	const barLeft = $derived.by(() => {
-		const middle = (frame?.x ?? 0) + (frame?.w ?? 0) / 2 - barWidth / 2;
-		return Math.max(8, Math.min(controller.clear - barWidth - 8, middle));
-	});
-	// Above the selection if there is room, below it otherwise, and always on screen.
-	const barTop = $derived.by(() => {
-		if (!frame) return 0;
-		const highest = controller.covered.top;
-		const above = frame.y - barHeight - 12;
-		const top = above >= highest ? above : frame.y + frame.h + 14;
-		return Math.max(highest, Math.min(controller.height - barHeight - 72, top));
+	const barPlace = $derived.by(() => {
+		if (!frame) return '';
+		const { x, y } = placeBar(controller, frame, { w: barWidth, h: barHeight }, { centered: true });
+		return `left:${x}px;top:${y}px;max-width:${controller.clear - 16}px`;
 	});
 
 	const CORNERS: Side[] = [{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: -1, y: 1 }];
@@ -117,76 +111,79 @@
 			aria-label="Selection"
 			bind:clientWidth={barWidth}
 			bind:clientHeight={barHeight}
-			style="top:{barTop}px;left:{barLeft}px"
+			style={barPlace}
 		>
-			<div class="row">
+			<!-- Where they don't all fit beside each other, whole groups go to another row. -->
+			<div class="groups">
 				{#if kinds.has('ink')}
-					{#each INK_COLORS as color (color.hex)}
-						<button
-							class="swatch"
-							title={color.name}
-							aria-label="Color {color.name}"
-							style="--color:{settings.dark ? inkOnDark(color.hex) : color.hex}"
-							onclick={() => controller.recolorSelection(color.hex)}
-						></button>
-					{/each}
-					<span class="rule"></span>
-					{#if settings.get('ai.on') || ownReader.on}
+					<div class="group">
+						{#each INK_COLORS as color (color.hex)}
+							<button
+								class="swatch"
+								title={color.name}
+								aria-label="Color {color.name}"
+								style="--color:{settings.dark ? inkOnDark(color.hex) : color.hex}"
+								onclick={() => controller.recolorSelection(color.hex)}
+							></button>
+						{/each}
+					</div>
+				{/if}
+				<div class="group">
+					{#if kinds.has('ink') && (settings.get('ai.on') || ownReader.on)}
 						<button title="Turn handwriting into typed text" onclick={() => (reading = 'text')}>
 							<TextInitial size={17} /> Text
 						</button>
 					{/if}
-					{#if settings.get('ai.on')}
-						<button
-							title="Turn handwritten math into an equation"
-							onclick={() => (reading = 'math')}
-						>
+					{#if kinds.has('ink') && settings.get('ai.on')}
+						<button title="Turn handwritten math into an equation" onclick={() => (reading = 'math')}>
 							<Sigma size={17} /> Equation
 						</button>
 					{/if}
-				{/if}
-				{#if kinds.has('pdf') && controller.selection.size === 1}
-					<button title="Select every page of this PDF" onclick={() => controller.selectWholePdf()}>
-						<Files size={17} /> All pages
+					{#if kinds.has('pdf') && controller.selection.size === 1}
+						<button title="Select every page of this PDF" onclick={() => controller.selectWholePdf()}>
+							<Files size={17} /> All pages
+						</button>
+					{/if}
+					{#if controller.selectedImage}
+						<button
+							title="Crop (Enter)"
+							onclick={() => controller.selectedImage && controller.startCrop(controller.selectedImage)}
+						>
+							<Crop size={17} /> Crop
+						</button>
+					{/if}
+					{#if controller.selectedLine}
+						<button
+							title="Change the points of this line (A)"
+							onclick={() => controller.selectedLine && controller.editPoints(controller.selectedLine)}
+						>
+							<Spline size={17} /> Points
+						</button>
+					{/if}
+					{#if !kinds.has('question')}
+						<button
+							title="Type an exact size, place, or line thickness"
+							aria-expanded={sizing}
+							onclick={() => (sizing = !sizing)}
+						>
+							<Ruler size={17} /> Size
+						</button>
+					{/if}
+				</div>
+				<div class="group">
+					<button title="Cut" aria-label="Cut" onclick={() => attempt(pressCopy(controller, true))}>
+						<Scissors size={17} />
 					</button>
-				{/if}
-				{#if controller.selectedImage}
-					<button
-						title="Crop (Enter)"
-						onclick={() => controller.selectedImage && controller.startCrop(controller.selectedImage)}
-					>
-						<Crop size={17} /> Crop
+					<button title="Copy" aria-label="Copy" onclick={() => attempt(pressCopy(controller, false))}>
+						<Copy size={17} />
 					</button>
-				{/if}
-				{#if controller.selectedLine}
-					<button
-						title="Change the points of this line (A)"
-						onclick={() => controller.selectedLine && controller.editPoints(controller.selectedLine)}
-					>
-						<Spline size={17} /> Points
+					<button title="Duplicate" aria-label="Duplicate" onclick={() => controller.duplicate()}>
+						<CopyPlus size={17} />
 					</button>
-				{/if}
-				{#if !kinds.has('question')}
-				<button
-					title="Type an exact size, place, or line thickness"
-					aria-expanded={sizing}
-					onclick={() => (sizing = !sizing)}
-				>
-					<Ruler size={17} /> Size
-				</button>
-				{/if}
-				<button title="Cut" aria-label="Cut" onclick={() => attempt(pressCopy(controller, true))}>
-					<Scissors size={17} />
-				</button>
-				<button title="Copy" aria-label="Copy" onclick={() => attempt(pressCopy(controller, false))}>
-					<Copy size={17} />
-				</button>
-				<button title="Duplicate" aria-label="Duplicate" onclick={() => controller.duplicate()}>
-					<CopyPlus size={17} />
-				</button>
-				<button title="Delete" aria-label="Delete" onclick={() => controller.deleteSelection()}>
-					<Trash size={17} />
-				</button>
+					<button title="Delete" aria-label="Delete" onclick={() => controller.deleteSelection()}>
+						<Trash size={17} />
+					</button>
+				</div>
 			</div>
 			{#if sizing}<SizePanel {controller} hasText={kinds.has('text')} />{/if}
 		</div>
@@ -307,20 +304,36 @@
 	.bar {
 		position: absolute;
 		width: max-content;
-		max-width: calc(100% - 16px);
 		padding: 4px;
 		border-radius: 10px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
 		cursor: default;
 	}
-	.row {
+	.groups {
 		display: flex;
 		flex-wrap: wrap;
+		row-gap: 2px;
+		overflow: clip;
+	}
+	.group {
+		position: relative;
+		display: flex;
 		align-items: center;
 		gap: 2px;
+		margin-left: -9px;
+		padding: 0 4px 0 13px;
 	}
-	.row button {
+	/* A line between two groups. The one before the first in a row is out of sight. */
+	.group::before {
+		content: '';
+		position: absolute;
+		left: 8px;
+		width: 1px;
+		height: 18px;
+		background: var(--line);
+	}
+	.group button {
 		display: flex;
 		align-items: center;
 		gap: 6px;
@@ -329,10 +342,10 @@
 		border-radius: 6px;
 		white-space: nowrap;
 	}
-	.row button:is(:hover, [aria-expanded='true']) {
+	.group button:is(:hover, [aria-expanded='true']) {
 		background: var(--hover);
 	}
-	.row .swatch {
+	.group .swatch {
 		width: 24px;
 		padding: 0;
 		justify-content: center;
@@ -346,19 +359,13 @@
 		box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.35);
 	}
 	:global(:where([data-large])) {
-		.row button {
+		.group button {
 			height: 40px;
 			padding: 0 10px;
 		}
-		.row .swatch {
+		.group .swatch {
 			width: 32px;
 			padding: 0;
 		}
-	}
-	.rule {
-		width: 1px;
-		height: 18px;
-		margin: 0 4px;
-		background: var(--line);
 	}
 </style>

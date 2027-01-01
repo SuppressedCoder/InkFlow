@@ -41,15 +41,26 @@ test('the search box also finds recent pages and runs actions', async ({ app }) 
 	await page.keyboard.press('Enter');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 	await page.keyboard.press('Control+f');
+	await page.getByRole('combobox').fill('table');
+	await expect(page.getByRole('option', { name: 'Add a table' })).toBeVisible();
 	await page.getByRole('combobox').fill('zzzz');
 	await expect(page.getByText('Nothing matches')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
+
+	// What is done to a page is not offered where there is none.
+	await page.keyboard.press('Control+f');
+	await page.getByRole('combobox').fill('study');
+	await page.getByRole('option', { name: 'Study' }).click();
+	await expect(page.getByRole('application')).toHaveCount(0);
+	await page.keyboard.press('Control+f');
+	await page.getByRole('combobox').fill('table');
+	await expect(page.getByText('Nothing matches')).toBeVisible();
 });
 
 test('paper is chosen for new pages and changed on old ones', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('Control+,');
+	await app.settings('Pages');
 	await page.getByRole('radio', { name: 'Grid paper' }).click();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toHaveCount(0);

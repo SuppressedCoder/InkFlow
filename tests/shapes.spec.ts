@@ -51,7 +51,7 @@ test('a rough line becomes level, unless the setting is off or the pen never res
 	expect((await selected(app)).h).toBeGreaterThan(14);
 	await page.keyboard.press('Delete');
 
-	await page.keyboard.press('Control+,');
+	await app.settings('Writing');
 	await page.getByLabel('Hold still to straighten shapes').uncheck();
 	await page.keyboard.press('Escape');
 	// A closed dialog has no role any more, but keys go to the page only once it is gone.

@@ -32,7 +32,7 @@
 </script>
 
 {#if pinned && place.width > 200}
-	<aside data-ui aria-label="Question {pinned.number}, pinned" style="left:{place.left}px;width:{place.width}px">
+	<aside data-ui aria-label="Question {pinned.number}, pinned" style="left:{place.left}px;top:{controller.covered.top}px;width:{place.width}px">
 		<button aria-expanded={open} onclick={() => (open = !open)}>
 			Question {pinned.number}
 			<span class={{ open }}><ChevronDown size={16} /></span>
@@ -51,7 +51,6 @@
 	aside {
 		position: absolute;
 		z-index: 4;
-		top: 52px;
 		border-radius: 10px;
 		background: var(--raised);
 		box-shadow: var(--shadow);

@@ -147,7 +147,16 @@ class Settings {
 	}
 
 	private showTheme(): void {
-		document.documentElement.dataset.theme = this.dark ? 'dark' : 'light';
+		const root = document.documentElement;
+		root.dataset.theme = root.style.colorScheme = this.dark ? 'dark' : 'light';
+		try {
+			// For app.html, which has no time to ask the core. Without a choice it asks the system.
+			const { theme } = this.values;
+			if (theme === 'system') localStorage.removeItem('theme');
+			else localStorage.setItem('theme', theme);
+		} catch {
+			// Where nothing can be kept, InkFlow starts in the theme of the system.
+		}
 	}
 }
 

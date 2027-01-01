@@ -348,6 +348,9 @@ export class PageController {
 	textMeasured(id: string, w: number, h: number): void {
 		this.scene.setTextSize(id, w, h);
 		this.extent = undefined;
+		// The bar beside a text goes by its size.
+		this.placedStale = true;
+		this.redraw();
 		if (this.selection.has(id)) this.measureSelection();
 		if (this.editing === id) this.makeRoom(this.scene.bounds(id)!, id);
 	}
@@ -495,6 +498,14 @@ export class PageController {
 	get clear(): number {
 		const left = this.width - this.behind;
 		return left < 240 ? this.width : left;
+	}
+
+	/** How far the title reaches. */
+	titleWidth = $state(0);
+	/** The title and its date in the view, for what should not cover them. */
+	get titleBox(): Rect {
+		const { z } = this.camera;
+		return { ...toScreen(this.camera, { x: 0, y: 0 }), w: this.titleWidth * z, h: 58 * z };
 	}
 
 	/** Whether a pen came down a moment ago, so that a touch is more likely the hand that holds it. */

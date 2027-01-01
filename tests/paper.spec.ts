@@ -144,7 +144,7 @@ test('a page changes its kind later without losing work beside the paper', async
 
 test('the kind of new pages is chosen in the settings', async ({ app }) => {
 	const { page } = app;
-	await page.keyboard.press('Control+,');
+	await app.settings('Pages');
 	await page.getByRole('dialog').getByRole('radio', { name: 'Letter sheets' }).click();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog')).toHaveCount(0);

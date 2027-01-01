@@ -213,17 +213,21 @@
 		box-shadow: 0 0 0 1px var(--line);
 	}
 	.box.editing {
+		border-radius: 0 0 5px 5px;
 		box-shadow: 0 0 0 1px var(--accent);
 		min-width: 120px;
 	}
+	/* A strip along the top of the frame. */
 	.grip {
 		position: absolute;
-		inset: -13px -1px auto -1px;
-		height: 12px;
-		border-radius: 4px 4px 0 0;
-		background: var(--accent)
-			radial-gradient(circle, var(--on-accent) 1px, transparent 1.4px) center / 6px 6px;
-		background-clip: padding-box;
+		inset: -13px -1px auto;
+		height: 13px;
+		border: 1px solid var(--accent);
+		border-bottom: 0;
+		border-radius: 5px 5px 0 0;
+		background:
+			linear-gradient(var(--accent) 0 0) center / 30px 3px no-repeat,
+			color-mix(in srgb, var(--accent) 14%, var(--paper));
 		cursor: move;
 		touch-action: none;
 	}
