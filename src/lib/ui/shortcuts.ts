@@ -105,7 +105,8 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		return true;
 	}
 	if (e.key === 'Escape') {
-		if (controller.editing) controller.stopEditing();
+		if (controller.found) controller.found = null;
+		else if (controller.editing) controller.stopEditing();
 		else if (controller.selection.size > 0) controller.select([]);
 		else return false;
 		return true;

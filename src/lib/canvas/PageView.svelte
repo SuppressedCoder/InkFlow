@@ -19,6 +19,7 @@
 	import Question from '#lib/practice/Question.svelte';
 	import type { QuestionObject } from '#lib/practice/question.ts';
 	import { frame } from '#lib/ui/frame.svelte.ts';
+	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
 	import PaperSizes from '#lib/ui/PaperSizes.svelte';
 	import { viewRect } from './camera.ts';
 	import type { Rect } from './geometry.ts';
@@ -277,6 +278,16 @@
 				></div>
 			{/key}
 		{/if}
+		{#if controller.found}
+			{#each controller.found.boxes as box, i (i)}
+				<div
+					class="found"
+					style="width:{box.w}px;height:{box.h}px;transform:translate({box.x}px,{box.y}px)"
+					in:fadeIn|global
+					out:fadeOut|global
+				></div>
+			{/each}
+		{/if}
 		<div class={['heading', { reachable: tools.current === 'text' }]}>
 			<!-- A press beside a short title is meant for it too. -->
 			<label data-ui={tools.current === 'text' ? '' : undefined}>
@@ -476,6 +487,23 @@
 		100% {
 			opacity: 0;
 		}
+	}
+	/* Like a highlighter over the words, which stay as dark as they were. */
+	.found {
+		position: absolute;
+		top: 0;
+		left: 0;
+		box-sizing: content-box;
+		margin: -1px -2px;
+		padding: 1px 2px;
+		border-radius: 3px;
+		background: rgb(255 227 112);
+		mix-blend-mode: multiply;
+		pointer-events: none;
+	}
+	:global([data-theme='dark']) .found {
+		background: rgb(104 82 0);
+		mix-blend-mode: screen;
 	}
 	.placed {
 		position: absolute;

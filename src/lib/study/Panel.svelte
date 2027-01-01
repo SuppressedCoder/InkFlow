@@ -202,7 +202,7 @@
 							<p class="about">
 								{when}
 								{#if from}
-									<button onclick={() => controller?.reveal(card.object_id!, true)}>{from}</button>
+									<button onclick={() => controller?.reveal(card.object_id!, { mark: true })}>{from}</button>
 								{/if}
 							</p>
 						{/if}

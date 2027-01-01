@@ -15,9 +15,10 @@
 	import Table from '@lucide/svelte/icons/table';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { onMount, untrack, type ComponentProps } from 'svelte';
+	import { onMount, tick, untrack, type ComponentProps } from 'svelte';
 	import { claudeApp } from '#lib/claude/app.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
+	import { showFound } from '#lib/find/show.ts';
 	import { front, STUDY } from '#lib/front.svelte.ts';
 	import { call, web, type Page, type Quiz } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
@@ -178,15 +179,16 @@
 		settingsPart = part;
 		dialog = 'settings';
 	}
-	/** An object to show once its page is open. */
-	let goal = $state.raw<{ page: string; object: string } | null>(null);
+	/** An object to show once its page is open, and the words in it that were searched for. */
+	let goal = $state.raw<{ page: string; object: string; words?: string } | null>(null);
 
 	$effect(() => {
 		if (!goal || controller?.pageId !== goal.page || controller.width === 0) return;
-		const { object } = goal;
+		const { object, words } = goal;
 		const target = controller;
 		goal = null;
-		untrack(() => target.reveal(object, true));
+		// Text has to be laid out to find words in it, which can't be done in the middle of an effect.
+		attempt(tick().then(() => (words ? showFound(target, object, words) : target.reveal(object, { mark: true }))));
 	});
 
 	$effect(() => {
@@ -572,9 +574,9 @@
 		<Finder
 			{commands}
 			onclose={close}
-			onopen={(page, object) => {
+			onopen={(page, object, words) => {
 				library.open(page);
-				if (object) goal = { page, object };
+				if (object) goal = { page, object, words };
 			}}
 		/>
 	{/if}

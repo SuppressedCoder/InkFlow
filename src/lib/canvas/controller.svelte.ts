@@ -281,7 +281,7 @@ export class PageController {
 		if (this.placedStale) {
 			this.placedStale = false;
 			const view = viewRect(this.camera, this.width, this.height);
-			this.placed = this.scene.placedIn(grow(view, 200 / this.camera.z));
+			this.placed = this.scene.placedIn(grow(view, 200 / this.camera.z), this.measured);
 		}
 		this.drawActive();
 		if (more) this.redraw();
@@ -353,6 +353,7 @@ export class PageController {
 		} else if (this.selection.size > 0) this.measureSelection();
 		if (this.editing && !this.scene.get(this.editing)) this.editing = null;
 		if (this.cropping && ids.has(this.cropping.id)) this.cropping = null;
+		if (this.found && ids.has(this.found.id)) this.found = null;
 		if (this.curve?.id && ids.has(this.curve.id)) this.dropCurve();
 		if (this.pen.path?.id && ids.has(this.pen.path.id)) this.dropPath();
 		this.redraw();
@@ -686,19 +687,49 @@ export class PageController {
 		return { x: -margin / z, y: -top / z, z };
 	}
 
-	/** An object that a search or a citation led to, outlined for a moment. */
+	/** An object that a card or a citation led to, outlined for a moment. */
 	pointedAt = $state.raw<{ id: string; box: Rect } | null>(null);
+	/** Words that a search led to. They stay marked until the page is used. */
+	found = $state.raw<{ id: string; boxes: Rect[] } | null>(null);
 
-	/** Brings an object into view, and points it out when `mark` is set. */
-	reveal(id: string, mark = false): void {
+	/** The text that is laid out although it may be out of sight. */
+	private measured: string | undefined;
+
+	/** The element of a text, wherever it is on the page. Its size is known from then on. */
+	textBox(id: string): HTMLElement | null {
+		this.measured = id;
+		this.placedStale = true;
+		this.draw();
+		flushSync();
+		this.measureTexts();
+		this.measured = undefined;
+		this.placedStale = true;
+		this.redraw();
+		return this.canvases.root.querySelector(`[data-object="${CSS.escape(id)}"]`);
+	}
+
+	/**
+	 * Brings an object into view, or the part of it that is at `at`. The page only moves sideways
+	 * as far as it takes to see all of it. With `mark`, the object is pointed out.
+	 */
+	reveal(id: string, { mark = false, at }: { mark?: boolean; at?: Rect } = {}): void {
+		if (this.scene.get(id)?.t === 'text') this.textBox(id);
 		const box = this.scene.bounds(id);
 		if (!box) return;
 		if (mark) this.pointedAt = { id, box };
-		const z = Math.min(1, (this.clear - 80) / Math.max(1, box.w));
-		const tall = box.h * z > this.height - 120;
+		const { camera, clear, height, start } = this;
+		const z = Math.min((clear - 80) / Math.max(1, box.w), Math.max(1, camera.z));
+		const usual = (start.x * start.z) / z;
+		const beyond = box.x + box.w + 40 / z - clear / z;
+		const tall = box.h * z > height - 120;
+		const y = at
+			? at.y + at.h / 2 - (height * 0.4) / z
+			: tall
+				? box.y - 40 / z
+				: box.y + box.h / 2 - height / 2 / z;
 		this.glideTo({
-			x: box.x + box.w / 2 - this.clear / 2 / z,
-			y: tall ? box.y - 40 / z : box.y + box.h / 2 - this.height / 2 / z,
+			x: Math.min(Math.max(usual, beyond), box.x - 40 / z),
+			y: Math.max(this.firstAt(z).y, y),
 			z
 		});
 	}
@@ -784,6 +815,7 @@ export class PageController {
 		// the sidebar, Delete puts the whole page in the trash.
 		(document.activeElement as HTMLElement | null)?.blur();
 		const looking = tool === 'pan' || tool === 'zoom';
+		if (!looking) this.found = null;
 		if (this.curve && tool !== 'curve' && !looking) this.finishCurve();
 		if (this.pen.path && tool !== 'path' && !looking) this.finishPath();
 		if (e.cancelable) e.preventDefault();
@@ -1190,6 +1222,7 @@ export class PageController {
 		this.tapAt = null;
 		if (!at || (e.target as Element).closest('[data-ui]')) return;
 		if (distance(at, { x: e.clientX, y: e.clientY }) >= 12) return;
+		this.found = null;
 		if (this.cropping) return this.finishCrop();
 		if (tools.current === 'zoom') return this.zoomStep(this.local(e), e.altKey);
 		if (tools.current === 'select') return this.selectAt(this.at(e));
