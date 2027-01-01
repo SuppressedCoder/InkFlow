@@ -46,8 +46,9 @@
 	.toast {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		padding: 7px 8px 7px 14px;
+		gap: 6px;
+		min-height: 38px;
+		padding: 4px 5px 4px 14px;
 		border-radius: 10px;
 		background: var(--ink);
 		color: var(--paper);
@@ -61,15 +62,15 @@
 	button {
 		display: grid;
 		place-items: center;
-		min-width: 24px;
-		height: 24px;
-		border-radius: 6px;
+		min-width: var(--press-inner);
+		height: var(--press-inner);
+		border-radius: 7px;
 	}
 	button:hover {
 		background: rgb(128 128 128 / 0.35);
 	}
 	.action {
-		padding: 0 9px;
+		padding: 0 10px;
 		font-weight: 650;
 	}
 </style>
