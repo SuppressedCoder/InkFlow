@@ -108,7 +108,7 @@ export function arrive(item: Element, from: DOMRect, to: DOMRect): void {
 	);
 }
 
-/** Fades the window over to other colors. Nothing in it can be pressed for that moment. */
+/** Fades the window over to something else. Nothing in it can be pressed for that moment. */
 export function fadeOver(change: () => void): void {
 	// Old versions of Safari can't.
 	if (prefersReducedMotion.current || !document.startViewTransition) return change();

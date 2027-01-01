@@ -290,7 +290,8 @@
 		font-size: 12px;
 	}
 	footer button {
-		padding: 3px 7px;
+		min-height: var(--press-inner);
+		padding: 0 7px;
 		border-radius: 6px;
 		color: var(--ink-soft);
 	}
@@ -319,7 +320,7 @@
 		display: flex;
 		align-items: center;
 		gap: 11px;
-		min-height: 36px;
+		min-height: calc(var(--press) + 4px);
 		padding: 0 8px;
 		border-radius: 9px;
 		text-align: left;
@@ -330,11 +331,6 @@
 	}
 	.starters button:hover {
 		background: var(--hover);
-	}
-	:global(:where([data-large])) {
-		.starters button {
-			min-height: 44px;
-		}
 	}
 	.problem {
 		display: grid;
@@ -372,15 +368,15 @@
 	.about button {
 		display: grid;
 		place-items: center;
-		width: 18px;
-		height: 18px;
+		width: calc(var(--press-inner) - 8px);
+		height: calc(var(--press-inner) - 8px);
 	}
 	textarea {
 		display: block;
 		width: 100%;
-		min-height: 44px;
+		min-height: calc(var(--press) + 12px);
 		max-height: 200px;
-		padding: 11px 48px 11px 13px;
+		padding: calc(var(--press) / 2 - 5px) calc(var(--press) + 16px) calc(var(--press) / 2 - 5px) 13px;
 		border: 0;
 		outline: none;
 		background: none;
@@ -392,12 +388,12 @@
 	}
 	.send {
 		position: absolute;
-		right: 7px;
-		bottom: 7px;
+		right: 6px;
+		bottom: 6px;
 		display: grid;
 		place-items: center;
-		width: 30px;
-		height: 30px;
+		width: var(--press);
+		height: var(--press);
 		border-radius: 9px;
 		background: var(--accent);
 		color: var(--on-accent);

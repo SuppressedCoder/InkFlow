@@ -67,7 +67,7 @@
 		font-weight: 550;
 	}
 	input {
-		height: 34px;
+		height: calc(var(--press) + 2px);
 		padding: 0 10px;
 		border: 1px solid var(--line);
 		border-radius: 8px;
@@ -87,7 +87,8 @@
 		gap: 12px;
 	}
 	.save {
-		padding: 6px 14px;
+		height: var(--press);
+		padding: 0 14px;
 		border-radius: 8px;
 		background: var(--accent);
 		color: var(--on-accent);

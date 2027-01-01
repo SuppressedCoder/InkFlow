@@ -61,7 +61,8 @@
 		margin-top: 3px;
 	}
 	button {
-		padding: 6px 12px;
+		min-height: var(--press);
+		padding: 0 12px;
 		border-radius: 8px;
 		color: var(--ink-soft);
 	}

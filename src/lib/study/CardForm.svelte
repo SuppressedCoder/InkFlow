@@ -107,7 +107,7 @@
 		gap: 4px;
 	}
 	button {
-		height: 32px;
+		height: var(--press);
 		padding: 0 13px;
 		border-radius: 8px;
 	}

@@ -1,20 +1,10 @@
 <script lang="ts">
 	import Answer from '#lib/claude/Answer.svelte';
 	import type { Card } from '#lib/ipc.ts';
+	import CardNotebook from './CardNotebook.svelte';
 
 	/** The cards for today as a pile, with the next one on top. Its place is empty once it is done. */
-	let {
-		top,
-		count,
-		color,
-		onpress
-	}: {
-		top: Card | null;
-		count: number;
-		/** Of the notebook that the top card belongs to. */
-		color: string;
-		onpress: () => void;
-	} = $props();
+	let { top, count, onpress }: { top: Card | null; count: number; onpress: () => void } = $props();
 </script>
 
 <!-- The button beside it does the same, so this is not one more stop for the keyboard. -->
@@ -23,9 +13,9 @@
 	{#if top}
 		{#if count > 2}<div class="card third"></div>{/if}
 		{#if count > 1}<div class="card second"></div>{/if}
-		<div class="card">
+		<div class="card top" style="view-transition-name:card-{top.id}">
 			<div class="text"><Answer text={top.front} /></div>
-			<span class="from"><i style="background:var(--tab-{color})"></i>{top.page || 'Untitled page'}</span>
+			<CardNotebook card={top} />
 		</div>
 	{/if}
 </div>
@@ -56,6 +46,10 @@
 		transition: translate 160ms var(--ease);
 		animation: lay 280ms var(--ease) 90ms backwards;
 	}
+	/* Picked up, it is the card that is studied, and no longer here. */
+	:global(body:has(.stage)) .top {
+		view-transition-name: none !important;
+	}
 	.second {
 		rotate: -2.5deg;
 		animation-delay: 45ms;
@@ -72,11 +66,11 @@
 		}
 	}
 	@media (hover: hover) {
-		.pile:hover .card:last-child {
+		.pile:hover .top {
 			translate: 0 -5px;
 		}
 	}
-	.pile:active .card:last-child {
+	.pile:active .top {
 		translate: 0 -2px;
 	}
 	.text {
@@ -91,19 +85,5 @@
 	.text :global(*) {
 		cursor: inherit;
 		user-select: none;
-	}
-	.from {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		color: var(--ink-soft);
-		font-size: 13px;
-		white-space: nowrap;
-	}
-	.from i {
-		flex: none;
-		width: 6px;
-		height: 14px;
-		border-radius: 2px;
 	}
 </style>

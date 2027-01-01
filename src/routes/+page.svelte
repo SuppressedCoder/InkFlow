@@ -27,7 +27,7 @@
 	import { settings } from '#lib/settings.svelte.ts';
 	import PenTest from '#lib/ui/PenTest.svelte';
 	import { cards, markedText } from '#lib/study/cards.svelte.ts';
-	import type { Scope } from '#lib/study/session.svelte.ts';
+	import { Session, type Scope } from '#lib/study/session.svelte.ts';
 	import { trackTime } from '#lib/study/time.ts';
 	import Finder, { type Command } from '#lib/ui/Finder.svelte';
 	import { roomForDrawer } from '#lib/ui/bar-place.ts';
@@ -62,8 +62,12 @@
 	let side = $state<Side | null>(null);
 	/** Marked text on its way to the flashcards panel. */
 	let seed = $state.raw<ReturnType<typeof markedText>>(null);
-	let studying = $state.raw<Scope | null>(null);
-	let quiz = $state.raw<Quiz | null>(null);
+	/** Cards or a quiz in front of everything. */
+	let stage = $state.raw<
+		| { Review: typeof import('#lib/study/Review.svelte').default; session: Session }
+		| { QuizStage: typeof import('#lib/study/Quiz.svelte').default; quiz: Quiz }
+		| null
+	>(null);
 	let windowWidth = $state(innerWidth);
 	let windowHeight = $state(innerHeight);
 	/** Too narrow for the sidebar to sit beside the page and leave it more than a phone has. */
@@ -132,12 +136,16 @@
 		quizzes: () => import('#lib/study/QuizPanel.svelte'),
 		practice: () => import('#lib/practice/PracticePanel.svelte')
 	};
+	const stages = {
+		review: () => import('#lib/study/Review.svelte'),
+		quiz: () => import('#lib/study/Quiz.svelte')
+	};
 	// Fetched once the app has started, so that the first one opens at once too. What can't be had
 	// now, such as while the app is being closed, is asked for again when it is opened.
 	onMount(() => {
 		const wait = setTimeout(() => {
 			const dashboard = () => import('#lib/study/Dashboard.svelte');
-			for (const fetch of [...Object.values(windows), dashboard]) fetch().catch(() => {});
+			for (const fetch of [...Object.values({ ...windows, ...stages }), dashboard]) fetch().catch(() => {});
 		}, 1500);
 		return () => clearTimeout(wait);
 	});
@@ -147,7 +155,16 @@
 		if (id === 'cards' && (side !== 'cards' || markedText())) newCard();
 		else side = side === id ? null : id;
 	}
-	const fullWindow = $derived(!!studying || !!quiz);
+	// Both are complete when they show up, so that the card on top of the pile can become the first.
+	async function study(scope: Scope) {
+		const [{ default: Review }, session] = await Promise.all([stages.review(), Session.start(scope)]);
+		if (!stage) fadeOver(() => (stage = { Review, session }));
+	}
+	async function takeQuiz(quiz: Quiz) {
+		const { default: QuizStage } = await stages.quiz();
+		if (!stage) fadeOver(() => (stage = { QuizStage, quiz }));
+	}
+	const leaveStage = () => (stage = null);
 	const claude = $derived(settings.get('ai.on'));
 	const close = () => (dialog = null);
 	let settingsPart = $state<SettingsPart>('general');
@@ -168,13 +185,12 @@
 
 	$effect(() => {
 		const id = controller?.pageId;
-		if (id && !fullWindow) return trackTime(id);
+		if (id && !stage) return trackTime(id);
 	});
 
 	/** Leaves whatever is on top of the notes and shows a page, or something on it. */
 	function openAt(page: string, object: string | null) {
-		studying = null;
-		quiz = null;
+		leaveStage();
 		library.open(page);
 		if (object) goal = { page, object };
 	}
@@ -252,7 +268,7 @@
 	}
 
 	function keydown(e: KeyboardEvent) {
-		if (dialog || fullWindow) return;
+		if (dialog || stage) return;
 		const mod = e.ctrlKey || e.metaKey;
 		const key = e.key.toLowerCase();
 		if (mod && key === 'n') attempt(newPage());
@@ -271,7 +287,7 @@
 
 	/** The page that copying, cutting, and pasting are about, if it is what is in front. */
 	const clipboardPage = (e: ClipboardEvent) =>
-		!dialog && !fullWindow && onCanvas(e.target) ? controller : null;
+		!dialog && !stage && onCanvas(e.target) ? controller : null;
 
 	function copy(e: ClipboardEvent, cut: boolean) {
 		const page = clipboardPage(e);
@@ -316,7 +332,7 @@
 		{/await}
 	{:else if id === 'quizzes'}
 		{#await windows.quizzes() then { default: QuizPanel }}
-			<QuizPanel {page} {controller} onclose={closeSide} onquiz={(q) => (quiz = q)} />
+			<QuizPanel {page} {controller} onclose={closeSide} onquiz={(quiz) => attempt(takeQuiz(quiz))} />
 		{/await}
 	{:else if id === 'practice'}
 		{#await windows.practice() then { default: PracticePanel }}
@@ -324,7 +340,7 @@
 		{/await}
 	{:else}
 		{#await windows.cards() then { default: Panel }}
-			<Panel {page} {controller} bind:seed onclose={closeSide} onstudy={(page_id) => (studying = { page_id })} />
+			<Panel {page} {controller} bind:seed onclose={closeSide} onstudy={(page_id) => attempt(study({ page_id }))} />
 		{/await}
 	{/if}
 {/snippet}
@@ -440,8 +456,8 @@
 						{const { Dashboard, first } = front.view}
 						<Dashboard
 							{first}
-							onstudy={(scope) => (studying = scope)}
-							onquiz={(q) => (quiz = q)}
+							onstudy={(scope) => attempt(study(scope))}
+							onquiz={(quiz) => attempt(takeQuiz(quiz))}
 							onmake={() => {
 								library.dashboard = false;
 								side = 'cards';
@@ -512,18 +528,10 @@
 	{#if controller}
 		<PageMenu {controller} onfiles={(files, at) => controller && attempt(importFiles(files, controller, at))} />
 	{/if}
-	{#if studying}
-		{#await import('#lib/study/Review.svelte') then { default: Review }}
-			<Review
-				scope={studying}
-				onclose={() => (studying = null)}
-				onopen={openAt}
-			/>
-		{/await}
-	{:else if quiz}
-		{#await import('#lib/study/Quiz.svelte') then { default: QuizStage }}
-			<QuizStage {quiz} onclose={() => (quiz = null)} onopen={openAt} />
-		{/await}
+	{#if stage && 'session' in stage}
+		<stage.Review session={stage.session} onclose={leaveStage} onopen={openAt} />
+	{:else if stage}
+		<stage.QuizStage quiz={stage.quiz} onclose={leaveStage} onopen={openAt} />
 	{/if}
 	<input
 		bind:this={picker}
@@ -558,8 +566,8 @@
 		/>
 	{/if}
 	<Toasts
-		left={fullWindow ? 0 : windowWidth - desk.width}
-		bottom={page && !fullWindow && controller ? controller.covered.bottom : 24}
+		left={stage ? 0 : windowWidth - desk.width}
+		bottom={page && !stage && controller ? controller.covered.bottom : 24}
 	/>
 	{#if link.code}<LinkCode code={link.code} />{/if}
 	{#if tab.elsewhere}<Elsewhere />{/if}

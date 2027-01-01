@@ -87,10 +87,6 @@
 		}
 		return said;
 	});
-	const colorOf = (page: string) => {
-		const section = library.getSection(library.getPage(page)?.section_id ?? '');
-		return library.getNotebook(section?.notebook_id ?? '')?.color ?? 'slate';
-	};
 
 	/** Those with something to show. Names and colors can change in the sidebar while this is open. */
 	const notebooks = $derived(
@@ -172,7 +168,7 @@
 				{/if}
 			</div>
 			<div class="pile">
-				<Pile {top} count={due} color={top ? colorOf(top.page_id) : ''} onpress={() => onstudy({})} />
+				<Pile {top} count={due} onpress={() => onstudy({})} />
 			</div>
 		</section>
 
@@ -379,7 +375,7 @@
 		color: var(--ink);
 	}
 	td {
-		height: 44px;
+		height: calc(var(--press) + 12px);
 		padding: 0;
 		border-top: 1px solid var(--line);
 	}
@@ -432,7 +428,7 @@
 		text-align: right;
 	}
 	.act button {
-		height: 32px;
+		height: var(--press);
 		padding: 0 13px;
 		border-radius: 9px;
 		background: var(--hover);

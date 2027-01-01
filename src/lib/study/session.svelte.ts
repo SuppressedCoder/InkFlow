@@ -28,7 +28,6 @@ export class Session {
 	/** The card on the table, or null once nothing is left. */
 	card = $state.raw<Card | null>(null);
 	turned = $state(false);
-	loaded = $state(false);
 	/** Cards that are done for today. */
 	done = $state(0);
 	/** Every rating given, newest last. */
@@ -43,10 +42,12 @@ export class Session {
 		this.given.filter((g) => g.rating > 1).length / Math.max(1, this.given.length)
 	);
 
-	async start(scope: Scope): Promise<void> {
-		this.queue = await call('card_due', { until: dayEnd(), ...scope });
-		this.loaded = true;
+	private constructor(due: Card[]) {
+		this.queue = due;
 		this.advance();
+	}
+	static async start(scope: Scope): Promise<Session> {
+		return new Session(await call('card_due', { until: dayEnd(), ...scope }));
 	}
 
 	private advance(): void {
