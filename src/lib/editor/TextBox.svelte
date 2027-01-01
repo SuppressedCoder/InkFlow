@@ -116,6 +116,7 @@
 		editor.on('update', follow);
 		// A press marks what is in sight already, so only keys can take the caret out of it.
 		editor.view.dom.addEventListener('keydown', (e) => MOVES.test(e.key) && follow());
+		editor.view.dom.addEventListener('pointerdown', (e) => controller.followMarking(e));
 		return () => {
 			// The finished text may have taken over already.
 			if (layOut === own) layOut = () => {};

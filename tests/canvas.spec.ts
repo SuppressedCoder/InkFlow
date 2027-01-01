@@ -91,6 +91,32 @@ test('clicking anywhere starts typing, and an unused box leaves nothing behind',
 	expect(hits).toHaveLength(1);
 });
 
+test('one drag marks words in a text that is not open yet', async ({ app }) => {
+	const { page } = app;
+	await page.mouse.click(300, 300);
+	await page.keyboard.type('Cells break glucose down');
+	await page.keyboard.press('Escape');
+	await expect(page.getByLabel('Text box')).toHaveCount(0);
+	await page.keyboard.press('t');
+	const text = page.locator('[data-object]');
+	/** The place before this many letters. */
+	const before = (letters: number) =>
+		text.evaluate((box, letters) => {
+			const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+			const range = document.createRange();
+			range.setStart(walker.nextNode()!, letters);
+			const { left, top, height } = range.getBoundingClientRect();
+			return [left, top + height / 2] as [number, number];
+		}, letters);
+	await app.drag([await before(6), await before(11)]);
+	await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe('break');
+	await page.keyboard.press('Control+b');
+	await expect(text.locator('strong')).toHaveText('break');
+	// What is typed next takes its place.
+	await page.keyboard.type('take');
+	await expect(text).toHaveText('Cells take glucose down');
+});
+
 test('markdown shortcuts format text', async ({ app }) => {
 	await app.page.mouse.click(400, 300);
 	await app.page.keyboard.type('## Stages\n- Prophase\nMetaphase');

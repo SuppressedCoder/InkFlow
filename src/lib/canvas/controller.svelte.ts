@@ -1,4 +1,6 @@
 import { DOMParser as ProseMirrorParser } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
+import { cellAround, CellSelection, inSameTable } from '@tiptap/pm/tables';
 import { flushSync } from 'svelte';
 import { cubicOut } from 'svelte/easing';
 import { prefersReducedMotion } from 'svelte/motion';
@@ -93,6 +95,8 @@ const ERASER_RADIUS = 9;
 /** Up to this many strokes keep their thickness on screen while a side is pulled. */
 const MOST_EXACT = 60;
 const TAP_DISTANCE = 5;
+/** This much is seen beyond the end of what is marked before the page stops, in pixels. */
+const SEEN = 48;
 /** How long a press stays in one place to open the menu, in milliseconds. */
 const MENU_MS = 550;
 /** How close to an anchor the pointer snaps to it, in pixels of the screen. */
@@ -423,13 +427,15 @@ export class PageController {
 		this.placedStale = true;
 		this.redraw();
 		// What is held stays under the pointer, however the page is moved.
-		if (this.holds && this.heldBy) this.move(this.heldBy);
+		if (this.marks) this.marks();
+		else if (this.holds && this.heldBy) this.move(this.heldBy);
 	}
 
 	/** Whether a drag is under way that goes on while the page moves below it. */
 	private get holds(): boolean {
 		const { gesture } = this;
-		return gesture?.kind === 'move' ? gesture.moved : gesture?.kind === 'marquee' || gesture?.kind === 'resize';
+		if (gesture?.kind === 'move') return gesture.moved;
+		return gesture?.kind === 'marquee' || gesture?.kind === 'resize' || !!this.marks;
 	}
 	/** The last event of the drag under way. */
 	private heldBy: PointerEvent | null = null;
@@ -455,12 +461,74 @@ export class PageController {
 
 	private get edgePull(): Point | null {
 		if (!this.holds) return null;
-		const { lastAt, pressedAt } = this;
-		const pull = edgeSpeed(lastAt, { x: 0, y: 0, w: this.clear, h: this.height });
+		const { camera, clear, height, lastAt, pressedAt } = this;
+		const { x, y } = edgeSpeed(lastAt, { x: 0, y: 0, w: clear, h: height });
+		// Marking goes as far as there is something to mark.
+		const all = this.marks ? this.editing && this.scene.bounds(this.editing) : this.gesture?.kind === 'marquee' && this.contents;
+		const [first, last] = all
+			? [toScreen(camera, all), toScreen(camera, { x: all.x + all.w, y: all.y + all.h })]
+			: [{ x: -Infinity, y: -Infinity }, { x: Infinity, y: Infinity }];
 		// What was picked up close to an edge stays there until it is pulled towards it.
-		if ((lastAt.x - pressedAt.x) * Math.sign(pull.x) < TAP_DISTANCE) pull.x = 0;
-		if ((lastAt.y - pressedAt.y) * Math.sign(pull.y) < TAP_DISTANCE) pull.y = 0;
+		const along = (pull: number, by: number, first: number, last: number, end: number) =>
+			by * Math.sign(pull) >= TAP_DISTANCE && (pull < 0 ? first < SEEN : last > end - SEEN) ? pull : 0;
+		const pull = {
+			x: along(x, lastAt.x - pressedAt.x, first.x, last.x, clear),
+			y: along(y, lastAt.y - pressedAt.y, first.y, last.y, height)
+		};
 		return pull.x || pull.y ? pull : null;
+	}
+
+	/** Marks text up to the pointer again, while a drag marks it. */
+	private marks: (() => void) | null = null;
+
+	/**
+	 * Goes along with a drag that marks text in the open box from this press on, also past an edge
+	 * of the page. The browser marks text by itself whenever the pointer moves, if it `knows` of the press.
+	 */
+	followMarking(e: PointerEvent, knows = true): void {
+		if (e.pointerType === 'touch' || e.button !== 0) return;
+		this.rect = this.canvases.root.getBoundingClientRect();
+		this.lastAt = this.pressedAt = this.local(e);
+		const stop = new AbortController();
+		const end = () => {
+			this.marks = null;
+			stop.abort();
+		};
+		let from: number | undefined;
+		const go = (e: PointerEvent) => {
+			if (e.buttons === 0) return end();
+			this.lastAt = this.local(e);
+			if (distance(this.pressedAt, this.lastAt) < TAP_DISTANCE) return;
+			this.marks = () => (from = this.markTo(e, from));
+			if (!knows) this.marks();
+			this.comeAlong();
+		};
+		addEventListener('pointermove', go, { signal: stop.signal });
+		for (const over of ['pointerup', 'pointercancel', 'blur']) addEventListener(over, end, { signal: stop.signal });
+	}
+
+	/** Marks the open text up to a place in the window, from `from` or where the mark begins now. Returns that. */
+	private markTo({ clientX, clientY }: PointerEvent, from?: number): number | undefined {
+		const editor = this.textEditor;
+		if (!editor || editor.isDestroyed) return from;
+		const { view, state } = editor;
+		const { doc, selection } = state;
+		from ??= selection instanceof CellSelection ? selection.$anchorCell.pos + 1 : selection.anchor;
+		const { left, right, top, bottom } = view.dom.getBoundingClientRect();
+		const within = (at: number, from: number, to: number) => Math.max(from + 1, Math.min(at, to - 1));
+		const at = view.posAtCoords({
+			left: within(clientX, left, right),
+			top: within(clientY, Math.max(top, this.rect.top), Math.min(bottom, this.rect.bottom))
+		});
+		if (!at) return from;
+		const [start, end] = [doc.resolve(from), doc.resolve(at.pos)];
+		const [cell, other] = [cellAround(start), cellAround(end)];
+		const marked =
+			cell && other && cell.pos !== other.pos && inSameTable(cell, other)
+				? new CellSelection(cell, other)
+				: TextSelection.between(start, end);
+		if (!marked.eq(selection)) view.dispatch(state.tr.setSelection(marked));
+		return from;
 	}
 
 	private gliding = 0;
@@ -1137,12 +1205,13 @@ export class PageController {
 				this.follow(gesture.swipe, e);
 				break;
 			case 'click':
+				if (distance(gesture.from, this.local(e)) < TAP_DISTANCE) break;
 				// A pen that moves is writing, whichever tool the keyboard was using.
-				if (e.pointerType === 'pen' && distance(gesture.from, this.local(e)) >= TAP_DISTANCE) {
+				if (e.pointerType === 'pen') {
 					tools.current = 'ink';
 					this.startInk(gesture.start);
 					this.extendInk(e, true);
-				}
+				} else if (e.pointerType === 'mouse') this.markFrom(gesture.start);
 				break;
 		}
 		this.heldBy = e;
@@ -2425,6 +2494,17 @@ export class PageController {
 		}
 		// The first line's middle sits where the click was.
 		if (this.canWriteAt(at)) this.typeAt({ x: at.x, y: at.y - 12 });
+	}
+
+	/** Opens the text that a drag began on, and marks it from there. */
+	private markFrom(start: PointerEvent): void {
+		const found = this.scene.textAt(this.at(start));
+		if (!found) return;
+		this.gesture = null;
+		this.pointer = null;
+		this.caret = { x: start.clientX, y: start.clientY };
+		this.startEditing(found.id);
+		this.followMarking(start, false);
 	}
 
 	/** Goes on with a new line of text: the first of the page, or the next after something on it. */

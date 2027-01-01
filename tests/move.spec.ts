@@ -139,6 +139,30 @@ test('the page moves along when something is held at the edge of the window', as
 	await page.mouse.up();
 });
 
+test('marking text goes on past the edge of the window', async ({ app }) => {
+	const { page } = app;
+	await typeLines(app, 50);
+	await page.keyboard.press('Control+Home');
+	const line = (n: number) => page.locator('[data-object]').getByText(`Line ${n}`, { exact: true });
+	const marked = () => page.evaluate(() => getSelection()!.toString().split('\n').filter(Boolean));
+	const view = await app.view();
+	const from = (await line(3).boundingBox())!;
+	await page.mouse.move(from.x + 1, from.y + 12);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 30, view.y + view.height - 5, { steps: 5 });
+	await expect.poll(async () => (await marked()).at(-1), { timeout: 10_000 }).toMatch('Line 50');
+	expect((await marked())[0]).toBe('Line 3');
+	// It stops where the text ends, in sight.
+	const end = async () => (await line(50).boundingBox())!.y;
+	await expect.poll(async () => (await end()) < view.y + view.height - 24).toBe(true);
+	await page.waitForTimeout(200);
+	expect(await end()).toBeGreaterThan(view.y + view.height / 2);
+	await page.mouse.up();
+	const there = await end();
+	await page.waitForTimeout(200);
+	expect(await end()).toBe(there);
+});
+
 test('Undo and Redo show what they change when it is out of sight', async ({ app }) => {
 	const { page } = app;
 	await page.keyboard.press('b');
