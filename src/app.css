@@ -18,6 +18,8 @@
 	--accent: #2459e0;
 	--accent-soft: rgb(36 89 224 / 0.12);
 	--on-accent: #ffffff;
+	/* What a button in the accent color turns under the pen. */
+	--accent-over: color-mix(in srgb, var(--accent) 86%, var(--ink));
 	--danger: #b3261e;
 	--right: #237a37;
 	--grid: rgb(28 34 48 / 0.13);
@@ -163,8 +165,11 @@ textarea {
 	}
 }
 
-/* A mouse gets slim scrollbars without arrows. Fingers scroll without any. */
-@media (hover: hover) {
+/*
+ * Slim scrollbars without arrows, for a mouse or a pen. Phones show none. A Surface without its
+ * keyboard is used with fingers first, but still would get the wide ones of Windows.
+ */
+@media (any-hover: hover) {
 	::-webkit-scrollbar {
 		width: 12px;
 		height: 12px;

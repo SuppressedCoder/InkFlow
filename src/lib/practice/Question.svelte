@@ -290,7 +290,7 @@
 		border-radius: 50%;
 		font: 600 14px var(--font);
 	}
-	.choice button:hover:not(:disabled) {
+	.choice button:hover:not(:disabled, [aria-checked='true']) {
 		background: var(--hover);
 	}
 	.choice button[aria-checked='true'] {
@@ -469,6 +469,9 @@
 	footer .main:not(:disabled) {
 		background: var(--accent);
 		color: var(--on-accent);
+	}
+	footer .main:hover:not(:disabled) {
+		background: var(--accent-over);
 	}
 	footer button:disabled {
 		opacity: 0.45;

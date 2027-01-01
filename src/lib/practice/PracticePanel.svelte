@@ -358,6 +358,9 @@
 		color: var(--on-accent);
 		font-weight: 600;
 	}
+	.main:hover:not(:disabled) {
+		background: var(--accent-over);
+	}
 	.main:disabled {
 		opacity: 0.5;
 	}

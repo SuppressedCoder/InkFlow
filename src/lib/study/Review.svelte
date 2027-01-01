@@ -294,6 +294,9 @@
 		box-shadow: none;
 		color: var(--on-accent);
 	}
+	.rate.good:hover {
+		background: var(--accent-over);
+	}
 	.rate.good small {
 		color: inherit;
 		opacity: 0.85;

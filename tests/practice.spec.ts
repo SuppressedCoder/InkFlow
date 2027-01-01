@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test, type App } from './app.ts';
+import { contrast, expect, test, type App } from './app.ts';
 import type { FakeClaude } from './fake-claude.ts';
 import { makePdf } from './files.ts';
 import { CONE, COPY, LIMIT, MARKS, reply } from './questions.ts';
@@ -97,6 +97,8 @@ test('a multiple-choice question is answered and explained', async ({ app, claud
 	await expect(question.getByRole('button', { name: 'Check answer' })).toBeDisabled();
 	await question.getByRole('radio', { name: 'Choice A' }).click();
 	await expect(question).not.toContainText('The answer is');
+	expect(await contrast(question.getByRole('radio', { name: 'Choice A' }))).toBeGreaterThan(4.5);
+	expect(await contrast(question.getByRole('button', { name: 'Check answer' }))).toBeGreaterThan(4.5);
 	await question.getByRole('button', { name: 'Check answer' }).click();
 	await expect(question).toContainText('The answer is (C).');
 	await expect(question).toContainText('Claude worked this answer out');

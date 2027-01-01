@@ -1,4 +1,4 @@
-import { expect, test } from './app.ts';
+import { contrast, expect, test } from './app.ts';
 
 test('clicked points make a curve that can be changed later', async ({ app }) => {
 	const { page } = app;
@@ -9,6 +9,7 @@ test('clicked points make a curve that can be changed later', async ({ app }) =>
 	await page.mouse.click(700, 140);
 	await page.keyboard.press('Control+z');
 	await expect(knots).toHaveCount(2);
+	expect(await contrast(page.getByRole('button', { name: 'Done' }))).toBeGreaterThan(4.5);
 	// Pressing and dragging puts the point where the drag ends.
 	await app.drag([[790, 450], [800, 500]]);
 	await expect(knots).toHaveCount(3);

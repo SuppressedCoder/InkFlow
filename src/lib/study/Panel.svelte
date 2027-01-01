@@ -252,9 +252,9 @@
 		background: var(--accent);
 		color: var(--on-accent);
 	}
-	.tools .study:hover,
+	.tools .study:hover:not(:disabled),
 	.decide .study:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+		background: var(--accent-over);
 	}
 	button:disabled {
 		opacity: 0.5;

@@ -1,4 +1,4 @@
-import { expect, test } from './app.ts';
+import { contrast, expect, test } from './app.ts';
 import { PNG } from './files.ts';
 
 test('a picture is cropped, keeps its crop, and can be uncropped', async ({ app }) => {
@@ -39,6 +39,7 @@ test('a picture is cropped, keeps its crop, and can be uncropped', async ({ app 
 	await expect.poll(at).toEqual(cropped);
 	await page.keyboard.press('Enter');
 	await page.getByRole('button', { name: 'Reset' }).click();
+	expect(await contrast(page.getByRole('button', { name: 'Done' }))).toBeGreaterThan(4.5);
 	// A press beside the picture is as good as Done.
 	await page.mouse.click(x - 60, y - 60);
 	await expect(grip('top')).toHaveCount(0);
