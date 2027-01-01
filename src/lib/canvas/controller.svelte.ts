@@ -594,7 +594,7 @@ export class PageController {
 				break;
 			case 'eraser':
 				this.gesture = { kind: 'erase', ids: new Set(), last: at };
-				this.eraser = this.local(e);
+				this.showEraser(e);
 				this.eraseAlong(at, at);
 				break;
 			case 'lasso':
@@ -662,12 +662,17 @@ export class PageController {
 		return tools.current;
 	}
 
+	/** A ring marks the eraser under a mouse or finger. A pen shows where it is by itself. */
+	private showEraser(e: PointerEvent): void {
+		this.eraser = e.pointerType === 'pen' ? null : this.local(e);
+	}
+
 	private move(e: PointerEvent): void {
 		if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
 			this.touchMove(e);
 			return;
 		}
-		if (tools.current === 'eraser' && !this.spaceHeld) this.eraser = this.local(e);
+		if (tools.current === 'eraser' && !this.spaceHeld) this.showEraser(e);
 		if (!this.gesture) this.hover(e);
 		if (e.pointerId !== this.pointer || !this.gesture) return;
 		const at = this.at(e);
@@ -678,7 +683,7 @@ export class PageController {
 				this.extendInk(e, !RAW);
 				break;
 			case 'erase': {
-				this.eraser = this.local(e);
+				this.showEraser(e);
 				let last = gesture.last;
 				for (const event of coalesced(e)) {
 					const next = this.at(event);
