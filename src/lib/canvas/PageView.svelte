@@ -236,8 +236,12 @@
 
 	/** Whether a pen is what points at the page. A finger or a resting hand has no cursor. */
 	let penNear = $state(false);
-	function watchPen({ pointerType }: PointerEvent) {
-		if (pointerType !== 'touch') penNear = pointerType === 'pen';
+	/** Whether a pen is erasing with its other end, whatever tool is in hand. */
+	let penErases = $state(false);
+	function watchPen({ pointerType, buttons }: PointerEvent) {
+		if (pointerType === 'touch') return;
+		penNear = pointerType === 'pen';
+		penErases = penNear && (buttons & 32) !== 0;
 	}
 
 	const cursor = $derived(controller ? controller.effectiveTool : 'text');
@@ -260,7 +264,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <div
 	class="page {controller?.paper ? 'on-desk' : page.template}"
-	data-cursor={cursor === 'zoom' && altHeld ? 'zoom-out' : cursor}
+	data-cursor={penErases ? 'eraser' : cursor === 'zoom' && altHeld ? 'zoom-out' : cursor}
 	data-pen={penNear || undefined}
 	data-snap={controller?.snap?.does}
 	role="application"
@@ -269,6 +273,8 @@
 	style={paper}
 	onpointerenter={watchPen}
 	onpointermove={watchPen}
+	onpointerdown={watchPen}
+	onpointerup={watchPen}
 	onclick={(e) => controller?.tap(e)}
 	oncontextmenu={(e) => e.preventDefault()}
 >
