@@ -57,6 +57,75 @@ test('panels slide over a page that is laid out once, and only when none was ope
 	expect(await page.evaluate(() => [document.documentElement.scrollLeft, document.body.scrollLeft])).toEqual([0, 0]);
 });
 
+test('a page stays until the next one is drawn, so nothing empty shows between them', async ({ app }) => {
+	const { page } = app;
+	const { x, y } = await app.view();
+	for (const title of ['One', 'Two']) {
+		await app.newPage(title);
+		await page.keyboard.press('b');
+		await app.pen([[x + 300, y + 300], [x + 400, y + 310], [x + 500, y + 300]]);
+	}
+	/** Everything that was on screen from a click in the sidebar until the next page was there. */
+	const flip = (name: string) =>
+		page.evaluate(async (name) => {
+			const look = () => {
+				const title = document.querySelector<HTMLInputElement>('[aria-label="Page title"]');
+				if (!title) return document.querySelector('main h1') ? 'Study' : 'nothing';
+				const ink = document.querySelector<HTMLCanvasElement>('.page > canvas')!;
+				const all = ink.getContext('2d')!.getImageData(0, 0, ink.width, ink.height).data;
+				const drawn = all.some((value, i) => i % 4 === 3 && value > 40);
+				const faint = getComputedStyle(title.closest('.world')!).opacity !== '1';
+				return `${title.value}${drawn ? ', drawn' : ''}${faint ? ', faint' : ''}`;
+			};
+			const seen = new Set<string>();
+			const row = [...document.querySelectorAll<HTMLElement>('nav button')].find((b) => b.textContent.trim() === name)!;
+			row.click();
+			for (const end = performance.now() + 500; performance.now() < end; seen.add(look())) {
+				// After a frame was painted, and not before.
+				await new Promise(requestAnimationFrame);
+				await new Promise((done) => setTimeout(done));
+			}
+			return [...seen];
+		}, name);
+
+	for (const [from, to, name] of [
+		['Two, drawn', 'One, drawn', 'One'],
+		['One, drawn', 'Study', 'Study'],
+		['Study', 'Two, drawn', 'Two']
+	] as const) {
+		const seen = await flip(name);
+		expect(seen.filter((look) => look !== from), name).toEqual([to]);
+	}
+});
+
+test('the page glides to another zoom, and steps that follow quickly add up', async ({ app }) => {
+	const { page } = app;
+	const scale = () => new DOMMatrix(getComputedStyle(document.querySelector('.world')!).transform).a;
+	const zooms = (...keys: string[]) =>
+		page.evaluate(async (keys) => {
+			const scale = () => new DOMMatrix(getComputedStyle(document.querySelector('.world')!).transform).a;
+			for (const key of keys) {
+				document.body.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }));
+			}
+			const seen = new Set<number>();
+			for (const end = performance.now() + 500; performance.now() < end; seen.add(scale())) {
+				await new Promise(requestAnimationFrame);
+			}
+			return [...seen];
+		}, keys);
+
+	const larger = await zooms('=', '=');
+	expect(larger.length).toBeGreaterThan(2);
+	expect(larger.at(-1)).toBeCloseTo(1.25 ** 2);
+	expect((await zooms('1')).at(-1)).toBe(1);
+
+	const { x, y } = await app.view();
+	await page.keyboard.press('z');
+	await page.mouse.click(x + 400, y + 300);
+	await page.mouse.click(x + 400, y + 300);
+	await expect.poll(() => page.evaluate(scale)).toBe(2);
+});
+
 test('the pen draws while a dialog is still fading out', async ({ app }) => {
 	const { page } = app;
 	await page.keyboard.press('b');

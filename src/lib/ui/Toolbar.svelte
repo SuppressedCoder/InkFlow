@@ -434,8 +434,8 @@
 		{#if zooming && controller}
 			<!-- It stays open, as these are often pressed more than once. -->
 			<div class="list" role="group" aria-label="Zoom">
-				<button onclick={() => controller.zoomTo(controller.camera.z * 1.25)}><ZoomIn size={19} /> Zoom in</button>
-				<button onclick={() => controller.zoomTo(controller.camera.z / 1.25)}><ZoomOut size={19} /> Zoom out</button>
+				<button onclick={() => controller.zoomBy(1.25)}><ZoomIn size={19} /> Zoom in</button>
+				<button onclick={() => controller.zoomBy(1 / 1.25)}><ZoomOut size={19} /> Zoom out</button>
 				<button onclick={() => controller.zoomTo(1)}><b aria-hidden="true">1:1</b> Actual size</button>
 				<button onclick={() => controller.fitAll()}><Maximize size={19} /> Show whole page</button>
 			</div>

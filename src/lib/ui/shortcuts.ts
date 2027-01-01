@@ -12,8 +12,8 @@ export function typing(target: EventTarget | null): boolean {
 
 function zoomKey(e: KeyboardEvent, controller: PageController): boolean {
 	if (!(e.ctrlKey || e.metaKey)) return false;
-	if (e.key === '=' || e.key === '+') controller.zoomTo(controller.camera.z * 1.25);
-	else if (e.key === '-') controller.zoomTo(controller.camera.z / 1.25);
+	if (e.key === '=' || e.key === '+') controller.zoomBy(1.25);
+	else if (e.key === '-') controller.zoomBy(1 / 1.25);
 	else if (e.key === '0') controller.fitAll();
 	else if (e.key === '1') controller.zoomTo(1);
 	else return false;

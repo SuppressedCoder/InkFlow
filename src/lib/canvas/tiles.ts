@@ -3,7 +3,10 @@ import { intersects, type Rect } from './geometry.ts';
 
 /** Side of a tile in device pixels. */
 export const TILE = 512;
+/** How long drawing may hold up a frame. What is left is drawn on the next ones. */
 const BUDGET_MS = 8;
+/** As long for the first look at a page, so that it shows in one piece. */
+const FIRST_MS = 120;
 const KEEP = 48;
 
 interface Tile {
@@ -135,10 +138,10 @@ export class TileCache {
 			}
 		}
 		missing.sort((a, b) => a.far - b.far);
-		const start = performance.now();
+		const until = performance.now() + (this.tiles.size > 0 || this.old ? BUDGET_MS : FIRST_MS);
 		let left = 0;
 		for (const { key, x, y } of missing) {
-			if (left > 0 || performance.now() - start > BUDGET_MS) {
+			if (left > 0 || performance.now() > until) {
 				left++;
 				if (this.old) {
 					const clip = { x, y, w: TILE, h: TILE };
