@@ -452,6 +452,10 @@
 		gap: 8px;
 		padding: 0 20px 6px;
 	}
+	footer button,
+	footer strong {
+		flex: none;
+	}
 	footer button {
 		height: 34px;
 		padding: 0 13px;

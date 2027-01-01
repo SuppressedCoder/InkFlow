@@ -235,8 +235,9 @@
 	}
 	.from {
 		max-width: 60%;
+		min-height: var(--press-inner);
 		margin-right: auto;
-		padding: 5px 9px;
+		padding: 0 9px;
 		overflow: hidden;
 		border-radius: 7px;
 		color: var(--ink-soft);

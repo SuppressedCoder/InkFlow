@@ -84,7 +84,7 @@
 	.row {
 		display: flex;
 		align-items: center;
-		gap: 12px;
+		gap: 8px;
 	}
 	.save {
 		height: var(--press);
@@ -98,6 +98,8 @@
 		opacity: 0.45;
 	}
 	.link {
+		min-height: var(--press);
+		padding: 0 4px;
 		color: var(--accent);
 	}
 	.link:hover {
