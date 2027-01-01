@@ -385,6 +385,11 @@ export class PageController {
 		if (this.paper && this.width > 0) this.setCamera(this.camera);
 	}
 
+	/** Moves what is in sight down with a toolbar that has grown, or back up. */
+	pushDown(by: number): void {
+		if (this.width > 0 && !this.gesture) this.setCamera(pan(this.camera, 0, by));
+	}
+
 	/** Whether nothing is on the page yet. */
 	get empty(): boolean {
 		void this.version;
@@ -550,7 +555,6 @@ export class PageController {
 		if (e.pointerType === 'pen') {
 			// Whatever a resting hand was doing ends when the pen comes down.
 			this.penSeenAt = performance.now();
-			if (!settings.get('ink.penSeen')) settings.set('ink.penSeen', true);
 			this.touches.clear();
 			this.tapAt = null;
 			if (this.pointer !== null && this.pointerType === 'touch') this.abandon();
@@ -827,6 +831,8 @@ export class PageController {
 	}
 
 	private up(e: PointerEvent): void {
+		// Makes the buttons larger, which moves the page, so not in the middle of the first stroke.
+		if (e.pointerType === 'pen' && !settings.get('ink.penSeen')) queueMicrotask(() => settings.set('ink.penSeen', true));
 		if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
 			this.touches.delete(e.pointerId);
 			return;

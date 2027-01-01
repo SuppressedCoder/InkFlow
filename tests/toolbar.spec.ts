@@ -199,3 +199,16 @@ test('no bar moves when a window opens, and the window covers neither', async ({
 	await lookAt(1280, 800, 1, 1);
 	await lookAt(912, 1368, 0.5, 0);
 });
+
+test('the page moves down with a toolbar that takes a second row', async ({ app }) => {
+	const { page } = app;
+	const title = async () => (await page.getByLabel('Page title').boundingBox())!.y;
+	await app.pen([[300, 400], [400, 400]]);
+	await expect.poll(async () => (await boxOf(app)).height).toBeGreaterThan(50);
+	const before = await title();
+	await page.getByLabel('Show the sidebar').click();
+	await expect.poll(async () => (await boxOf(app)).height).toBeGreaterThan(50);
+	await expect.poll(title).toBeCloseTo(before + 56, 0);
+	await page.getByLabel('Hide the sidebar').click();
+	await expect.poll(title).toBeCloseTo(before, 0);
+});
