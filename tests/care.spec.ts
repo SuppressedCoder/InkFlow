@@ -138,6 +138,28 @@ test('Enter goes on from the title of an empty page to its notes', async ({ app 
 	await expect(page.getByLabel('Undo')).toBeDisabled();
 });
 
+test('Tab stays in the text', async ({ app }) => {
+	const { page } = app;
+	await page.mouse.click(400, 400);
+	await page.keyboard.press('Tab');
+	await page.keyboard.type('a');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.type('b');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('- one');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Tab');
+	await page.keyboard.type('two');
+	await page.keyboard.press('Escape');
+	const text = page.locator('[data-object]');
+	expect(await text.locator('p').first().evaluate((p) => p.textContent)).toBe('\tab');
+	await expect(text.locator('li li')).toHaveText('two');
+	await expect(page.getByLabel('Page title')).toHaveValue('');
+});
+
 test('a curve and a path that are still open are kept when InkFlow closes', async ({ app }) => {
 	const { page } = app;
 	for (const [key, y] of [['Shift+Backquote', 300], ['p', 500]] as const) {

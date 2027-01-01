@@ -300,6 +300,7 @@
 			margin: 0.5em 0 0.2em;
 			line-height: 1.25;
 			font-weight: 650;
+			white-space: pre-wrap;
 		}
 		& h1 {
 			font-size: 1.6em;
