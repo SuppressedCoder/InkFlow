@@ -48,16 +48,10 @@
 	header :global(.icon) {
 		display: grid;
 		place-items: center;
-		width: 32px;
-		height: 32px;
+		width: var(--press);
+		height: var(--press);
 		border-radius: 8px;
 		color: var(--ink-soft);
-	}
-	:global(:where([data-large])) {
-		header :global(.icon) {
-			width: 40px;
-			height: 40px;
-		}
 	}
 	header :global(.icon:hover:not(:disabled)) {
 		background: var(--hover);

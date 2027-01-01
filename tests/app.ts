@@ -91,6 +91,12 @@ export class App {
 		await this.page.keyboard.press('Enter');
 	}
 
+	/** Puts a flashcard on the first page, as the Claude app could. */
+	async addCard(front: string, back: string): Promise<void> {
+		const { page } = await this.call<{ page: { id: string }[] }>('tree_load');
+		await this.call('node_create', { table: 'card', fields: { page_id: page[0]!.id, front, back } });
+	}
+
 	/** Opens the settings at one of their parts. */
 	async settings(part: 'General' | 'Pages' | 'Writing' | 'Claude' | 'Sync' | 'Keys'): Promise<void> {
 		await this.page.keyboard.press('Control+,');

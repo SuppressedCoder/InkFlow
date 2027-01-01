@@ -159,6 +159,28 @@ test('the window fades to its other colors, also when they change back at once',
 	await expect(root).toHaveAttribute('data-theme', 'light');
 });
 
+test('the card on top of the pile becomes the one that is studied', async ({ app }) => {
+	const { page } = app;
+	await app.addCard('One', 'Eins');
+	await page.getByRole('button', { name: /^Study/ }).click();
+	await expect(page.locator('.pile .top')).toBeVisible();
+	const moving = await page.evaluate(async () => {
+		[...document.querySelectorAll('button')].find((b) => b.textContent === 'Start studying')!.click();
+		const end = performance.now() + 1500;
+		while (performance.now() < end) {
+			await new Promise(requestAnimationFrame);
+			const names = document.getAnimations().map((a) => (a.effect as KeyframeEffect).pseudoElement ?? '');
+			const card = names.find((name) => /^::view-transition-group\(card-/.test(name));
+			if (card) return card;
+		}
+		return null;
+	});
+	expect(moving).not.toBeNull();
+	await expect(page.getByRole('dialog', { name: 'Study flashcards' })).toContainText('One');
+	await page.getByRole('button', { name: 'Show answer' }).click();
+	await expect(page.getByRole('dialog', { name: 'Study flashcards' })).toContainText('Eins');
+});
+
 test('a toolbar that goes back above the page comes from where it was', async ({ app }) => {
 	const { page } = app;
 	const tools = page.getByRole('toolbar', { name: 'Tools' });

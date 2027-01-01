@@ -192,23 +192,27 @@
 					/>
 				</div>
 			{:else}
+				{const from = $derived(source(card))}
+				{const when = $derived(card.state === 0 ? 'New' : card.due < dayEnd() ? 'Due' : '')}
 				<article>
-					<div class="front"><Answer text={card.front} /></div>
-					<Answer text={card.back} />
-					<footer>
-						{#if source(card)}
-							<button class="from" onclick={() => controller?.reveal(card.object_id!, true)}
-								>{source(card)}</button
-							>
+					<div class="text">
+						<div class="front"><Answer text={card.front} /></div>
+						<Answer text={card.back} />
+						{#if from || when}
+							<p class="about">
+								{when}
+								{#if from}
+									<button onclick={() => controller?.reveal(card.object_id!, true)}>{from}</button>
+								{/if}
+							</p>
 						{/if}
-						<span>{card.state === 0 ? 'New' : card.due < dayEnd() ? 'Due' : ''}</span>
-						<button title="Edit" aria-label="Edit card" onclick={() => (editing = card.id)}>
-							<Pencil size={14} />
-						</button>
-						<button title="Delete" aria-label="Delete card" onclick={() => attempt(remove(card))}>
-							<Trash size={14} />
-						</button>
-					</footer>
+					</div>
+					<button class="icon" title="Edit" aria-label="Edit card" onclick={() => (editing = card.id)}>
+						<Pencil size={15} />
+					</button>
+					<button class="icon" title="Delete" aria-label="Delete card" onclick={() => attempt(remove(card))}>
+						<Trash size={15} />
+					</button>
 				</article>
 			{/if}
 		{/each}
@@ -233,7 +237,7 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		height: 32px;
+		height: var(--press);
 		padding: 0 11px;
 		border-radius: 8px;
 		background: var(--hover);
@@ -268,45 +272,53 @@
 		padding: 4px 0 14px;
 	}
 	article {
-		padding: 11px 0 8px;
+		display: flex;
+		padding: 7px 0;
 		border-top: 1px solid var(--line);
+	}
+	.text {
+		flex: 1;
+		min-width: 0;
+		padding: 4px 8px 4px 0;
 	}
 	.front {
 		margin-bottom: 4px;
 		font-weight: 600;
 	}
-	footer {
+	.about {
 		display: flex;
 		align-items: center;
-		gap: 2px;
-		height: 26px;
-		margin-top: 3px;
-		color: var(--ink-faint);
+		gap: 8px;
+		margin: 4px 0 0;
+		color: var(--ink-soft);
 		font-size: 12px;
 	}
-	footer span {
-		flex: 1;
-	}
-	footer button {
-		display: grid;
-		place-items: center;
-		width: 26px;
-		height: 26px;
-		border-radius: 7px;
-		color: var(--ink-soft);
-	}
-	footer button:hover {
-		background: var(--hover);
-		color: var(--ink);
-	}
-	footer .from {
-		width: auto;
-		height: 19px;
-		margin-right: 8px;
-		padding: 0 7px;
+	.about button {
+		position: relative;
+		padding: 1px 7px;
 		border-radius: 6px;
 		background: var(--accent-soft);
 		color: var(--accent);
+	}
+	/* Easier to hit than it looks. */
+	.about button::after {
+		position: absolute;
+		inset: -10px -8px;
+		content: '';
+	}
+	.icon {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: var(--press-inner);
+		height: var(--press-inner);
+		margin-right: -4px;
+		border-radius: 7px;
+		color: var(--ink-soft);
+	}
+	.icon:hover {
+		background: var(--hover);
+		color: var(--ink);
 	}
 	.draft {
 		display: flex;

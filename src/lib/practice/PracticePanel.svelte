@@ -255,7 +255,7 @@
 	input:not([type='checkbox']) {
 		width: 100%;
 		min-width: 0;
-		height: 34px;
+		height: calc(var(--press) + 2px);
 		padding: 0 10px;
 		border: 1px solid var(--line);
 		border-radius: 9px;
@@ -279,7 +279,7 @@
 		background: var(--hover);
 	}
 	.choice button {
-		height: 30px;
+		height: var(--press-inner);
 		border-radius: 7px;
 		color: var(--ink-soft);
 		font-weight: 550;
@@ -312,7 +312,7 @@
 		justify-self: start;
 		gap: 7px;
 		max-width: 100%;
-		height: 30px;
+		height: var(--press);
 		padding: 0 10px;
 		border-radius: 8px;
 		background: var(--hover);
@@ -328,8 +328,9 @@
 	.file button {
 		display: grid;
 		place-items: center;
-		width: 22px;
-		height: 22px;
+		width: var(--press-inner);
+		height: var(--press-inner);
+		margin-right: -8px;
 		border-radius: 6px;
 	}
 	.file button:hover {
@@ -348,7 +349,7 @@
 		align-items: center;
 		justify-content: center;
 		gap: 7px;
-		height: 36px;
+		height: calc(var(--press) + 4px);
 		border-radius: 9px;
 		background: var(--accent);
 		color: var(--on-accent);

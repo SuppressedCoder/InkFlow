@@ -83,7 +83,7 @@
 					class="delete"
 					title="Delete"
 					aria-label="Delete quiz {quiz.title}"
-					onclick={() => attempt(remove(quiz))}><Trash size={14} /></button
+					onclick={() => attempt(remove(quiz))}><Trash size={15} /></button
 				>
 			</article>
 		{/each}
@@ -106,7 +106,7 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		height: 32px;
+		height: var(--press);
 		margin-bottom: 10px;
 		padding: 0 11px;
 		border-radius: 8px;
@@ -152,8 +152,10 @@
 	.delete {
 		display: grid;
 		place-items: center;
-		width: 28px;
-		height: 28px;
+		flex: none;
+		width: var(--press-inner);
+		height: var(--press-inner);
+		margin-right: -4px;
 		border-radius: 7px;
 		color: var(--ink-soft);
 	}

@@ -22,6 +22,9 @@
 	--right: #237a37;
 	--grid: rgb(28 34 48 / 0.13);
 	--shadow: 0 1px 2px rgb(28 34 48 / 0.1), 0 6px 20px rgb(28 34 48 / 0.12);
+	/* How tall something to press is in a window, alone and inside of something else. */
+	--press: 32px;
+	--press-inner: 28px;
 	--ease: cubic-bezier(0.2, 0, 0, 1);
 	/* For what leaves. */
 	--ease-away: cubic-bezier(0.4, 0, 1, 1);
@@ -40,6 +43,11 @@
 	--tab-olive: #8a8f35;
 	--tab-brick: #b5533f;
 	--tab-slate: #6f7789;
+}
+
+:root[data-large] {
+	--press: 40px;
+	--press-inner: 36px;
 }
 
 :root[data-theme='dark'] {
@@ -192,9 +200,13 @@ textarea {
 	scale: 0.95;
 }
 
-/* For `fadeOver`. */
-::view-transition-old(root),
-::view-transition-new(root) {
+/* For `fadeOver`. What has a name before and after moves from one place to the other. */
+::view-transition-group(*) {
+	animation-duration: 300ms;
+	animation-timing-function: var(--ease);
+}
+::view-transition-old(*),
+::view-transition-new(*) {
 	animation-duration: 160ms;
 }
 
