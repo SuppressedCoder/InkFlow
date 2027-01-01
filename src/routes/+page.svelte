@@ -5,6 +5,7 @@
 	import GraduationCap from '@lucide/svelte/icons/graduation-cap';
 	import MessageCircle from '@lucide/svelte/icons/message-circle-question-mark';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
+	import BookPlus from '@lucide/svelte/icons/book-plus';
 	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Search from '@lucide/svelte/icons/search';
@@ -31,7 +32,7 @@
 	import { roomForDrawer } from '#lib/ui/bar-place.ts';
 	import Drawer from '#lib/ui/Drawer.svelte';
 	import { frame, PHONE } from '#lib/ui/frame.svelte.ts';
-	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
+	import SettingsDialog, { type SettingsPart } from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
 	import { copySelection, pasteClip } from '#lib/ui/clipboard.ts';
 	import PageMenu from '#lib/ui/PageMenu.svelte';
@@ -138,6 +139,11 @@
 	const fullWindow = $derived(!!studying || !!quiz);
 	const claude = $derived(settings.get('ai.on'));
 	const close = () => (dialog = null);
+	let settingsPart = $state<SettingsPart>('general');
+	function openSettings(part: SettingsPart = 'general') {
+		settingsPart = part;
+		dialog = 'settings';
+	}
 	/** An object to show once its page is open. */
 	let goal = $state.raw<{ page: string; object: string } | null>(null);
 
@@ -163,19 +169,26 @@
 	}
 
 	const flipTheme = () => settings.set('theme', settings.dark ? 'light' : 'dark');
-	const commands = $derived<Command[]>([
-		{ label: 'New page', icon: FilePlus, keys: 'Ctrl+N', run: () => attempt(newPage()) },
-		{ label: 'New notebook', icon: NotebookPen, run: () => attempt(library.addNotebook('New notebook', 'slate')) },
+	/** What can be done with a page. */
+	const aboutPage = $derived<Command[]>([
 		...(claude
 			? [{ label: 'Ask Claude', icon: MessageCircle, keys: 'Ctrl+J', run: () => (side = 'claude') }]
 			: []),
-		{ label: 'Study', icon: GraduationCap, run: () => (library.dashboard = true) },
 		{ label: 'Flashcards for this page', icon: Cards, keys: 'Ctrl+Shift+K', run: newCard },
-		...(claude && library.page
-			? [{ label: 'Make practice questions', icon: ListChecks, run: () => (side = 'practice') }]
+		...(claude
+			? [
+					{ label: 'Quizzes on this page', icon: ListChecks, run: () => (side = 'quizzes') },
+					{ label: 'Make practice questions', icon: NotebookPen, run: () => (side = 'practice') }
+				]
 			: []),
-		{ label: 'Add a table', icon: Table, keys: 'B', run: () => controller?.insertTable(3, 3) },
-		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() },
+		{ label: 'Add a table', icon: Table, keys: 'Shift+G', run: () => controller?.insertTable(3, 3) },
+		{ label: 'Add images or PDFs', icon: ImagePlus, run: () => picker?.click() }
+	]);
+	const commands = $derived<Command[]>([
+		{ label: 'New page', icon: FilePlus, keys: 'Ctrl+N', run: () => attempt(newPage()) },
+		{ label: 'New notebook', icon: BookPlus, run: () => attempt(library.addNotebook('New notebook', 'slate')) },
+		{ label: 'Study', icon: GraduationCap, run: () => (library.dashboard = true) },
+		...(open ? aboutPage : []),
 		{
 			label: rail ? 'Hide the sidebar' : 'Show the sidebar',
 			icon: PanelLeft,
@@ -187,7 +200,7 @@
 			icon: settings.dark ? Sun : Moon,
 			run: flipTheme
 		},
-		{ label: 'Settings', icon: SettingsIcon, keys: 'Ctrl+K', run: () => (dialog = 'settings') },
+		{ label: 'Settings', icon: SettingsIcon, keys: 'Ctrl+K', run: () => openSettings() },
 		{ label: 'Trash', icon: Trash, run: () => (dialog = 'trash') }
 	]);
 
@@ -232,8 +245,8 @@
 		if (mod && key === 'n') attempt(newPage());
 		else if (mod && e.shiftKey && key === 'k') newCard();
 		else if (mod && key === 'f') dialog = 'finder';
-		else if (mod && key === 'j' && claude) side = side === 'claude' ? null : 'claude';
-		else if (mod && (key === 'k' || key === ',')) dialog = 'settings';
+		else if (mod && key === 'j' && claude && open) side = side === 'claude' ? null : 'claude';
+		else if (mod && (key === 'k' || key === ',')) openSettings();
 		else if (mod && key === '\\') showRail(!rail);
 		else if (!(controller && onCanvas(e.target) && canvasKey(e, controller))) return;
 		e.preventDefault();
@@ -351,7 +364,7 @@
 						class="icon"
 						title="Settings (Ctrl+K)"
 						aria-label="Settings"
-						onclick={() => (dialog = 'settings')}><SettingsIcon size={17} /></button
+						onclick={() => openSettings()}><SettingsIcon size={17} /></button
 					>
 					<button
 						class="icon"
@@ -372,7 +385,7 @@
 							class="icon"
 							title="Not synced. {sync.status.problem}"
 							aria-label="Not synced"
-							onclick={() => (dialog = 'settings')}><CloudOff size={17} /></button
+							onclick={() => openSettings('sync')}><CloudOff size={17} /></button
 						>
 					{/if}
 					{#if updates.ready}
@@ -497,6 +510,7 @@
 		<TrashDialog onclose={close} />
 	{:else if dialog === 'settings'}
 		<SettingsDialog
+			at={settingsPart}
 			onclose={close}
 			onpentest={() => {
 				close();
@@ -513,7 +527,10 @@
 			}}
 		/>
 	{/if}
-	<Toasts />
+	<Toasts
+		left={fullWindow ? 0 : windowWidth - desk.width}
+		bottom={open && !fullWindow && controller ? controller.covered.bottom : 24}
+	/>
 	{#if link.code}<LinkCode code={link.code} />{/if}
 	{#if tab.elsewhere}<Elsewhere />{/if}
 {:catch error}

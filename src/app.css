@@ -142,6 +142,25 @@ textarea {
 	}
 }
 
+/* A mouse gets slim scrollbars without arrows. Fingers scroll without any. */
+@media (hover: hover) {
+	::-webkit-scrollbar {
+		width: 12px;
+		height: 12px;
+	}
+	::-webkit-scrollbar-thumb {
+		border: 3px solid transparent;
+		border-radius: 6px;
+		background: color-mix(in srgb, var(--ink) 24%, transparent) padding-box;
+	}
+	::-webkit-scrollbar-thumb:hover {
+		background-color: color-mix(in srgb, var(--ink) 42%, transparent);
+	}
+	::-webkit-scrollbar-corner {
+		background: none;
+	}
+}
+
 /* Motion. What Svelte adds and removes is in lib/ui/motion.ts. */
 
 @keyframes fade-in {

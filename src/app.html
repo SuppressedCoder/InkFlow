@@ -6,6 +6,17 @@
 		<meta name="color-scheme" content="light dark" />
 		<link rel="icon" href="%sveltekit.assets%/favicon.svg" />
 		<title>InkFlow</title>
+		<script>
+			// The theme is known before anything is drawn, so a dark window doesn't start light.
+			{
+				let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+				try {
+					theme = localStorage.getItem('theme') || theme;
+				} catch {}
+				document.documentElement.dataset.theme = theme;
+				document.documentElement.style.colorScheme = theme;
+			}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body>

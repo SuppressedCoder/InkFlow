@@ -3,6 +3,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import type { Editor } from '@tiptap/core';
+	import { placeBar } from '#lib/canvas/bar.ts';
 	import { toScreen } from '#lib/canvas/camera.ts';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { tableActions } from './table.ts';
@@ -13,14 +14,15 @@
 		controller.page.step(() => tableActions[action](editor));
 
 	let width = $state(0);
+	let height = $state(0);
 	const place = $derived.by(() => {
 		const item = controller.placed.find((p) => p.id === controller.editing);
 		if (!item) return 'display:none';
-		const at = toScreen(controller.camera, item.object);
-		const left = Math.max(8, Math.min(controller.clear - width - 8, at.x));
-		// Above the box and its grip, or over its top when that is out of view.
-		const top = Math.max(controller.covered.top, Math.min(controller.height - 130, at.y - 14 * controller.camera.z - 46));
-		return `left:${left}px;top:${top}px`;
+		const { z } = controller.camera;
+		const box = { ...toScreen(controller.camera, item.object), w: item.box.w * z, h: item.box.h * z };
+		// The grip of the table is above it.
+		const { x, y } = placeBar(controller, box, { w: width, h: height }, { above: 14 * z + 4 });
+		return `left:${x}px;top:${y}px`;
 	});
 </script>
 
@@ -32,7 +34,8 @@
 	role="toolbar"
 	aria-label="Table"
 	style={place}
-	bind:clientWidth={width}
+	bind:offsetWidth={width}
+	bind:offsetHeight={height}
 	onmousedown={(e) => e.preventDefault()}
 >
 	<button title="Add a row below (Tab in the last cell)" aria-label="Add row" onclick={() => run('addRow')}>

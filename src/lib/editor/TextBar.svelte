@@ -7,6 +7,7 @@
 	import Numbers from '@lucide/svelte/icons/list-ordered';
 	import Underline from '@lucide/svelte/icons/underline';
 	import type { Editor } from '@tiptap/core';
+	import { placeBar } from '#lib/canvas/bar.ts';
 	import { toScreen } from '#lib/canvas/camera.ts';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 
@@ -37,17 +38,14 @@
 
 	let width = $state(0);
 	let height = $state(0);
-	// Above the text and its grip, or below it where there is no room.
 	const place = $derived.by(() => {
 		const item = controller.placed.find((p) => p.id === controller.editing);
 		if (!item) return 'display:none';
 		const { z } = controller.camera;
-		const at = toScreen(controller.camera, item.object);
-		const left = Math.max(8, Math.min(controller.clear - width - 8, at.x));
-		const highest = controller.covered.top;
-		const above = at.y - 14 * z - height - 4;
-		const top = above >= highest ? above : Math.max(highest, at.y + item.box.h * z + 12);
-		return `left:${left}px;top:${Math.min(controller.height - height - 16, top)}px`;
+		const box = { ...toScreen(controller.camera, item.object), w: item.box.w * z, h: item.box.h * z };
+		// The grip of the text is above it.
+		const { x, y } = placeBar(controller, box, { w: width, h: height }, { above: 14 * z + 4 });
+		return `left:${x}px;top:${y}px`;
 	});
 </script>
 

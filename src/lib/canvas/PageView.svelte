@@ -54,7 +54,7 @@
 	import PaperSizes from '#lib/ui/PaperSizes.svelte';
 	import { viewRect } from './camera.ts';
 	import type { Rect } from './geometry.ts';
-	import { paperOf, sheetsIn, type PaperSize } from './paper.ts';
+	import { paperOf, roomOn, sheetsIn, type PaperSize } from './paper.ts';
 	import { PageController } from './controller.svelte.ts';
 	import { shifted, STILL, type Shift } from './shift.ts';
 	import LineFrame from './LineFrame.svelte';
@@ -332,22 +332,26 @@
 				{/key}
 			{/if}
 			<div class={['heading', { reachable: tools.current === 'text' }]}>
-				<input
-					{@attach title}
-					data-ui={tools.current === 'text' ? '' : undefined}
-					value={page.title}
-					placeholder="Untitled page"
-					aria-label="Page title"
-					spellcheck="true"
-					onchange={(e) => onrename(id, e.currentTarget.value.trim())}
-					onkeydown={(e) => {
-						if (e.key === 'Enter') e.currentTarget.blur();
-						if (e.key === 'Escape') {
-							e.currentTarget.value = page.title;
-							e.currentTarget.blur();
-						}
-					}}
-				/>
+				<!-- A press beside a short title is meant for it too. -->
+				<label data-ui={tools.current === 'text' ? '' : undefined}>
+					<input
+						{@attach title}
+						bind:offsetWidth={controller.titleWidth}
+						style="max-width:{controller.paper ? roomOn(controller.paper) : 1200}px"
+						value={page.title}
+						placeholder="Untitled page"
+						aria-label="Page title"
+						spellcheck="true"
+						onchange={(e) => onrename(id, e.currentTarget.value.trim())}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') e.currentTarget.blur();
+							if (e.key === 'Escape') {
+								e.currentTarget.value = page.title;
+								e.currentTarget.blur();
+							}
+						}}
+					/>
+				</label>
 				<time datetime={new Date(page.created_at).toISOString()}>{created}</time>
 				{#if controller.empty}
 					<!-- Stays large enough to press where paper is zoomed out to fit, as on a phone. -->
@@ -405,7 +409,7 @@
 	.page > :global(:not(.world, [role='toolbar'])),
 	.page > :global([role='toolbar'] button),
 	.world > :global(:not(.editing, .heading)),
-	.heading > :not(input) {
+	.heading > :not(label) {
 		touch-action: none;
 	}
 	.page.on-desk {
@@ -554,20 +558,32 @@
 		pointer-events: auto;
 		animation: fade-in 160ms;
 	}
-	.heading.reachable input {
+	.heading label {
+		display: block;
+		cursor: text;
+	}
+	.heading.reachable :is(label, input) {
 		pointer-events: auto;
 	}
+	/* As wide as what is in it, so that a long title is not cut off. */
 	.heading input {
-		width: 100%;
+		display: block;
 		padding: 0 0 4px;
+		field-sizing: content;
 		border: 0;
 		background: none;
 		font-size: 28px;
 		font-weight: 650;
 		line-height: 1.25;
 		letter-spacing: -0.02em;
+		text-overflow: ellipsis;
 		outline: none;
 		pointer-events: none;
+	}
+	@supports not (field-sizing: content) {
+		.heading input {
+			width: 100%;
+		}
 	}
 	.heading input::placeholder {
 		color: var(--ink-faint);

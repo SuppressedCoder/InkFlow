@@ -2,9 +2,12 @@
 	import X from '@lucide/svelte/icons/x';
 	import { fadeOut, glide } from './motion.ts';
 	import { toasts } from './toast.svelte.ts';
+
+	/** In pixels: what is beside the page on its left, and what to leave free below. */
+	let { left = 0, bottom = 24 }: { left?: number; bottom?: number } = $props();
 </script>
 
-<div class="toasts" aria-live="polite">
+<div class="toasts" aria-live="polite" style="left:{left}px;bottom:{bottom}px">
 	{#each toasts.list as toast (toast.id)}
 		<div
 			class={['toast', toast.kind]}
@@ -33,15 +36,12 @@
 	.toasts {
 		position: fixed;
 		z-index: 60;
-		bottom: 78px;
-		left: 50%;
+		right: 0;
 		display: grid;
 		justify-items: center;
 		gap: 8px;
-		width: max-content;
-		max-width: calc(100% - 32px);
+		padding: 0 16px;
 		pointer-events: none;
-		transform: translateX(-50%);
 	}
 	.toast {
 		display: flex;

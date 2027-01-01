@@ -59,7 +59,7 @@ test('prices, code, and math that is switched off stay as they are', async ({ ap
 	await expect(page.locator('[data-object] code')).toHaveText('x^2 + 1');
 	await expect(page.locator('.equation')).toHaveCount(0);
 
-	await page.keyboard.press('Control+,');
+	await app.settings('Writing');
 	await page.getByLabel('Turn typed math into equations').uncheck();
 	await page.keyboard.press('Escape');
 	await page.mouse.click(400, 500);
