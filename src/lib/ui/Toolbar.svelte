@@ -22,7 +22,7 @@
 	import { inkOnDark } from '#lib/canvas/color.ts';
 	import { settings, type PenPreset } from '#lib/settings.svelte.ts';
 	import { INK_COLORS, INK_WIDTHS, tools, USUAL_WIDTH, type ToolName } from '#lib/tools.svelte.ts';
-	import { PHONE_PLACE, placeAt, type BarPlace } from './bar-place.ts';
+	import { AT_BOTTOM, placeAt, type BarPlace } from './bar-place.ts';
 	import { frame } from './frame.svelte.ts';
 	import { arrive } from './motion.ts';
 	import TablePicker from './TablePicker.svelte';
@@ -87,7 +87,7 @@
 	let held: { x: number; y: number } | null = null;
 	/** Where it is dragged to. Undefined while it isn't, and null over the row above the page. */
 	let dragged = $state<BarPlace | null>();
-	const place = $derived(small ? PHONE_PLACE : dragged === undefined ? settings.get('ui.toolbar') : dragged);
+	const place = $derived(small ? AT_BOTTOM : dragged === undefined ? settings.get('ui.toolbar') : dragged);
 
 	/** What doesn't fit in the row is in a list, so that the row never wraps and the page never moves. */
 	const fits = $derived.by((): 'all' | 'most' | 'least' => {

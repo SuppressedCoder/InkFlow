@@ -259,9 +259,12 @@
 		padding: 0 10px;
 		border: 1px solid var(--line);
 		border-radius: 9px;
-		background: var(--paper);
+		background-color: var(--paper);
 		color: var(--ink);
 		font-size: 14px;
+	}
+	select {
+		padding-right: 30px;
 	}
 	textarea {
 		height: auto;

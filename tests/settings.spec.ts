@@ -20,6 +20,26 @@ test('the settings have parts, which the arrow keys go through', async ({ app })
 	await expect(settings.getByRole('tabpanel', { name: 'Keys' })).toContainText('Show or hide the sidebar');
 });
 
+test('the toolbar goes to the bottom and back, and the settings know where it is', async ({ app }) => {
+	const { page } = app;
+	const top = async () => (await page.getByRole('toolbar', { name: 'Tools' }).boundingBox())!.y;
+	const place = (name: string) => page.getByRole('radio', { name });
+	await app.settings('General');
+	await expect(place('At the top')).toBeChecked();
+	expect(await top()).toBeLessThan(20);
+	await place('At the bottom').click();
+	await expect(place('At the bottom')).toBeChecked();
+	await expect.poll(top).toBeGreaterThan(700);
+
+	// Once it was moved by hand, it is in neither of these places.
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Move the toolbar' }).press('ArrowUp');
+	await app.settings('General');
+	await expect(place('At the bottom')).not.toBeChecked();
+	await place('At the top').click();
+	await expect.poll(top).toBeLessThan(20);
+});
+
 test('InkFlow starts in the theme that was chosen, without a flash of the other one', async ({ app }) => {
 	const { page } = app;
 	await page.addInitScript(() => {

@@ -22,7 +22,7 @@
 						Ask about this page
 					</button>
 				{/if}
-				<button onclick={connect}>Connect again</button>
+				<button class={{ main: !page }} onclick={connect}>Connect again</button>
 			</div>
 		{:else}
 			<p>
