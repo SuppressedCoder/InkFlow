@@ -132,11 +132,12 @@
 		quizzes: () => import('#lib/study/QuizPanel.svelte'),
 		practice: () => import('#lib/practice/PracticePanel.svelte')
 	};
-	// Fetched once the app has started, so that the first one opens at once too.
+	// Fetched once the app has started, so that the first one opens at once too. What can't be had
+	// now, such as while the app is being closed, is asked for again when it is opened.
 	onMount(() => {
 		const wait = setTimeout(() => {
-			for (const fetch of Object.values(windows)) void fetch();
-			void import('#lib/study/Dashboard.svelte');
+			const dashboard = () => import('#lib/study/Dashboard.svelte');
+			for (const fetch of [...Object.values(windows), dashboard]) fetch().catch(() => {});
 		}, 1500);
 		return () => clearTimeout(wait);
 	});
