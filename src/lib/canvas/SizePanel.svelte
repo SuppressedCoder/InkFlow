@@ -159,6 +159,12 @@
 		height: 28px;
 		border-radius: 6px;
 	}
+	:global(:where([data-large])) {
+		button {
+			width: 40px;
+			height: 40px;
+		}
+	}
 	button:hover {
 		background: var(--hover);
 	}

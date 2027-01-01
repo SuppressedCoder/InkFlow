@@ -152,6 +152,11 @@
 		padding: 0 11px;
 		border-radius: 6px;
 	}
+	:global(:where([data-large])) {
+		.bar button {
+			height: 44px;
+		}
+	}
 	.bar button:hover {
 		background: var(--hover);
 	}

@@ -79,6 +79,13 @@
 		border-radius: 6px;
 		white-space: nowrap;
 	}
+	:global(:where([data-large])) {
+		button {
+			min-width: 40px;
+			height: 44px;
+			justify-content: center;
+		}
+	}
 	button:hover {
 		background: var(--hover);
 	}

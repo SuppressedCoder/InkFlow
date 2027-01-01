@@ -590,7 +590,7 @@
 		top: calc(var(--dock-row) / 2);
 		transform: translateY(-50%);
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.icon {
 			width: 44px;
 			height: 44px;

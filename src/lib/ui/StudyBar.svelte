@@ -77,7 +77,7 @@
 		background: var(--accent-soft);
 		color: var(--accent);
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		button {
 			height: 44px;
 		}

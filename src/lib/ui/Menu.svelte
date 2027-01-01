@@ -152,7 +152,7 @@
 		border-radius: 7px;
 		text-align: left;
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		button[role='menuitem'] {
 			min-height: 44px;
 		}

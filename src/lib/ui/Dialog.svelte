@@ -68,7 +68,7 @@
 		margin-right: -6px;
 		border-radius: 8px;
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		header button {
 			width: 44px;
 			height: 44px;
