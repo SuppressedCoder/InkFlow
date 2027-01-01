@@ -89,7 +89,10 @@
 		editor.commands.focus(at ? at.pos : start, { scrollIntoView: false });
 		// Tiptap waits a frame before it takes the keyboard, and the first key would be lost.
 		editor.view.focus();
-		const fresh = editor.isEmpty;
+		// A table is worth keeping before anything is written in it.
+		const empty = () => editor.isEmpty && !hasTable(body);
+		// Text that is empty was made just now.
+		const close = untrack(() => page.followText(id, empty()));
 		// The editor also reports changes while its box is taken down, when state can't be set.
 		const watchTable = () =>
 			queueMicrotask(() => {
@@ -107,19 +110,15 @@
 			// The finished text may have taken over already.
 			if (layOut === own) layOut = () => {};
 			finishEquations(editor.view);
-			// A table is worth keeping before anything is written in it.
-			const empty = editor.isEmpty && !hasTable(body);
+			const nothing = empty();
 			watchTable();
 			queueMicrotask(() => {
 				if (controller.textEditor === editor) controller.textEditor = null;
 			});
 			editor.destroy();
 			// Closing an editor stops the page's undo history, which other tools still need.
-			const { undo } = page as { undo: { restore?: () => void } };
-			if (!fresh) undo.restore?.();
-			// A click that led to no typing leaves nothing behind, not even a step to undo.
-			if (empty) page.remove([id]);
-			undo.restore?.();
+			(page as { undo: { restore?: () => void } }).undo.restore?.();
+			close(nothing);
 			page.undo.stopCapturing();
 		};
 	}
@@ -297,6 +296,7 @@
 			margin: 0.5em 0 0.2em;
 			line-height: 1.25;
 			font-weight: 650;
+			white-space: pre-wrap;
 		}
 		& h1 {
 			font-size: 1.6em;

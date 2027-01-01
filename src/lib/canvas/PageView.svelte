@@ -35,6 +35,7 @@
 		page,
 		opened,
 		naming = false,
+		onnaming,
 		onrename,
 		onresize,
 		onerror
@@ -44,6 +45,8 @@
 		opened: PageController;
 		/** True for a page that was just made, whose title should take the keyboard. */
 		naming?: boolean;
+		/** Tells what the title is while it is being typed, and null once that ends. */
+		onnaming: (title: string | null) => void;
 		onrename: (id: string, title: string) => void;
 		onresize: (id: string, size: PaperSize | null) => void;
 		onerror: (message: string | null) => void;
@@ -64,11 +67,11 @@
 		own.onsaveerror = (e) => {
 			onerror(e ? `Your latest changes aren’t saved yet. InkFlow will keep trying. ${e.message}` : null);
 		};
-		own.onleave = () => controller.finishOpen();
+		own.onleave = finish;
 		readUnreadText(id, own);
 		const saveNow = () => void own.save();
 		const leave = () => {
-			controller.finishOpen();
+			finish();
 			saveNow();
 		};
 		window.addEventListener('blur', saveNow);
@@ -83,6 +86,13 @@
 		};
 	});
 
+	/** Ends what is still being typed or drawn, before the app closes. */
+	const finish = () => {
+		heading.blur();
+		controller.finishOpen();
+	};
+
+	let heading: HTMLInputElement;
 	let root: HTMLElement;
 	let ink: HTMLCanvasElement;
 	let active: HTMLCanvasElement;
@@ -198,6 +208,7 @@
 	);
 
 	const title = (input: HTMLInputElement) => {
+		heading = input;
 		if (untrack(() => naming)) input.focus({ preventScroll: true });
 	};
 </script>
@@ -276,9 +287,18 @@
 					placeholder="Untitled page"
 					aria-label="Page title"
 					spellcheck="true"
+					oninput={(e) => onnaming(e.currentTarget.value.trim())}
 					onchange={(e) => onrename(id, e.currentTarget.value.trim())}
+					onblur={() => onnaming(null)}
 					onkeydown={(e) => {
-						if (e.key === 'Enter') e.currentTarget.blur();
+						// Enter can also end a word that takes several keys, as in Vietnamese.
+						if (e.isComposing) return;
+						if (e.key === 'Enter') {
+							e.preventDefault();
+							e.currentTarget.blur();
+							// The notes come next. Without a place to type, their letters would pick tools.
+							if (controller.empty) controller.typeFirstLine();
+						}
 						if (e.key === 'Escape') {
 							e.currentTarget.value = page.title;
 							e.currentTarget.blur();

@@ -123,10 +123,18 @@
 	$effect(() => {
 		if (controller) controller.behind = side ? settings.get('ui.claudeWidth') : 0;
 	});
-	/** The windows that were opened. They are kept, so that nothing typed in one is lost in another. */
+	/**
+	 * The windows that were opened. They are kept, so that nothing typed in one is lost in another or
+	 * on the study page.
+	 */
 	let opened = $state.raw<readonly Side[]>([]);
 	$effect.pre(() => {
 		if (side && !untrack(() => opened.includes(side!))) opened = [...opened, side];
+	});
+	/** The page they are about. */
+	let about = $state.raw<Page | null>(null);
+	$effect.pre(() => {
+		if (page) about = page;
 	});
 	const windows = {
 		claude: () => import('#lib/claude/Panel.svelte'),
@@ -466,6 +474,7 @@
 							{page}
 							opened={front.view.controller}
 							naming={page.id === fresh}
+							onnaming={(title) => (library.naming = title)}
 							onrename={(id, title) => attempt(library.patch('page', id, { title }))}
 							onresize={(id, paper_size) => attempt(library.patch('page', id, { paper_size }))}
 							onerror={(message) => (problem = message)}
@@ -511,10 +520,12 @@
 					rests={() => controller?.justWrote ?? false}
 					onpress={pressSide}
 				/>
-				<Drawer {side} room={drawerRoom} onclose={closeSide}>
+			{/if}
+			{#if about}
+				<Drawer side={page && side} room={drawerRoom} onclose={closeSide}>
 					{#each opened as id (id)}
 						{#if claude || id === 'cards'}
-							<div class="window" hidden={id !== side}>{@render sideWindow(id, page)}</div>
+							<div class="window" hidden={id !== side}>{@render sideWindow(id, about)}</div>
 						{/if}
 					{/each}
 				</Drawer>
