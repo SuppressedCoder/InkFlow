@@ -7,21 +7,17 @@ pub struct Line {
     pub item: bool,
 }
 
-/// What stands before an item of a list, as it goes in front of its text. Windows also takes
-/// the first letter of a word for one when it stands a little apart.
+/// What stands before the first line of a list item, such as "- " or "1. ". Windows leaves it
+/// out of the line, and also takes the first letter of a word for one when it stands apart.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn mark(bullet: &str) -> String {
-    let bullet = bullet.trim();
-    if is_letters(bullet) {
-        bullet.into()
-    } else {
-        format!("{bullet} ")
-    }
+pub fn mark<'a>(item: &'a str, first_line: &str) -> &'a str {
+    item.find(first_line).map_or("", |at| &item[..at])
 }
 
+/// Whether a mark is a bullet or a number, and not the start of a word.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn is_letters(bullet: &str) -> bool {
-    bullet.chars().all(char::is_alphabetic)
+pub fn starts_item(mark: &str) -> bool {
+    mark.chars().any(|c| !c.is_alphabetic())
 }
 
 /// Joins the lines of one paragraph. A line that goes on to the edge was only broken for
@@ -63,8 +59,9 @@ mod tests {
         assert_eq!(join(&lines), "- cells - mitosis");
         lines[1].item = true;
         assert_eq!(join(&lines), "- cells\n- mitosis");
-        assert_eq!(mark("1. "), "1. ");
-        assert_eq!(mark("T"), "T");
+        assert_eq!(mark("1. cells", "cells"), "1. ");
+        assert_eq!(mark("THE CAT", "HE CAT"), "T");
+        assert!(starts_item("- ") && !starts_item("T") && !starts_item(""));
     }
 
     #[test]
