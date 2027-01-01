@@ -245,6 +245,14 @@
 			right: -14px;
 			width: 26px;
 		}
+		/* Handwriting needs more room than typing. The space below takes none from the page. */
+		.box.auto.editing {
+			min-width: 320px;
+		}
+		.prose > :global(.ProseMirror) {
+			margin-bottom: -28px;
+			padding-bottom: 28px;
+		}
 	}
 	.prose {
 		font-size: 16px;
