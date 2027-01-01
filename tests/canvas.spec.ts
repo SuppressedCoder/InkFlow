@@ -171,6 +171,10 @@ test('a pen shows a small dot where a mouse shows a crosshair', async ({ app }) 
 
 test('pencil has the grain of paper in it, and looks the same after a reload', async ({ app }) => {
 	const { page } = app;
+	// Seeing its first pen makes the toolbar taller, which would move the page between the two looks.
+	await app.pen([[700, 300], [705, 300]]);
+	await app.saved();
+	await app.open();
 	await page.keyboard.press('n');
 	await app.pen(line(300, 400, 300, 40));
 	/** How many different strengths of color there are in the ink. */
@@ -186,5 +190,6 @@ test('pencil has the grain of paper in it, and looks the same after a reload', a
 	expect(new Set(before.split(',')).size).toBeGreaterThan(40);
 	await app.saved();
 	await app.open();
-	await expect.poll(look).toBe(before);
+	// Compared outside expect, which would print every pixel.
+	await expect.poll(async () => (await look()) === before).toBe(true);
 });

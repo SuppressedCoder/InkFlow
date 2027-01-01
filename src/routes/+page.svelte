@@ -77,6 +77,9 @@
 	/** The room for the page, which the windows on the right lie over. */
 	let desk = $state({ width: 0, height: 0 });
 	let bar = $state.raw<ComponentProps<typeof Toolbar>['stands']>(null);
+	/** Whether the toolbar lies along the top of the window, with the buttons there on it. */
+	const docked = $derived(!!library.page && !library.dashboard && !!bar && !bar.place && !controller?.typesOnScreen);
+	let studyWidth = $state(0);
 	const windowRoom = $derived(roomForWindow(bar ?? null, desk, settings.get('ui.claudeWidth')));
 	$effect(() => {
 		if (controller) controller.behind = side ? settings.get('ui.claudeWidth') + 2 * WINDOW_EDGE : 0;
@@ -309,7 +312,7 @@
 			class="desk"
 			bind:clientWidth={desk.width}
 			bind:clientHeight={desk.height}
-			style="--window-top:{windowRoom.top}px;--window-bottom:{windowRoom.bottom}px"
+			style="--window-top:{windowRoom.top}px;--window-bottom:{windowRoom.bottom}px;--dock-row:{settings.largeButtons ? 56 : 48}px"
 		>
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<main
@@ -356,17 +359,26 @@
 						</div>
 					{/if}
 				{/key}
+				{#if library.page && !library.dashboard}
+					<Toolbar
+						{controller}
+						room={desk.width}
+						before={rail ? 0 : 48}
+						after={studyWidth}
+						oninsert={() => picker?.click()}
+						bind:stands={bar}
+					/>
+				{/if}
 				{#if !rail}
 					<button
-						class="icon show-rail"
+						class={['icon show-rail', { docked }]}
 						title="Show the sidebar (Ctrl+\)"
 						aria-label="Show the sidebar"
 						onclick={() => showRail(true)}><PanelLeft size={18} /></button
 					>
 				{/if}
-				{#if library.page && !library.dashboard}<Toolbar {controller} oninsert={() => picker?.click()} bind:stands={bar} />{/if}
 				{#if library.page && !library.dashboard}
-					<StudyBar {side} away={controller?.typesOnScreen} onpress={pressSide} />
+					<StudyBar {side} {docked} bind:width={studyWidth} away={controller?.typesOnScreen} onpress={pressSide} />
 				{/if}
 				{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
 				{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -564,8 +576,13 @@
 	}
 	.show-rail {
 		position: absolute;
+		z-index: 16;
 		top: 10px;
 		left: 10px;
+	}
+	.show-rail.docked {
+		top: calc(var(--dock-row) / 2);
+		transform: translateY(-50%);
 	}
 	@media (pointer: coarse) {
 		.icon {

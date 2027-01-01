@@ -4,7 +4,8 @@ import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
 import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
-import { coveredBy, HOME_PLACE, PHONE_PLACE } from '#lib/ui/bar-place.ts';
+import { coveredBy, coveredByDock, PHONE_PLACE } from '#lib/ui/bar-place.ts';
+import { dock } from '#lib/ui/dock.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
@@ -436,10 +437,10 @@ export class PageController {
 	}
 
 	/** How much of the top and bottom of the view is behind the toolbar. */
-	private get covered(): { top: number; bottom: number } {
+	get covered(): { top: number; bottom: number } {
 		// On a phone the toolbar stays at the bottom.
-		const place = this.width < PHONE ? PHONE_PLACE : (settings.get('ui.toolbar') ?? HOME_PLACE);
-		return coveredBy(place, this.height);
+		const place = this.width < PHONE ? PHONE_PLACE : settings.get('ui.toolbar');
+		return place ? coveredBy(place, this.height) : coveredByDock(dock.height);
 	}
 
 	/** How much of the right side of the view lies behind an open window. */

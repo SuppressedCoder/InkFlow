@@ -37,8 +37,10 @@
 	// Above the selection if there is room, below it otherwise, and always on screen.
 	const barTop = $derived.by(() => {
 		if (!frame) return 0;
-		const top = frame.y > barHeight + 20 ? frame.y - barHeight - 12 : frame.y + frame.h + 14;
-		return Math.max(8, Math.min(controller.height - barHeight - 72, top));
+		const highest = controller.covered.top;
+		const above = frame.y - barHeight - 12;
+		const top = above >= highest ? above : frame.y + frame.h + 14;
+		return Math.max(highest, Math.min(controller.height - barHeight - 72, top));
 	});
 
 	const CORNERS: Side[] = [{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: -1, y: 1 }];

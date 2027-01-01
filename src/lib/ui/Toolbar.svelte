@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { flushSync } from 'svelte';
 	import Dots from '@lucide/svelte/icons/ellipsis';
 	import Eraser from '@lucide/svelte/icons/eraser';
 	import Grip from '@lucide/svelte/icons/grip-vertical';
@@ -17,29 +18,40 @@
 	import { inkOnDark } from '#lib/canvas/color.ts';
 	import { settings, type PenPreset } from '#lib/settings.svelte.ts';
 	import { INK_COLORS, INK_WIDTHS, tools, USUAL_WIDTH } from '#lib/tools.svelte.ts';
-	import { HOME_PLACE, PHONE_PLACE, placeAt, type BarPlace } from './bar-place.ts';
+	import { PHONE_PLACE, placeAt, type BarPlace } from './bar-place.ts';
+	import { dock } from './dock.svelte.ts';
 	import TablePicker from './TablePicker.svelte';
 
 	let {
 		controller,
+		room,
+		before,
+		after,
 		oninsert,
 		stands = $bindable()
 	}: {
 		controller: PageController | null;
+		/** The width of the page. */
+		room: number;
+		/** What other buttons take at the left and right end of the row along the top. */
+		before: number;
+		after: number;
 		oninsert: () => void;
-		/** Where the toolbar is, for what has to stay clear of it. Null on a phone. */
-		stands?: { place: BarPlace; width: number; height: number } | null;
+		/** Where the toolbar is, for what has to stay clear of it. Null on a phone. Its place is null along the top. */
+		stands?: { place: BarPlace | null; width: number; height: number } | null;
 	} = $props();
 
 	let pickingTable = $state(false);
 	let editingPen = $state<number | null>(null);
 	/** On a phone the tools used most stay in reach of a thumb, and the others are in a list. */
-	const small = $derived(!!controller && controller.width > 0 && controller.width < PHONE);
+	const small = $derived(room > 0 && room < PHONE);
 	let more = $state(false);
 	const KEYS = { pen: 'B', pencil: 'N', highlighter: 'Shift+B' };
 	const NAMES = { pen: 'Pen', pencil: 'Pencil', highlighter: 'Highlighter' };
 
-	function pressPen(index: number) {
+	function pressPen(index: number, button: HTMLElement) {
+		const { x, width } = button.getBoundingClientRect();
+		optionsAt = x + width / 2 - bar!.getBoundingClientRect().x;
 		const inHand = tools.current === 'ink' && tools.penIndex === index;
 		tools.pickPen(index);
 		more = false;
@@ -48,13 +60,24 @@
 	const shown = (hex: string) => (settings.dark ? inkOnDark(hex) : hex);
 	const edited = $derived(editingPen === null ? undefined : tools.pens[editingPen]);
 
-	// Moving the toolbar. On a phone it fills the width, so it stays where thumbs reach it.
+	// The toolbar lies along the top of the window, in one row with the buttons there if that fits,
+	// until it is dragged off. On a phone it stays at the bottom, where thumbs reach it.
 
 	let bar = $state<HTMLElement>();
 	/** Where on the toolbar it is held, while it is dragged. */
 	let held: { x: number; y: number } | null = null;
-	let dragged = $state<BarPlace | null>(null);
-	const place = $derived(small ? PHONE_PLACE : (dragged ?? settings.get('ui.toolbar') ?? HOME_PLACE));
+	/** Where it is dragged to. Undefined while it isn't, and null over the top of the window. */
+	let dragged = $state<BarPlace | null>();
+	const place = $derived(small ? PHONE_PLACE : dragged === undefined ? settings.get('ui.toolbar') : dragged);
+	const row = $derived(settings.largeButtons ? 56 : 48);
+	/** The least width for every tool and the first pens to be in sight. */
+	const needed = $derived(
+		settings.largeButtons ? 490 + 38 * Math.min(7, tools.pens.length) : 400 + 30 * Math.min(7, tools.pens.length)
+	);
+	const oneRow = $derived(before + needed + after + 24 <= room);
+	$effect.pre(() => {
+		dock.height = oneRow ? row : 2 * row;
+	});
 
 	let width = $state(0);
 	let height = $state(0);
@@ -67,24 +90,48 @@
 		const view = bar!.offsetParent!.getBoundingClientRect();
 		return placeAt(x - view.x, y - view.y, bar!.getBoundingClientRect(), view);
 	}
+	/** Takes the toolbar off the top of the window, so that it has a size of its own. */
+	function lift() {
+		if (place) return;
+		dragged = { x: 0, y: 0 };
+		flushSync();
+	}
 	function hold(e: PointerEvent & { currentTarget: HTMLElement }) {
 		if (e.button !== 0 || held) return;
-		const { x, y } = bar!.getBoundingClientRect();
-		held = { x: e.clientX - x, y: e.clientY - y };
+		const { x, y } = e.currentTarget.getBoundingClientRect();
+		// The handle is this far from the corner of a toolbar that was lifted.
+		held = { x: e.clientX - x + 6, y: e.clientY - y + 6 };
 		e.currentTarget.setPointerCapture(e.pointerId);
+	}
+	function drag(e: PointerEvent) {
+		if (!held) return;
+		const top = bar!.offsetParent!.getBoundingClientRect().y;
+		if (e.clientY - top < dock.height) {
+			// Near the top it goes back there. Until it has left, it was not moved at all.
+			if (place) dragged = null;
+			return;
+		}
+		lift();
+		dragged = placeFor(e.clientX - held.x, e.clientY - held.y);
 	}
 	function drop() {
 		held = null;
-		if (dragged) settings.set('ui.toolbar', dragged);
-		dragged = null;
+		if (dragged !== undefined) settings.set('ui.toolbar', dragged);
+		dragged = undefined;
 	}
 	function moveByKey(e: KeyboardEvent) {
 		const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
 		if (!step) return;
 		e.preventDefault();
+		if (e.key === 'ArrowUp' && (!place || place.y === 0)) return settings.set('ui.toolbar', null);
+		lift();
 		const { x, y } = bar!.getBoundingClientRect();
 		settings.set('ui.toolbar', placeFor(x + step[0]! * 24, y + step[1]! * 24));
+		dragged = undefined;
 	}
+
+	/** Where the options of a pen open, so that they are below it. */
+	let optionsAt = $state(0);
 </script>
 
 <svelte:window
@@ -105,21 +152,21 @@
 	bind:this={bar}
 	bind:offsetWidth={width}
 	bind:offsetHeight={height}
-	class={["toolbar", { small, large: settings.largeButtons, below: place.y < 0.5, away: controller?.typesOnScreen }]}
-	style="--x:{place.x};--y:{place.y}"
+	class={["toolbar", { small, large: settings.largeButtons, docked: !place, two: !place && !oneRow, below: !place || place.y < 0.5, away: controller?.typesOnScreen }]}
+	style={place
+		? `--x:${place.x};--y:${place.y}`
+		: `--before:${oneRow ? before : 0}px;--after:${oneRow ? after : 0}px;--at:${optionsAt}px`}
 	role="toolbar"
 	aria-label="Tools"
 >
 	{#if !small}
 		<button
 			class={['mover', { held: dragged }]}
-			title="Drag to move the toolbar. Double-click to put it back."
+			title="Drag to move the toolbar. Double-click to put it back along the top."
 			aria-label="Move the toolbar"
 			onmousedown={(e) => e.preventDefault()}
 			onpointerdown={hold}
-			onpointermove={(e) => {
-				if (held) dragged = placeFor(e.clientX - held.x, e.clientY - held.y);
-			}}
+			onpointermove={drag}
 			onlostpointercapture={drop}
 			ondblclick={() => settings.set('ui.toolbar', null)}
 			onkeydown={moveByKey}
@@ -156,7 +203,7 @@
 				aria-label="{NAMES[pen.tool]} {i + 1}"
 				aria-pressed={tools.current === 'ink' && tools.penIndex === i}
 				style="--ink-color:{shown(pen.color)}"
-				onclick={() => pressPen(i)}
+				onclick={(e) => pressPen(i, e.currentTarget)}
 			>
 				<svg viewBox="0 0 22 44" aria-hidden="true">
 					<!-- Light comes from the left, so each has a bright strip there and a dark right side. -->
@@ -574,6 +621,35 @@
 	.pen .shade {
 		fill: rgb(0 0 0 / 0.16);
 	}
+	/* Along the top of the window. In two rows, the buttons of the page are in the upper one. */
+	.docked {
+		top: 0;
+		left: 0;
+		width: 100%;
+		max-width: none;
+		height: var(--dock-row);
+		padding: 0 calc(8px + var(--after)) 0 calc(8px + var(--before));
+		border-radius: 0;
+		box-shadow: 0 1px 0 var(--line);
+		transform: none;
+	}
+	.docked.two {
+		height: calc(2 * var(--dock-row));
+		padding-top: var(--dock-row);
+	}
+	.docked .pens {
+		margin: 0;
+		padding-top: 0;
+	}
+	.docked .pen {
+		transform: translateY(15px);
+	}
+	.docked .pen:hover {
+		transform: translateY(11px);
+	}
+	.docked .pen[aria-pressed='true'] {
+		transform: translateY(4px);
+	}
 	.rule {
 		flex: none;
 		width: 1px;
@@ -600,6 +676,9 @@
 		top: calc(100% + 12px);
 		bottom: auto;
 		transform-origin: 50% 0;
+	}
+	.docked .options {
+		left: clamp(190px, var(--at), 100% - 190px);
 	}
 	.below :global(.picker) {
 		top: calc(100% + 10px);
