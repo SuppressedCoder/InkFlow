@@ -1,5 +1,7 @@
 import { DOMParser as ProseMirrorParser } from '@tiptap/pm/model';
 import { flushSync } from 'svelte';
+import { cubicOut } from 'svelte/easing';
+import { prefersReducedMotion } from 'svelte/motion';
 import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
 import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
@@ -7,7 +9,7 @@ import { settings } from '#lib/settings.svelte.ts';
 import { coveredBy, coveredByDock, PHONE_PLACE } from '#lib/ui/bar-place.ts';
 import { dock } from '#lib/ui/dock.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
-import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera } from './camera.ts';
+import { between, MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
 import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
@@ -18,7 +20,7 @@ import { isSheet, Scene, type Placed } from './scene.ts';
 import { answerArea, digest, heightOf, partAt, shiftAt, type QuestionObject } from '#lib/practice/question.ts';
 import { corner, flatten, length } from './bezier.ts';
 import { anchorsThrough, segmentAt, smooth } from './curve.ts';
-import { keepOnPaper, LEFT, onPaper, TOP, zoomToFit, type Paper } from './paper.ts';
+import { keepOnPaper, LEFT, onPaper, startOf, TOP, zoomToFit, type Paper } from './paper.ts';
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
@@ -75,6 +77,8 @@ type Gesture =
 const editedOn = new Map<string, ReadonlySet<string>>();
 
 const HOME: Camera = { x: -72, y: -56, z: 1 };
+/** How long the page takes to get somewhere by itself. */
+const GLIDE_MS = 220;
 const ERASER_RADIUS = 9;
 /** Up to this many strokes keep their thickness on screen while a side is pulled. */
 const MOST_EXACT = 60;
@@ -220,6 +224,7 @@ export class PageController {
 			stop.abort();
 			observer.disconnect();
 			cancelAnimationFrame(this.frame);
+			cancelAnimationFrame(this.gliding);
 			this.tiles.clear();
 		};
 	}
@@ -352,14 +357,38 @@ export class PageController {
 	// Moving around
 
 	setCamera(camera: Camera): void {
+		cancelAnimationFrame(this.gliding);
+		this.show(this.keep(camera));
+	}
+
+	private show(camera: Camera): void {
 		if (camera.z !== this.camera.z) {
 			this.zoomedAt = performance.now();
 			setTimeout(() => this.redraw(), 160);
 		}
-		this.camera = this.keep(camera);
+		this.camera = camera;
 		this.viewed = true;
 		this.placedStale = true;
 		this.redraw();
+	}
+
+	private gliding = 0;
+
+	/** Moves the page there in a moment, unless someone moves it meanwhile. */
+	private glideTo(camera: Camera): void {
+		if (prefersReducedMotion.current) return this.setCamera(camera);
+		cancelAnimationFrame(this.gliding);
+		const from = this.camera;
+		const to = this.keep(camera);
+		const start = performance.now();
+		const step = (now: number) => {
+			const t = Math.max(0, Math.min(1, (now - start) / GLIDE_MS));
+			this.show(between(from, to, cubicOut(t)));
+			// Now, and not on the next frame, or ink would trail behind text.
+			this.draw();
+			if (t < 1) this.gliding = requestAnimationFrame(step);
+		};
+		this.gliding = requestAnimationFrame(step);
 	}
 
 	/** The box around everything on the page, worked out again after a change. */
@@ -369,7 +398,7 @@ export class PageController {
 	private keep(camera: Camera): Camera {
 		if (!this.paper || this.width === 0) return camera;
 		if (this.extent === undefined) this.extent = this.scene.extent;
-		return keepOnPaper(camera, this.paper, this.extent, this.clear, this.covered.top);
+		return keepOnPaper(camera, this.paper, this.extent, this.width, this.covered.top, this.width - this.clear);
 	}
 
 	/** Lays the page out anew. What is on it stays where it is. */
@@ -379,12 +408,12 @@ export class PageController {
 		if (this.width === 0) return;
 		if (this.scene.size === 0) return this.goHome();
 		if (!paper) return;
-		this.setCamera({ ...this.camera, z: Math.min(this.camera.z, zoomToFit(paper, this.clear)) });
+		this.setCamera({ ...this.camera, z: Math.min(this.camera.z, zoomToFit(paper, this.width)) });
 	}
 
-	/** Brings paper back into view after a window opened over a part of it. */
+	/** Brings paper back to the middle once the window that it was moved aside for is closed. */
 	settle(): void {
-		if (this.paper && this.width > 0) this.setCamera(this.camera);
+		if (this.width > 0 && this.keep(this.camera).x !== this.camera.x) this.glideTo(this.camera);
 	}
 
 	/** Moves what is in sight down with a toolbar that has grown, or back up. */
@@ -475,8 +504,8 @@ export class PageController {
 	goHome(): void {
 		const { top } = this.covered;
 		if (this.paper) {
-			const z = zoomToFit(this.paper, this.clear);
-			return this.setCamera({ x: LEFT, y: TOP - top / z, z });
+			const z = zoomToFit(this.paper, this.width);
+			return this.setCamera({ x: startOf(this.paper, this.clear, z), y: TOP - top / z, z });
 		}
 		if (this.width >= NARROW) return this.setCamera({ ...HOME, y: -top });
 		let right = 1;
@@ -553,6 +582,7 @@ export class PageController {
 
 	private down(e: PointerEvent): void {
 		if ((e.target as Element).closest('[data-ui]')) return;
+		cancelAnimationFrame(this.gliding);
 		this.rect = this.canvases.root.getBoundingClientRect();
 		if (e.pointerType === 'pen') {
 			// Whatever a resting hand was doing ends when the pen comes down.

@@ -51,6 +51,26 @@ test('sheets go on as long as someone scrolls down, and stay in the middle', asy
 	expect((await box(app)).y).toBeCloseTo(y, 0);
 });
 
+test('a window opens without moving the page, and what it covers can be moved out', async ({ app }) => {
+	const { page } = app;
+	await kind(app, 'Letter sheets').click();
+	const before = await box(app);
+	for (const name of ['Ask Claude', 'Flashcards', 'Quizzes', 'Practice']) {
+		await page.getByRole('button', { name, exact: true }).click();
+		await expect(page.getByRole('complementary', { name })).toBeVisible();
+		expect(await box(app), name).toEqual(before);
+	}
+	const edge = (await page.getByRole('complementary').boundingBox())!.x;
+	expect(before.x + before.width).toBeGreaterThan(edge);
+	await page.mouse.move(400, 500);
+	await page.mouse.wheel(900, 0);
+	await expect.poll(async () => (await box(app)).x).toBeLessThan(before.x);
+	const aside = await box(app);
+	expect(aside.x + aside.width).toBeLessThan(edge);
+	await page.getByRole('button', { name: 'Practice', exact: true }).click();
+	await expect.poll(() => box(app)).toEqual(before);
+});
+
 test('one long page scrolls down without end', async ({ app }) => {
 	const { page } = app;
 	await kind(app, 'Endless page').click();
