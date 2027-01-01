@@ -226,6 +226,8 @@ async function askClaude(core: Preview, name: string, body: unknown): Promise<Re
 			return Response.json(await claude.makeQuiz(core, body as Make));
 		case 'read_math':
 			return Response.json(await claude.readMath(core, body as Make));
+		case 'read_text':
+			return Response.json(await claude.readText(core, body as Make));
 		case 'make_practice':
 			return Response.json(await claude.makePractice(core, body as Practice));
 		case 'check_work':

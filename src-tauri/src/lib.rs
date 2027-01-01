@@ -1,5 +1,6 @@
 mod ai;
 mod claude_app;
+mod handwriting;
 mod sync;
 mod update;
 
@@ -178,12 +179,15 @@ pub fn run() {
             ai::ai_make_cards,
             ai::ai_make_quiz,
             ai::ai_read_math,
+            ai::ai_read_text,
             ai::ai_make_practice,
             ai::ai_check_work,
             ai::ai_tidy_work,
             ai::ai_has_key,
             ai::ai_set_key,
             claude_app::connect_claude_app,
+            handwriting::handwriting_on,
+            handwriting::handwriting_read,
             sync::sync_status,
             sync::sync_watch,
             sync::sync_send_mail,

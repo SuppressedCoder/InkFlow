@@ -89,6 +89,15 @@ pub struct HandMath {
     pub unsure: String,
 }
 
+/// Handwriting as typed text, for the student to check.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandText {
+    /// Plain text, with math between dollar signs.
+    pub text: String,
+    /// What could not be read for certain, or empty.
+    pub unsure: String,
+}
+
 #[derive(Deserialize)]
 struct Cards {
     cards: Vec<CardDraft>,
@@ -150,6 +159,18 @@ fn math_schema() -> Value {
         "required": ["equations", "unsure"],
         "properties": {
             "equations": { "type": "array", "items": { "type": "string" } },
+            "unsure": { "type": "string" }
+        }
+    })
+}
+
+fn text_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text", "unsure"],
+        "properties": {
+            "text": { "type": "string" },
             "unsure": { "type": "string" }
         }
     })
@@ -261,6 +282,25 @@ impl Ai {
             ));
         }
         Ok(math)
+    }
+
+    /// Reads the handwriting in the image as words. Nothing is stored.
+    pub async fn read_text(self: &std::sync::Arc<Self>, make: Make) -> Result<HandText> {
+        let job = Job {
+            system: prompt::TEXT_READER,
+            request: prompt::READ_TEXT.into(),
+            schema: text_schema(),
+            tier: make.tier,
+        };
+        let mut read: HandText = self.make(&make, job).await?;
+        read.text = latex::mend(&read.text).trim().into();
+        if read.text.is_empty() {
+            return Err(Error::new(
+                "ai_empty",
+                "Claude found no words in this handwriting.",
+            ));
+        }
+        Ok(read)
     }
 
     /// Writes exam questions, or lays out the ones given. Nothing is stored.

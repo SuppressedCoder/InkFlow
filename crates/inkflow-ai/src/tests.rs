@@ -372,6 +372,25 @@ async fn handwriting_is_read_as_latex_by_the_model_asked_for() {
 }
 
 #[tokio::test]
+async fn handwriting_is_read_as_words() {
+    let lab = lab();
+    let make: Make = serde_json::from_value(json!({
+        "page_id": lab.page, "title": "Cells", "items": [], "image": "aW5r", "month_start": 0
+    }))
+    .unwrap();
+    lab.api.push_message_stream(BetaMessage::mock(
+        r#"{"text":" Cells divide\nby $\frac{1}{2}$ ","unsure":"divide or decide"}"#,
+    ));
+    let read = lab.ai.read_text(make).await.unwrap();
+    assert_eq!(read.text, "Cells divide\nby $\\frac{1}{2}$");
+    assert_eq!(read.unsure, "divide or decide");
+    assert!(lab.sent(0)["system"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("typed text"));
+}
+
+#[tokio::test]
 async fn exam_questions_come_from_a_request_and_a_file() {
     let lab = lab();
     let ask: Practice = serde_json::from_value(json!({

@@ -1,7 +1,7 @@
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
 import { grow } from '#lib/canvas/geometry.ts';
 import { plainText } from '#lib/canvas/page-doc.ts';
-import { call, type Ask } from '#lib/ipc.ts';
+import { call, type Ask, type Make } from '#lib/ipc.ts';
 import { pageItems, snapshot, viewArea } from './snapshot.ts';
 
 const fileNames = new Map<string, Promise<string>>();
@@ -37,6 +37,32 @@ export async function pageForClaude(
 		image: snapshot(controller, area) ?? undefined,
 		selection: selected ? selectedText(controller) : undefined,
 		month_start: monthStart()
+	};
+}
+
+/** The selected handwriting, for someone to compare with what was read in it. */
+export function pictureOfSelection(controller: PageController): string | null {
+	const box = controller.selectionBox;
+	return box && snapshot(controller, grow(box, 12));
+}
+
+/** What Claude needs to read handwriting. */
+export async function handwritingFor(
+	controller: PageController,
+	title: string,
+	image: string | null,
+	tier: Ask['tier']
+): Promise<Make> {
+	const { items, month_start } = await pageForClaude(controller);
+	return {
+		page_id: controller.page.id,
+		title,
+		// What is around it is enough to tell signs apart, and keeps this cheap.
+		items: items.filter((item) => item.visible),
+		image: image ?? undefined,
+		existing: [],
+		month_start,
+		tier
 	};
 }
 

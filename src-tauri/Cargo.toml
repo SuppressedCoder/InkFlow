@@ -19,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 inkflow-ai.workspace = true
 inkflow-core.workspace = true
+inkflow-handwriting.workspace = true
 inkflow-mcp.workspace = true
 inkflow-sync.workspace = true
 keyring = "4.2.0"
