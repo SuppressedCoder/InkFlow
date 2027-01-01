@@ -630,7 +630,7 @@ export class PageController {
 
 	/** Takes hold of what was pressed, so one drag selects and moves it. */
 	private grab(e: PointerEvent, tool: ToolName, at: Point): boolean {
-		const held = !!this.selectionBox && this.inBox(this.selectionBox, at);
+		const held = this.onSelection(at, e.pointerType);
 		const under = this.scene.objectAt(at, 6 / this.camera.z);
 		if (tool === 'select' && e.shiftKey) {
 			if (!under || isSheet(under.object)) return false;
@@ -674,7 +674,7 @@ export class PageController {
 	/** Opens the menu on what was pressed, which becomes selected, or on an empty place. */
 	private openMenu(e: { clientX: number; clientY: number }): void {
 		const at = this.at(e);
-		if (!this.selectionBox || !this.inBox(this.selectionBox, at)) this.selectAt(at, false);
+		if (!this.onSelection(at, this.pointerType)) this.selectAt(at, false);
 		this.menu = { x: e.clientX, y: e.clientY, at };
 	}
 
@@ -697,6 +697,12 @@ export class PageController {
 		this.pointerType = e.pointerType;
 		this.lastAt = this.local(e);
 		this.canvases.root.setPointerCapture(e.pointerId);
+	}
+
+	/** A pen or finger may also press a little beside the selection, as a line of writing is thin. */
+	private onSelection(at: Point, pointerType: string): boolean {
+		const slack = pointerType === 'mouse' ? 0 : 10 / this.camera.z;
+		return !!this.selectionBox && this.inBox(grow(this.selectionBox, slack), at);
 	}
 
 	private inBox(box: Rect, at: Point): boolean {
