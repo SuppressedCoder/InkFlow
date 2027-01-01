@@ -22,6 +22,10 @@ export function viewRect(camera: Camera, width: number, height: number): Rect {
 	return { x: camera.x, y: camera.y, w: width / camera.z, h: height / camera.z };
 }
 
+/** Whether two views look the same, give or take a rounding. */
+export const isSameView = (a: Camera, b: Camera): boolean =>
+	Math.abs(a.z / b.z - 1) < 0.001 && Math.hypot(a.x - b.x, a.y - b.y) * a.z < 0.5;
+
 /** Where a click with the Zoom tool stops. */
 const ZOOM_STOPS = [0.1, 0.125, 0.17, 0.25, 0.33, 0.5, 0.67, 1, 1.5, 2, 3, 4, 6, 8];
 

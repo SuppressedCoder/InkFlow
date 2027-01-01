@@ -77,7 +77,8 @@
 			window.removeEventListener('blur', saveNow);
 			window.removeEventListener('pagehide', leave);
 			controller.finishOpen();
-			views.set(id, controller.camera);
+			if (controller.untouched) views.delete(id);
+			else views.set(id, controller.camera);
 			void own.close().then(() => call('page_close', { id }).catch(() => {}));
 		};
 	});

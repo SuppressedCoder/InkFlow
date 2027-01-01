@@ -105,7 +105,7 @@ test.describe('with fingers', () => {
 test.describe('with the sidebar', () => {
 	test.use({ rail: true });
 
-	test('held upright, the toolbar stays whole and the sidebar stays when a window opens', async ({ app }) => {
+	test('held upright, the page has the full width, and the sidebar lies over it', async ({ app }) => {
 		const { page } = app;
 		const sidebar = page.getByRole('navigation', { name: 'Notebooks' });
 		const inside = async () => {
@@ -116,14 +116,27 @@ test.describe('with the sidebar', () => {
 				expect(x + width).toBeLessThanOrEqual(main.x + main.width);
 			}
 		};
+		const withWindow = async () => {
+			await page.getByRole('button', { name: 'Flashcards' }).click();
+			await expect(page.getByRole('complementary')).toBeVisible();
+			await inside();
+			await page.getByRole('button', { name: 'Close Flashcards' }).click();
+		};
+		await page.setViewportSize({ width: 1100, height: 800 });
+		await expect(sidebar).toBeVisible();
+		await withWindow();
+		await expect(sidebar).toBeVisible();
+
 		await page.setViewportSize({ width: 912, height: 1368 });
-		await expect(sidebar).toBeVisible();
+		await expect(sidebar).toHaveCount(0);
 		await inside();
-		await page.getByRole('button', { name: 'Flashcards' }).click();
-		await expect(page.getByRole('complementary')).toBeVisible();
+		await withWindow();
+		const title = page.getByLabel('Page title');
+		const before = await title.boundingBox();
+		await page.getByRole('button', { name: 'Show the sidebar' }).click();
 		await expect(sidebar).toBeVisible();
-		await inside();
-		await page.getByRole('button', { name: 'Close Flashcards' }).click();
+		expect(await title.boundingBox()).toEqual(before);
+		await page.keyboard.press('Control+Backslash');
 
 		await page.setViewportSize({ width: 412, height: 860 });
 		await expect(sidebar).toHaveCount(0);

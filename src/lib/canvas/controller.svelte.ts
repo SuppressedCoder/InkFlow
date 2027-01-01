@@ -9,7 +9,9 @@ import { settings } from '#lib/settings.svelte.ts';
 import { coveredBy, PHONE_PLACE } from '#lib/ui/bar-place.ts';
 import { frame } from '#lib/ui/frame.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
-import { between, MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera } from './camera.ts';
+import {
+	between, isSameView, MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera
+} from './camera.ts';
 import { inkOnDark } from './color.ts';
 import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
@@ -100,6 +102,8 @@ const ANSWER_STEP = 96;
 const BESIDE = 640;
 /** Below this width a page opens zoomed out, so a line of text fits. */
 const NARROW = 760;
+/** Text that starts further to the right than this is beside the main text. */
+const ASIDE = 200;
 /** How wide text gets before it wraps. The text box has the same limit. */
 const LINE_WIDTH = 560;
 const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
@@ -231,6 +235,8 @@ export class PageController {
 
 	private resize(): void {
 		const { root, ink, active, wet } = this.canvases;
+		// A page that nobody has moved yet fits the new size too, such as after turning the screen.
+		const { untouched } = this;
 		this.rect = root.getBoundingClientRect();
 		this.width = this.rect.width;
 		this.height = this.rect.height;
@@ -241,7 +247,7 @@ export class PageController {
 			if (canvas.width !== w) canvas.width = w;
 			if (canvas.height !== h) canvas.height = h;
 		}
-		if (!this.viewed && this.width > 0) this.setCameraSilently(this.start);
+		if (untouched && this.width > 0) this.setCameraSilently(this.start);
 		this.camera = this.keep(this.camera);
 		this.placedStale = true;
 		this.showCaret();
@@ -549,6 +555,11 @@ export class PageController {
 		this.glideTo(this.start);
 	}
 
+	/** Whether nobody has moved or zoomed the page since it was opened. */
+	get untouched(): boolean {
+		return !this.viewed || isSameView(this.camera, this.keep(this.start));
+	}
+
 	/** The view of a page that was just opened. */
 	private get start(): Camera {
 		const { top } = this.covered;
@@ -559,7 +570,8 @@ export class PageController {
 		if (this.width >= NARROW) return { ...HOME, y: -top - 20 };
 		let right = 1;
 		for (const [id, object] of this.scene.all()) {
-			if (isSheet(object) || object.t === 'text') {
+			// What is beside the text may stay out of sight. To show it, everything would get tiny.
+			if ((isSheet(object) || object.t === 'text') && object.x < ASIDE) {
 				right = Math.max(right, object.x + this.scene.bounds(id)!.w);
 			}
 		}
