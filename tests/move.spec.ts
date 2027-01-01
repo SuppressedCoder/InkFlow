@@ -83,6 +83,56 @@ test('keys move over the page and stop at its ends', async ({ app }) => {
 	await expect.poll(async () => (await first.boundingBox())!.y).toBe(from + 1);
 });
 
+test('the page moves along when something is held at the edge of the window', async ({ app }) => {
+	const { page } = app;
+	await typeLines(app, 12);
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('v');
+	const text = page.locator('[data-object]');
+	const topOf = async (what = page.getByLabel('Page title')) => (await what.boundingBox())!.y;
+	const view = await app.view();
+	const edge = view.y + view.height - 6;
+	const [home, start] = [await topOf(), await topOf(text)];
+
+	await page.mouse.move(410, 320);
+	await page.mouse.down();
+	await page.mouse.move(600, edge, { steps: 5 });
+	await expect.poll(() => topOf()).toBeLessThan(home - 400);
+	// It is carried along, right under the pointer, and the page stops away from the edge.
+	expect(await topOf(text)).toBeCloseTo(start + edge - 320, 0);
+	await page.mouse.move(600, 400, { steps: 5 });
+	const there = await topOf();
+	await page.waitForTimeout(300);
+	expect(await topOf()).toBe(there);
+	// A wheel can move the page meanwhile.
+	await page.mouse.wheel(0, 120);
+	await expect.poll(() => topOf()).toBe(there - 120);
+	expect(await topOf(text)).toBeCloseTo(start + 400 - 320, 0);
+	await page.mouse.up();
+	await expect.poll(() => topOf(text)).toBeCloseTo(start + 400 - 320, 0);
+
+	// From up here, a box reaches down to it.
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Control+Home');
+	await expect.poll(() => topOf()).toBe(home);
+	await page.mouse.move(300, 300);
+	await page.mouse.down();
+	await page.mouse.move(900, edge, { steps: 5 });
+	await expect.poll(() => topOf()).toBeLessThan(there);
+	await page.mouse.up();
+	await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+
+	// What is picked up close to the edge and pulled away from it leaves the page where it is.
+	await page.keyboard.press('Control+Home');
+	await expect.poll(() => topOf()).toBe(home);
+	await page.mouse.move(400, edge);
+	await page.mouse.down();
+	await page.mouse.move(600, edge - 10, { steps: 5 });
+	await page.waitForTimeout(400);
+	expect(await topOf()).toBe(home);
+	await page.mouse.up();
+});
+
 test.describe('with a finger', () => {
 	test.use({ hasTouch: true });
 
