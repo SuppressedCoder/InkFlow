@@ -4,7 +4,7 @@ import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { plainText } from '#lib/canvas/page-doc.ts';
-import { emptyTable, hasTable, scaleTables, tableNodes } from './table.ts';
+import { emptyTable, fitColumns, hasTable, scaleTables, tableNodes } from './table.ts';
 
 const schema = getSchema([StarterKit, ...tableNodes]);
 
@@ -43,4 +43,10 @@ test('resizing a table scales the columns, down to a width that can still be use
 	expect(widths()).toEqual(Array(6).fill(210));
 	scaleTables(body, 0.01);
 	expect(widths()).toEqual(Array(6).fill(40));
+});
+
+test('columns only get narrower where they need more room than there is', () => {
+	expect(fitColumns([140, 140], 672)).toEqual([140, 140]);
+	expect(fitColumns([140, 280, 420], 420)).toEqual([70, 140, 210]);
+	expect(fitColumns([40, 400], 220)).toEqual([40, 200]);
 });

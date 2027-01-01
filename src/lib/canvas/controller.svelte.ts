@@ -2145,9 +2145,12 @@ export class PageController {
 		// How tall it is only shows on the page, so it is laid out there before its place is known.
 		const copy = { t: 'text' as const, z: 0, x: camera.x, y: camera.y, w, content };
 		const id = pasteObject(page, copy, { x: 0, y: 0 });
-		this.draw();
-		flushSync();
-		this.measureTexts();
+		this.layTexts();
+		// A table that is wider than the paper breaks its lines instead.
+		if (scene.bounds(id)!.w > this.widest) {
+			page.patch(id, { w: this.widest });
+			this.layTexts();
+		}
 		page.patch(id, this.placeFor(scene.bounds(id)!, { self: id }));
 		page.undo.stopCapturing();
 		tools.current = 'select';
@@ -2164,6 +2167,13 @@ export class PageController {
 	/** Text typed just now has grown its box, which is otherwise noticed a frame later. */
 	private measureTexts(): void {
 		for (const measure of this.texts) measure();
+	}
+
+	/** Lays out a text that was added or changed just now. */
+	private layTexts(): void {
+		this.draw();
+		flushSync();
+		this.measureTexts();
 	}
 
 	/**

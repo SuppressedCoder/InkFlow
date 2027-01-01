@@ -211,6 +211,10 @@
 	.box.auto:has(:global(table)) {
 		max-width: none;
 	}
+	/* A table gets no narrower than its longest words. */
+	.box:not(.auto):has(:global(table)) {
+		min-width: min-content;
+	}
 	/* The last column's own line changes the width instead. */
 	.box.auto:has(:global(table)) .edge {
 		display: none;
@@ -359,6 +363,14 @@
 		& th {
 			background: var(--hover);
 			font-weight: 600;
+		}
+		& .sheet-break {
+			pointer-events: none;
+		}
+		& .sheet-break td {
+			min-width: 0;
+			padding: 0;
+			border: 0;
 		}
 		& .selectedCell::after {
 			content: '';

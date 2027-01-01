@@ -63,6 +63,12 @@ function columnWidths(table: Node): number[] {
 	return widths;
 }
 
+/** Makes columns narrower that are wider than `room` together. */
+export function fitColumns(widths: number[], room: number): number[] {
+	const total = widths.reduce((sum, w) => sum + w, 0);
+	return total <= room ? widths : widths.map((w) => Math.max(LEAST_COLUMN, Math.floor((w * room) / total)));
+}
+
 function setColumnWidths(tr: Transaction, tablePos: number, widths: number[]): void {
 	const table = tr.doc.nodeAt(tablePos)!;
 	const map = TableMap.get(table);
@@ -77,7 +83,8 @@ function setColumnWidths(tr: Transaction, tablePos: number, widths: number[]): v
 /** What the buttons beside a table do. Taking away the only row or column takes the table. */
 export const tableActions = {
 	addRow: (editor: Editor) => editor.chain().focus().addRowAfter().run(),
-	addColumn: (editor: Editor) =>
+	/** On paper, which leaves `room` for the table, the other columns make place for the new one. */
+	addColumn: (editor: Editor, room: number) =>
 		editor
 			.chain()
 			.focus()
@@ -87,9 +94,11 @@ export const tableActions = {
 				for (let depth = $from.depth; depth > 0; depth--) {
 					if ($from.node(depth).type.name !== 'table') continue;
 					const widths = columnWidths($from.node(depth));
+					const set = widths.filter((w) => w > 0);
 					// Where columns have set widths, a new one has too. Elsewhere all fit their content.
-					if (widths.some((w) => w > 0)) {
-						setColumnWidths(tr, $from.before(depth), widths.map((w) => w || NEW_COLUMN));
+					if (set.length > 0) {
+						const usual = Math.min(NEW_COLUMN, Math.round(set.reduce((a, b) => a + b) / set.length));
+						setColumnWidths(tr, $from.before(depth), fitColumns(widths.map((w) => w || usual), room));
 					}
 					break;
 				}
