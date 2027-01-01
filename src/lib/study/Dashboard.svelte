@@ -97,7 +97,7 @@
 				return { ...book, name: name || 'Untitled notebook', color };
 			})
 	);
-	const mostTime = $derived(Math.max(1, ...notebooks.map((n) => n.ms)));
+	const mostTime = $derived(Math.max(0, ...notebooks.map((n) => n.ms)));
 	function timeText(ms: number): string {
 		const minutes = Math.round(ms / 60_000);
 		if (minutes < 60) return `${minutes} min`;
@@ -179,7 +179,7 @@
 						<thead>
 							<tr>
 								<th><h2>Notebooks</h2></th><th class="n">Due</th><th class="n">Cards</th>
-								<th class="time">Last 7 days</th><th aria-label="Study"></th>
+								{#if mostTime > 0}<th class="time">Last 7 days</th>{/if}<th aria-label="Study"></th>
 							</tr>
 						</thead>
 						<tbody>
@@ -188,13 +188,15 @@
 									<td class="name"><i style="background:var(--tab-{book.color})"></i>{book.name}</td>
 									<td class={['n', { none: !book.due }]}>{book.due}</td>
 									<td class="n">{book.cards}</td>
-									<td class="time">
-										{#if book.ms > 0}
-											<div>
-												<b style="width:{(book.ms / mostTime) * 50}%"></b>{timeText(book.ms)}
-											</div>
-										{/if}
-									</td>
+									{#if mostTime > 0}
+										<td class="time">
+											{#if book.ms > 0}
+												<div>
+													<b style="width:{(book.ms / mostTime) * 50}%"></b>{timeText(book.ms)}
+												</div>
+											{/if}
+										</td>
+									{/if}
 									<td class="act">
 										{#if book.due > 0}
 											<button
@@ -217,7 +219,7 @@
 							<li>
 								<button onclick={() => onquiz(quiz)}>
 									<strong>{quiz.title}</strong>
-									<span>{quiz.page || 'Untitled page'}</span>
+									{#if quiz.page !== quiz.title}<span>{quiz.page || 'Untitled page'}</span>{/if}
 									<span class="score">
 										{quiz.last ? `${quiz.last[0]} of ${quiz.last[1]} right` : 'Not taken yet'}
 									</span>
