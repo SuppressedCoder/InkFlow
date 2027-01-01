@@ -437,7 +437,15 @@
 				{#key front.view}
 					{#if front.view?.is === 'study'}
 						{const { Dashboard, first } = front.view}
-						<Dashboard {first} onstudy={(scope) => (studying = scope)} onquiz={(q) => (quiz = q)} />
+						<Dashboard
+							{first}
+							onstudy={(scope) => (studying = scope)}
+							onquiz={(q) => (quiz = q)}
+							onmake={() => {
+								library.dashboard = false;
+								side = 'cards';
+							}}
+						/>
 					{:else if front.view?.is === 'page' && page}
 						<PageView
 							{page}

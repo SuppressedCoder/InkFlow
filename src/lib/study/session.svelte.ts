@@ -9,6 +9,19 @@ export interface Scope {
 	notebook_id?: string;
 }
 
+/** The card to ask next. Those being learned come back on time, and early when only they are left. */
+export function nextOf(queue: readonly Card[], now = Date.now()): Card | null {
+	const learning = queue
+		.filter((c) => c.state === 1 || c.state === 3)
+		.sort((a, b) => a.due - b.due);
+	return (
+		learning.find((c) => c.due <= now) ??
+		queue.find((c) => c.state === 0 || c.state === 2) ??
+		learning[0] ??
+		null
+	);
+}
+
 /** One sitting with the cards that are due. */
 export class Session {
 	private queue = $state.raw<Card[]>([]);
@@ -36,18 +49,8 @@ export class Session {
 		this.advance();
 	}
 
-	/** Cards being learned come back on time. When only they are left, they come early. */
 	private advance(): void {
-		const now = Date.now();
-		const learning = this.queue
-			.filter((c) => c.state === 1 || c.state === 3)
-			.sort((a, b) => a.due - b.due);
-		const next =
-			learning.find((c) => c.due <= now) ??
-			this.queue.find((c) => c.state === 0 || c.state === 2) ??
-			learning[0] ??
-			null;
-		this.show(next);
+		this.show(nextOf(this.queue));
 	}
 
 	private show(card: Card | null): void {
