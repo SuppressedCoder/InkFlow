@@ -79,6 +79,8 @@ const ERASER_RADIUS = 9;
 /** Up to this many strokes keep their thickness on screen while a side is pulled. */
 const MOST_EXACT = 60;
 const TAP_DISTANCE = 5;
+/** How long a press stays in one place to open the menu, in milliseconds. */
+const MENU_MS = 550;
 /** How close to an anchor the pointer snaps to it, in pixels of the screen. */
 const SNAP_DISTANCE = 9;
 /** How long a pen rests at the end of a rough shape before it becomes a clean one. */
@@ -120,6 +122,13 @@ export class PageController {
 	/** A move or resize that has been started but not saved yet. */
 	shift = $state.raw<Shift | null>(null);
 	lasso = $state.raw<Point[] | null>(null);
+	/** Whether the lasso is drawn by hand, and not a box pulled open with Select. */
+	looping = $state(false);
+	/** Whether the selection was made with the button of the pen, which can then also move it. */
+	heldByButton = $state(false);
+	/** The menu for the selection or an empty place: where it opens in the window, and on the page. */
+	menu = $state.raw<{ x: number; y: number; at: Point } | null>(null);
+	private waiting: ReturnType<typeof setTimeout> | undefined;
 	editing = $state<string | null>(null);
 	/** A picture being cropped: all of it, and the part to keep. Both are in page coordinates. */
 	cropping = $state.raw<{ id: string; full: Rect; keep: Rect } | null>(null);
@@ -546,6 +555,7 @@ export class PageController {
 			this.tapAt = null;
 			if (this.pointer !== null && this.pointerType === 'touch') this.abandon();
 		}
+		this.lastButton = e.pointerType === 'mouse' ? e.button : null;
 		if (e.pointerType === 'touch' && !this.touchDown(e)) return;
 		if (this.pointer !== null) return;
 		if (e.pointerType === 'mouse' && e.button === 2) return;
@@ -568,6 +578,8 @@ export class PageController {
 		if (e.cancelable) e.preventDefault();
 		window.getSelection()?.removeAllRanges();
 		this.capture(e);
+		// Only these tools have no other use for a press that stays where it is.
+		if (tool === 'select' || tool === 'lasso' || e.pointerType === 'touch') this.waitForMenu(e);
 
 		if (tool === 'zoom') {
 			this.gesture = { kind: 'zoom', from: this.local(e), start: this.camera, moved: false };
@@ -579,6 +591,7 @@ export class PageController {
 		const writes = tool === 'ink' || (tool === 'text' && !this.scene.placedAt(at));
 		switch (writes && !this.canWriteAt(at) ? 'pan' : tool) {
 			case 'select':
+				this.looping = false;
 				this.gesture = { kind: 'marquee', from: at };
 				break;
 			case 'ink':
@@ -598,6 +611,7 @@ export class PageController {
 				this.eraseAlong(at, at);
 				break;
 			case 'lasso':
+				this.looping = true;
 				this.gesture = { kind: 'lasso' };
 				this.lasso = [at];
 				break;
@@ -616,7 +630,7 @@ export class PageController {
 
 	/** Takes hold of what was pressed, so one drag selects and moves it. */
 	private grab(e: PointerEvent, tool: ToolName, at: Point): boolean {
-		const held = !!this.selectionBox && this.inBox(this.selectionBox, at);
+		const held = this.onSelection(at, e.pointerType);
 		const under = this.scene.objectAt(at, 6 / this.camera.z);
 		if (tool === 'select' && e.shiftKey) {
 			if (!under || isSheet(under.object)) return false;
@@ -626,7 +640,7 @@ export class PageController {
 			return true;
 		}
 		// A finger never types or draws here, so it can always move what is selected.
-		const free = tool === 'select' || tool === 'lasso' || e.pointerType === 'touch';
+		const free = tool === 'select' || tool === 'lasso' || e.pointerType === 'touch' || this.heldByButton;
 		if (!(held && free && tool !== 'pan')) {
 			const type = under?.object.t;
 			// A drag that starts on a PDF page or a question picks up the notes written on it.
@@ -641,11 +655,54 @@ export class PageController {
 		return true;
 	}
 
+	/** Opens the menu if the press stays where it is. */
+	private waitForMenu(e: PointerEvent): void {
+		this.pressedAt = this.local(e);
+		this.stopWaiting();
+		this.waiting = setTimeout(() => {
+			if (this.pointer !== e.pointerId) return;
+			this.abandon();
+			this.openMenu(e);
+		}, MENU_MS);
+	}
+	private pressedAt: Point = { x: 0, y: 0 };
+	private stopWaiting(): void {
+		clearTimeout(this.waiting);
+		this.waiting = undefined;
+	}
+
+	/** Opens the menu on what was pressed, which becomes selected, or on an empty place. */
+	private openMenu(e: { clientX: number; clientY: number }): void {
+		const at = this.at(e);
+		if (!this.onSelection(at, this.pointerType)) this.selectAt(at, false);
+		this.menu = { x: e.clientX, y: e.clientY, at };
+	}
+
+	/** The right button of a mouse. A pen or finger opens the menu by staying in one place. */
+	contextMenu(e: MouseEvent): void {
+		// Text being typed keeps the menu of the browser, with its spelling corrections.
+		if ((e.target as Element).closest('[contenteditable="true"], input')) return;
+		e.preventDefault();
+		if ((e.target as Element).closest('[data-ui]')) return;
+		if (this.pointer !== null || this.lastButton !== 2 || this.cropping || this.curve || this.pen.path) return;
+		this.rect = this.canvases.root.getBoundingClientRect();
+		this.editing = null;
+		this.openMenu(e);
+	}
+	/** The button of the last press if it was a mouse's. */
+	private lastButton: number | null = null;
+
 	private capture(e: PointerEvent): void {
 		this.pointer = e.pointerId;
 		this.pointerType = e.pointerType;
 		this.lastAt = this.local(e);
 		this.canvases.root.setPointerCapture(e.pointerId);
+	}
+
+	/** A pen or finger may also press a little beside the selection, as a line of writing is thin. */
+	private onSelection(at: Point, pointerType: string): boolean {
+		const slack = pointerType === 'mouse' ? 0 : 10 / this.camera.z;
+		return !!this.selectionBox && this.inBox(grow(this.selectionBox, slack), at);
 	}
 
 	private inBox(box: Rect, at: Point): boolean {
@@ -678,6 +735,7 @@ export class PageController {
 		const at = this.at(e);
 		this.lastAt = this.local(e);
 		const gesture = this.gesture;
+		if (this.waiting && distance(this.pressedAt, this.lastAt) > TAP_DISTANCE) this.stopWaiting();
 		switch (gesture.kind) {
 			case 'ink':
 				this.extendInk(e, !RAW);
@@ -711,7 +769,9 @@ export class PageController {
 			}
 			case 'move':
 				if (!gesture.moved) {
-					if (distance(gesture.from, at) * this.camera.z < 3) break;
+					// A pen or finger never stays quite still.
+					const slack = this.pointerType === 'mouse' ? 3 : TAP_DISTANCE;
+					if (distance(gesture.from, at) * this.camera.z < slack) break;
 					gesture.moved = true;
 					gesture.copy = e.altKey;
 					gesture.anchor = this.anchorHeld(gesture.from);
@@ -772,6 +832,7 @@ export class PageController {
 			return;
 		}
 		if (e.pointerId !== this.pointer) return;
+		this.stopWaiting();
 		const gesture = this.gesture;
 		this.pointer = null;
 		this.gesture = null;
@@ -815,6 +876,7 @@ export class PageController {
 	private cancel(e: PointerEvent): void {
 		this.touches.delete(e.pointerId);
 		if (e.pointerId !== this.pointer) return;
+		this.stopWaiting();
 		const gesture = this.gesture;
 		this.pointer = null;
 		this.gesture = null;
@@ -859,6 +921,7 @@ export class PageController {
 	/** Drops what a finger started, as if it had not touched the page. */
 	private abandon(): void {
 		const { gesture } = this;
+		this.stopWaiting();
 		this.gesture = null;
 		this.pointer = null;
 		this.tapAt = null;
@@ -1523,7 +1586,13 @@ export class PageController {
 	private finishLasso(): void {
 		const loop = this.lasso ?? [];
 		this.lasso = null;
-		if (loop.length > 2) this.select(this.scene.inLasso(loop));
+		const [start] = loop;
+		if (!start) return;
+		// A tap takes what is under it, or lets go of everything on an empty place.
+		const drawn = loop.some((p) => distance(start, p) * this.camera.z >= TAP_DISTANCE);
+		if (drawn) this.select(this.scene.inLasso(loop));
+		else this.selectAt(start, false);
+		this.heldByButton = this.selection.size > 0 && tools.current !== 'lasso';
 	}
 
 	private finishMarquee(from: Point, to: Point): void {
@@ -1533,13 +1602,14 @@ export class PageController {
 		this.select([...this.selection, ...this.scene.inLasso(corners)]);
 	}
 
-	private selectAt(at: Point): void {
+	private selectAt(at: Point, sheets = true): void {
 		const under = this.scene.objectAt(at, 6 / this.camera.z);
-		this.select(under ? this.withWork(under.id) : []);
+		this.select(under && (sheets || !isSheet(under.object)) ? this.withWork(under.id) : []);
 	}
 
 	select(ids: Iterable<string>): void {
 		this.selection = new Set(ids);
+		this.heldByButton = false;
 		this.measureSelection();
 	}
 
@@ -1730,8 +1800,8 @@ export class PageController {
 		this.select(ids);
 	}
 
-	/** Adds plain text in a new box at the middle of the view. */
-	insertText(text: string): void {
+	/** Adds plain text in a new box, in the middle of the view unless told where. */
+	insertText(text: string, at = this.center): void {
 		const content = {
 			type: 'doc',
 			content: text.split(/\r?\n/).map((line) => ({
@@ -1739,7 +1809,7 @@ export class PageController {
 				content: line ? [{ type: 'text', text: line }] : []
 			}))
 		};
-		const { x, y } = this.center;
+		const { x, y } = at;
 		const w = text.length > 60 ? 560 : null;
 		const copy = { t: 'text' as const, z: 0, x: x - (w ?? 120) / 2, y: y - 40, w, content };
 		this.insertCopies([copy], { x: 0, y: 0 });

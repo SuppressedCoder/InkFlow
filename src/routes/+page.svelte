@@ -30,7 +30,9 @@
 	import { roomForWindow, WINDOW_EDGE } from '#lib/ui/bar-place.ts';
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
-	import { canvasKey, copySelection, pasteObjects, pasteTable, typing } from '#lib/ui/shortcuts.ts';
+	import { copySelection, pasteClip } from '#lib/ui/clipboard.ts';
+	import PageMenu from '#lib/ui/PageMenu.svelte';
+	import { canvasKey, typing } from '#lib/ui/shortcuts.ts';
 	import { makeRoomForKeyboard } from '#lib/ui/keyboard.ts';
 	import { sync } from '#lib/sync.svelte.ts';
 	import Elsewhere from '#lib/web/Elsewhere.svelte';
@@ -203,18 +205,19 @@
 
 	function copy(e: ClipboardEvent, cut: boolean) {
 		const page = clipboardPage(e);
-		if (page) copySelection(e, page, cut);
+		if (!page || typing(e.target) || !e.clipboardData) return;
+		const clip = copySelection(page, cut);
+		if (!clip) return;
+		e.clipboardData.setData('text/html', clip.html);
+		e.clipboardData.setData('text/plain', clip.text);
+		e.preventDefault();
 	}
 
 	function paste(e: ClipboardEvent) {
 		if (!clipboardPage(e) || !controller || typing(e.target) || !e.clipboardData) return;
-		const files = [...e.clipboardData.files];
-		const text = e.clipboardData.getData('text/plain').trim();
-		if (pasteObjects(e.clipboardData, controller)) e.preventDefault();
-		// Office apps put a picture of copied text next to the text, which is worth more.
-		else if (files.length > 0 && !text) add(files);
-		else if (text && pasteTable(e.clipboardData.getData('text/html'), controller)) e.preventDefault();
-		else if (text) controller.insertText(text);
+		const data = e.clipboardData;
+		const clip = { html: data.getData('text/html'), text: data.getData('text/plain'), files: [...data.files] };
+		if (pasteClip(clip, controller, (files) => add(files))) e.preventDefault();
 	}
 
 	let picker = $state<HTMLInputElement>();
@@ -410,6 +413,9 @@
 			{/if}
 		</div>
 	</div>
+	{#if controller}
+		<PageMenu {controller} onfiles={(files, at) => controller && attempt(importFiles(files, controller, at))} />
+	{/if}
 	{#if studying}
 		{#await import('#lib/study/Review.svelte') then { default: Review }}
 			<Review

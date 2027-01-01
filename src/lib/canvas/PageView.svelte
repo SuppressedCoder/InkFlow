@@ -276,7 +276,7 @@
 	onpointerdown={watchPen}
 	onpointerup={watchPen}
 	onclick={(e) => controller?.tap(e)}
-	oncontextmenu={(e) => e.preventDefault()}
+	oncontextmenu={(e) => controller?.contextMenu(e)}
 >
 	{#if failed}
 		<div class="notice" role="alert" data-ui>
