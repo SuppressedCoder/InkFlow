@@ -2188,6 +2188,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inkflow-handwriting"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-collections",
+ "windows-numerics",
+]
+
+[[package]]
 name = "inkflow-mcp"
 version = "0.1.0"
 dependencies = [
