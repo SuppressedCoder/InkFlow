@@ -50,6 +50,33 @@ test('Select picks things by pressing them, with a box, and with shift', async (
 	await expect(page.locator('[data-object] img')).toHaveCount(1);
 });
 
+test('Escape takes back a drag, and a drawing stays where it was', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('b');
+	await app.pen([[300, 300], [350, 310], [400, 300]]);
+	const before = await app.inkIn(290, 290, 120, 30);
+	await page.keyboard.press('v');
+	await page.mouse.move(350, 309);
+	await page.mouse.down();
+	await page.mouse.move(600, 500, { steps: 5 });
+	await expect.poll(() => app.inkIn(290, 290, 120, 30)).toBe(0);
+	await page.keyboard.press('Escape');
+	await expect.poll(() => app.inkIn(290, 290, 120, 30)).toBe(before);
+	await page.mouse.move(650, 500);
+	await page.mouse.up();
+	await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+	expect(await app.inkIn(290, 290, 120, 30)).toBe(before);
+
+	// Whatever else is pressed in the middle of a drag, what comes back is there to see.
+	await page.mouse.move(350, 309);
+	await page.mouse.down();
+	await page.mouse.move(600, 500, { steps: 5 });
+	await page.keyboard.press('Delete');
+	await page.mouse.up();
+	await page.keyboard.press('Control+z');
+	await expect.poll(() => app.inkIn(290, 290, 120, 30)).toBe(before);
+});
+
 test('a tap with Lasso selects, and a double click with Select edits text', async ({ app }) => {
 	const { page } = app;
 	const { start } = await addPicture(app);

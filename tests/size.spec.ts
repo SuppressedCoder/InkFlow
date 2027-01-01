@@ -73,10 +73,70 @@ test('pulling a side stretches a drawing and keeps its line as it was', async ({
 	await page.keyboard.press('v');
 	await page.mouse.click(450, 300);
 	// A corner keeps proportions and makes the line thicker, away from the opposite corner.
-	await pull('-1 -1', -303, -10);
+	await pull('-1 -1', -303, -103);
 	await expect(line).toHaveValue('2.6');
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Control+z');
 	await page.mouse.click(450, 300);
 	await expect(width).toHaveValue('300');
+});
+
+test('the corner of a text box sets its width, and its lines follow', async ({ app }) => {
+	const { page } = app;
+	await page.mouse.click(300, 300);
+	await page.keyboard.type('Cells break glucose down step by step and store the energy in ATP.');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('v');
+	await page.mouse.click(330, 312);
+	const sizeOf = async (what: string) => {
+		const { width, height } = (await page.locator(what).boundingBox())!;
+		return { w: Math.round(width), h: Math.round(height) };
+	};
+	const before = await sizeOf('[data-object]');
+	const handle = (await page.getByTitle('Drag to change the width').boundingBox())!;
+	const [x, y] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	// In many small steps, which must not add up to more than the way itself.
+	await page.mouse.move(x - 200, y + 40, { steps: 20 });
+	await expect.poll(async () => (await sizeOf('[data-object]')).w).toBe(before.w - 200);
+	const pulled = await sizeOf('[data-object]');
+	expect(pulled.h).toBeGreaterThan(before.h);
+	await expect.poll(() => sizeOf('.frame')).toEqual(pulled);
+	await page.mouse.up();
+	await expect.poll(() => sizeOf('[data-object]')).toEqual(pulled);
+	await expect.poll(() => sizeOf('.frame')).toEqual(pulled);
+	await page.keyboard.press('Control+z');
+	await expect.poll(() => sizeOf('[data-object]')).toEqual(before);
+});
+
+test('a label keeps its words together when a drawing is resized with it', async ({ app }) => {
+	const { page } = app;
+	await page.mouse.click(300, 300);
+	await page.keyboard.type('Mitochondrion');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('b');
+	await app.pen([[420, 400], [520, 420], [620, 440]]);
+	const label = page.locator('[data-object]');
+	const before = (await label.boundingBox())!;
+	await page.keyboard.press('Control+a');
+	const handle = (await page.getByTitle('Drag to resize').boundingBox())!;
+	await app.drag([[handle.x + 7, handle.y + 7], [handle.x - 153, handle.y - 73]]);
+	await expect.poll(() => app.inkIn(480, 360, 200, 120)).toBe(0);
+	const after = (await label.boundingBox())!;
+	expect([after.width, after.height]).toEqual([before.width, before.height]);
+});
+
+test('the corner of something low only reacts a little to moving up and down', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('p');
+	for (const at of [[400, 300], [600, 310], [800, 300]] as const) await page.mouse.click(at[0], at[1]);
+	await page.keyboard.press('v');
+	await page.mouse.click(600, 310);
+	const frame = page.locator('.frame');
+	const before = (await frame.boundingBox())!;
+	const handle = (await page.getByTitle('Drag to resize').boundingBox())!;
+	await app.drag([[handle.x + 7, handle.y + 7], [handle.x + 7, handle.y + 37]]);
+	const after = (await frame.boundingBox())!;
+	expect(after.width).toBeLessThan(before.width * 1.05);
 });

@@ -6,7 +6,7 @@
 <script lang="ts">
 	import { Editor } from '@tiptap/core';
 	import Collaboration from '@tiptap/extension-collaboration';
-	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import { NARROWEST, type PageController } from '#lib/canvas/controller.svelte.ts';
 	import { shifted, STILL, type Shift } from '#lib/canvas/shift.ts';
 	import type { TextObject } from '#lib/canvas/page-doc.ts';
 	import { openLink } from '#lib/open-link.ts';
@@ -25,11 +25,14 @@
 	}: { id: string; object: TextObject; controller: PageController; shift: Shift | null } = $props();
 
 	const editing = $derived(controller.editing === id);
+	/** Its width, or null as long as it goes by its lines. It gets one when its own corner is pulled. */
+	const wide = $derived(
+		object.w ?? (shift && shift.sx !== 1 && controller.oneText ? (controller.scene.bounds(id)?.w ?? null) : null)
+	);
 	const style = $derived.by(() => {
 		const s = shift ?? STILL;
 		const { x, y } = shifted(s, object);
-		const base = object.w ?? (s.sx === 1 ? null : (controller.scene.bounds(id)?.w ?? null));
-		const width = base === null ? '' : `width:${Math.max(60, base * s.sx)}px;`;
+		const width = wide === null ? '' : `width:${Math.max(NARROWEST, wide * s.sx)}px;`;
 		return `${width}transform:translate(${x}px,${y}px)`;
 	});
 
@@ -157,14 +160,14 @@
 	}
 	function resizeMove(e: PointerEvent) {
 		if (!widthFrom) return;
-		const w = Math.max(60, widthFrom.w + (e.clientX - widthFrom.x) / controller.camera.z);
+		const w = Math.max(NARROWEST, widthFrom.w + (e.clientX - widthFrom.x) / controller.camera.z);
 		controller.page.patch(id, { w: Math.round(w) });
 	}
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-	class={['box', { editing, reachable: tools.current === 'text', movable: tools.current === 'select', auto: object.w === null }]}
+	class={['box', { editing, reachable: tools.current === 'text', movable: tools.current === 'select', auto: wide === null }]}
 	bind:this={box}
 	{style}
 	data-object={id}

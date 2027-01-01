@@ -66,6 +66,7 @@ function moveKey(e: KeyboardEvent, controller: PageController): boolean {
 export function canvasKey(e: KeyboardEvent, controller: PageController): boolean {
 	const mod = e.ctrlKey || e.metaKey;
 	const key = e.key.toLowerCase();
+	if (e.key === 'Escape' && controller.dropDrag()) return true;
 	if (controller.cropping && !typing(e.target)) {
 		// Enter and Tab still work the buttons beside the picture.
 		if (e.key === 'Escape' || (mod && key === 'z')) controller.cancelCrop();
