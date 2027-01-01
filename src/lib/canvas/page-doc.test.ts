@@ -34,6 +34,11 @@ function write(page: PageDoc, id: string, text: string) {
 	object.body.insert(object.body.length, [paragraph]);
 }
 
+function words(page: PageDoc, id: string): string | undefined {
+	const object = page.get(id);
+	return object?.t === 'text' ? plainText(object.body) : undefined;
+}
+
 describe('a page', () => {
 	test('comes back from storage as it was', async () => {
 		const memory = new Memory();
@@ -102,6 +107,52 @@ describe('a page', () => {
 		expect([page.get(a), page.get(b)].map(Boolean)).toEqual([true, false]);
 		page.undo.redo();
 		expect(page.get(b)).toBeDefined();
+	});
+
+	test('undoes a new text box together with its first words', async () => {
+		const page = await PageDoc.open(new Memory());
+		page.step(() => page.add(line(page, [[0, 0, 0.5]])));
+		page.undo.undo();
+		const id = page.addEmptyText(5, 6, null);
+		expect([page.undo.canUndo(), page.undo.canRedo()]).toEqual([false, true]);
+		const close = page.followText(id, true);
+		page.step(() => write(page, id, 'Osmosis'));
+		page.step(() => write(page, id, 'moves water'));
+		close(false);
+		page.undo.undo();
+		expect(words(page, id)).toBe('Osmosis');
+		page.undo.undo();
+		expect([page.get(id), page.undo.canUndo()]).toEqual([undefined, false]);
+		page.undo.redo();
+		expect(words(page, id)).toBe('Osmosis');
+	});
+
+	test('forgets a new text box that stayed empty, but not what was done meanwhile', async () => {
+		const page = await PageDoc.open(new Memory());
+		const id = page.addEmptyText(0, 0, null);
+		const close = page.followText(id, true);
+		const ink = page.step(() => page.add(line(page, [[0, 0, 0.5]])));
+		page.step(() => write(page, id, 'Osmosis'));
+		page.undo.undo();
+		close(true);
+		expect([page.get(id), page.undo.canRedo()]).toEqual([undefined, false]);
+		page.undo.undo();
+		expect([page.get(ink), page.undo.canUndo()]).toEqual([undefined, false]);
+	});
+
+	test('brings a text that was emptied back in one step', async () => {
+		const page = await PageDoc.open(new Memory());
+		const id = page.addText(0, 0);
+		write(page, id, 'Osmosis');
+		const close = page.followText(id, false);
+		page.step(() => {
+			const object = page.get(id);
+			if (object?.t === 'text') object.body.delete(0, 1);
+		});
+		close(true);
+		expect(page.get(id)).toBeUndefined();
+		page.undo.undo();
+		expect(words(page, id)).toBe('Osmosis');
 	});
 
 	test('merges edits made on two devices', async () => {

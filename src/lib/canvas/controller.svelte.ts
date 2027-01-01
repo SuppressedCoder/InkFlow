@@ -2134,7 +2134,7 @@ export class PageController {
 		const sheet = this.paper ? LEFT + this.paper.w - 24 - at.x : Infinity;
 		const room = Math.min(sheet, Math.max(160, screen));
 		const w = room < LINE_WIDTH || frame.phone ? Math.round(Math.max(60, Math.min(LINE_WIDTH, room))) : null;
-		const id = this.page.addText(at.x, at.y, w);
+		const id = this.page.addEmptyText(at.x, at.y, w);
 		this.draw();
 		this.startEditing(id);
 	}

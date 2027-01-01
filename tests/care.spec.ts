@@ -138,6 +138,39 @@ test('Enter goes on from the title of an empty page to its notes', async ({ app 
 	await expect(page.getByLabel('Undo')).toBeDisabled();
 });
 
+test('undo takes back words where they were typed, and then their box with them', async ({ app }) => {
+	const { page } = app;
+	const text = page.locator('[data-object]');
+	await page.mouse.click(400, 400);
+	await page.keyboard.type('Osmosis');
+	await page.keyboard.press('Control+z');
+	await expect(text).toHaveText('');
+	await page.keyboard.type('Diffusion');
+	await expect(text).toHaveText('Diffusion');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Control+z');
+	await expect(text).toHaveCount(0);
+	await expect(page.getByLabel('Undo')).toBeDisabled();
+	await page.keyboard.press('Control+Shift+Z');
+	await expect(text).toHaveText('Diffusion');
+});
+
+test('a click on the page leaves what can be undone and redone as it was', async ({ app }) => {
+	const { page } = app;
+	const text = page.locator('[data-object]', { hasText: 'Osmosis' });
+	await page.mouse.click(400, 400);
+	await page.keyboard.type('Osmosis');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Control+z');
+	await expect(text).toHaveCount(0);
+	await page.mouse.click(600, 500);
+	await expect(page.getByLabel('Undo')).toBeDisabled();
+	await page.keyboard.press('Control+Shift+Z');
+	await expect(text).toHaveCount(1);
+	await page.keyboard.press('Control+z');
+	await expect(text).toHaveCount(0);
+});
+
 test('Tab stays in the text', async ({ app }) => {
 	const { page } = app;
 	await page.mouse.click(400, 400);
