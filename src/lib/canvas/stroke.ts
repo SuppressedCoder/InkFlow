@@ -103,6 +103,9 @@ export function anchorsOf(ink: Ink): Point[] {
 	return points.length > MOST_CORNERS ? [] : points;
 }
 
+/** How wide a pen line is at this pressure, in widths of the pen. */
+export const penWidth = (pressure: number): number => 1 - 2 * FEEL.pen.thinning * (0.5 - pressure);
+
 /** The widest a stroke can get, so nothing outside `inkBounds` needs repainting. */
 export function reach(ink: Pick<Ink, 'width' | 's' | 'grain'>): number {
 	return ink.width * ink.s * (ink.grain ? Math.max(1, WIDEST / 2) : 1) + 1;
@@ -129,11 +132,17 @@ const FEEL: Record<InkTool, { thinning: number; smoothing: number; streamline: n
 	highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.4 }
 };
 
+/** How much of the way to a new point the smoothed line goes, as perfect-freehand works it out. */
+export const STREAMLINE: Record<InkTool, number> = {
+	pen: 0.15 + (1 - FEEL.pen.streamline) * 0.85,
+	pencil: 0.15 + (1 - FEEL.pencil.streamline) * 0.85,
+	highlighter: 0.15 + (1 - FEEL.highlighter.streamline) * 0.85
+};
+
 const OPACITY: Record<InkTool, number> = { pen: 1, pencil: 0.8, highlighter: 0.35 };
 
-/** Turns points into a filled shape. */
-function strokePath(points: readonly InkPoint[], options: StrokeOptions): Path2D {
-	const outline = getStroke(points as InkPoint[], options);
+/** Turns an outline into a shape to fill. */
+export function closedPath(outline: readonly number[][]): Path2D {
 	const path = new Path2D();
 	const first = outline[0];
 	if (!first) return path;
@@ -200,6 +209,28 @@ function coreWidth(p: number): number {
 	return Math.max(0, 1.05 * (1 - (p - UPRIGHT) / (1 - UPRIGHT) * 4));
 }
 
+/** The two layers of a pencil line. */
+const PENCIL = [
+	{ width: pencilWidth, opacity: 0.6 },
+	{ width: coreWidth, opacity: 0.8 }
+];
+
+/** How each layer of a stroke that isn't clean is shaped. `bySpeed` tells that speed made up the pressure. */
+export function shapesOf(look: InkLook, bySpeed = look.sim): { options: StrokeOptions; opacity: number }[] {
+	const { tool, size, sim, grain } = look;
+	const options = { ...FEEL[tool], size, simulatePressure: sim };
+	if (!grain) return [{ options, opacity: OPACITY[tool] }];
+	return PENCIL.map(({ width, opacity }) => ({
+		options: {
+			...options,
+			thinning: 1,
+			// Speed makes up the pressure of a mouse, and must never shade.
+			easing: (p: number) => width(bySpeed ? 0.25 + 0.4 * p : p) / 2
+		},
+		opacity
+	}));
+}
+
 /** Shapes that are filled one over the other, each with its own opacity. */
 export type InkLayers = { path: Path2D; opacity: number }[];
 
@@ -213,26 +244,17 @@ export interface InkLook {
 	grain?: boolean;
 }
 
-/** The shapes of a stroke. The same function draws wet and finished ink. */
-export function layersOf(points: readonly InkPoint[], look: InkLook, last = true): InkLayers {
-	const { tool, size, sim, clean, grain } = look;
-	if (!grain) {
-		const path = clean
-			? cleanPath(points, size)
-			: strokePath(points, { ...FEEL[tool], size, simulatePressure: sim, last });
-		return [{ path, opacity: OPACITY[tool] }];
+/** The shapes of a stroke. `LiveStroke` gives the same ones while it is written. */
+export function layersOf(points: readonly InkPoint[], look: InkLook): InkLayers {
+	const { tool, size, clean, grain } = look;
+	if (!clean) {
+		return shapesOf(look).map(({ options, opacity }) => ({
+			path: closedPath(getStroke(points as InkPoint[], { ...options, last: true })),
+			opacity
+		}));
 	}
-	const layer = (width: (p: number) => number, opacity: number) => ({
-		path: clean
-			? cleanPath(points, size * width(0.5))
-			: strokePath(points, {
-					...FEEL[tool], size, simulatePressure: sim, last, thinning: 1,
-					// Speed makes up the pressure of a mouse, and must never shade.
-					easing: (p) => width(sim ? 0.25 + 0.4 * p : p) / 2
-				}),
-		opacity
-	});
-	return [layer(pencilWidth, 0.6), layer(coreWidth, 0.8)];
+	if (!grain) return [{ path: cleanPath(points, size), opacity: OPACITY[tool] }];
+	return PENCIL.map(({ width, opacity }) => ({ path: cleanPath(points, size * width(0.5)), opacity }));
 }
 
 export const inkLayers = (ink: Ink): InkLayers =>
