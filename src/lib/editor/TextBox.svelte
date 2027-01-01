@@ -1,3 +1,8 @@
+<script module lang="ts">
+	/** Keys that move the caret without changing anything. */
+	const MOVES = /^(Arrow|Home|End|Page|Tab)/;
+</script>
+
 <script lang="ts">
 	import { Editor } from '@tiptap/core';
 	import Collaboration from '@tiptap/extension-collaboration';
@@ -106,6 +111,8 @@
 		editor.on('transaction', watchTable);
 		const follow = () => requestAnimationFrame(() => controller.showCaret());
 		editor.on('update', follow);
+		// A press marks what is in sight already, so only keys can take the caret out of it.
+		editor.view.dom.addEventListener('keydown', (e) => MOVES.test(e.key) && follow());
 		return () => {
 			// The finished text may have taken over already.
 			if (layOut === own) layOut = () => {};

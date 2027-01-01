@@ -12,10 +12,13 @@ export interface BarView {
 }
 
 const SIDE = 8;
+/** How far from the side of something tall its bar stands. */
+const BESIDE = 16;
 
 /**
- * Where the bar of something on the page goes: above it, or below it where there is no room. It
- * leaves the title of the page in sight, and steps to the side of it if that is enough.
+ * Where the bar of something on the page goes: above it, or below it where there is no room, or
+ * beside it if it is taller than the view. It leaves the title of the page in sight, and steps to
+ * the side of it if that is enough.
  */
 export function placeBar(
 	view: BarView,
@@ -28,12 +31,18 @@ export function placeBar(
 	const widest = clear - bar.w - SIDE;
 	const x = Math.max(SIDE, Math.min(widest, centered ? box.x + box.w / 2 - bar.w / 2 : box.x));
 	const over = { x, y: box.y - above - bar.h };
-	const under = { x, y: box.y + box.h + below };
 	if (over.y >= covered.top) {
 		if (!intersects({ ...over, ...bar }, titleBox)) return over;
-		const beside = titleBox.x + titleBox.w + 16;
-		if (beside <= widest) return { ...over, x: beside };
-		if (under.y > lowest) return over;
+		const next = titleBox.x + titleBox.w + 16;
+		if (next <= widest) return { ...over, x: next };
 	}
-	return under.y <= lowest ? under : { x, y: Math.max(covered.top, Math.min(lowest, over.y)) };
+	const under = { x, y: box.y + box.h + below };
+	if (under.y <= lowest) return under;
+	const y = Math.max(covered.top, Math.min(lowest, over.y));
+	for (const side of [box.x + box.w + BESIDE, box.x - BESIDE - bar.w]) {
+		if (side < SIDE || side > widest) continue;
+		const place = { x: side, y };
+		if (!intersects({ ...place, ...bar }, titleBox)) return place;
+	}
+	return { x, y };
 }
