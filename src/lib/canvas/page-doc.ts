@@ -157,6 +157,12 @@ export class PageDoc {
 		return result;
 	}
 
+	/** Takes back how many steps there are to undo, once what came after them is gone for good. */
+	forgetAfter(steps: number): void {
+		this.undo.undoStack.splice(Math.max(0, steps));
+		this.undo.emit('stack-cleared', [{ undoStackCleared: true, redoStackCleared: false }]);
+	}
+
 	add(object: Exclude<PageObject, TextObject>, id = newId()): string {
 		this.doc.transact(() => this.objects.set(id, object), TOOL);
 		return id;

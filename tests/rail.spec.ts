@@ -13,6 +13,8 @@ async function newPage(app: App, title: string): Promise<void> {
 	await expect(app.page.getByLabel('Page title')).toBeFocused();
 	await app.page.keyboard.type(title);
 	await app.page.keyboard.press('Enter');
+	// Enter goes on to the first line of text.
+	await app.page.keyboard.press('Escape');
 	await expect(row(app, title)).toBeVisible();
 }
 

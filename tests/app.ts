@@ -89,6 +89,8 @@ export class App {
 		await expect(this.page.locator('[aria-label="Page title"]:not([data-old])')).toBeFocused();
 		await this.page.keyboard.type(title);
 		await this.page.keyboard.press('Enter');
+		// Enter goes on to the first line of text.
+		await this.page.keyboard.press('Escape');
 	}
 
 	/** Puts a flashcard on the first page, as the Claude app could. */

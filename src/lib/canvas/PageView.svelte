@@ -291,7 +291,14 @@
 					onchange={(e) => onrename(id, e.currentTarget.value.trim())}
 					onblur={() => onnaming(null)}
 					onkeydown={(e) => {
-						if (e.key === 'Enter') e.currentTarget.blur();
+						// Enter can also end a word that takes several keys, as in Vietnamese.
+						if (e.isComposing) return;
+						if (e.key === 'Enter') {
+							e.preventDefault();
+							e.currentTarget.blur();
+							// The notes come next. Without a place to type, their letters would pick tools.
+							if (controller.empty) controller.typeFirstLine();
+						}
 						if (e.key === 'Escape') {
 							e.currentTarget.value = page.title;
 							e.currentTarget.blur();

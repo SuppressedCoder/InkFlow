@@ -89,7 +89,9 @@
 		editor.commands.focus(at ? at.pos : start, { scrollIntoView: false });
 		// Tiptap waits a frame before it takes the keyboard, and the first key would be lost.
 		editor.view.focus();
+		// Text that is empty was made just now, which is the last step so far.
 		const fresh = editor.isEmpty;
+		const steps = page.undo.undoStack.length - 1;
 		// The editor also reports changes while its box is taken down, when state can't be set.
 		const watchTable = () =>
 			queueMicrotask(() => {
@@ -120,6 +122,7 @@
 			// A click that led to no typing leaves nothing behind, not even a step to undo.
 			if (empty) page.remove([id]);
 			undo.restore?.();
+			if (empty && fresh) page.forgetAfter(steps);
 			page.undo.stopCapturing();
 		};
 	}

@@ -2117,15 +2117,24 @@ export class PageController {
 			this.select([under.id]);
 			return;
 		}
-		if (!this.canWriteAt(at)) return;
 		// The first line's middle sits where the click was.
+		if (this.canWriteAt(at)) this.typeAt({ x: at.x, y: at.y - 12 });
+	}
+
+	/** Starts the first line of text on an empty page, below its title. */
+	typeFirstLine(): void {
+		this.caret = null;
+		this.typeAt(this.placeFor({ w: 1, h: 24 }));
+	}
+
+	private typeAt(at: Point): void {
 		this.page.undo.stopCapturing();
 		// On a phone, lines end at the edge of the screen, and on paper before the edge of the sheet.
 		const screen = frame.phone ? this.camera.x + (this.width - 16) / this.camera.z - at.x : Infinity;
 		const sheet = this.paper ? LEFT + this.paper.w - 24 - at.x : Infinity;
 		const room = Math.min(sheet, Math.max(160, screen));
 		const w = room < LINE_WIDTH || frame.phone ? Math.round(Math.max(60, Math.min(LINE_WIDTH, room))) : null;
-		const id = this.page.addText(at.x, at.y - 12, w);
+		const id = this.page.addText(at.x, at.y, w);
 		this.draw();
 		this.startEditing(id);
 	}
