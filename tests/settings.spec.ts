@@ -40,6 +40,18 @@ test('the toolbar goes to the bottom and back, and the settings know where it is
 	await expect.poll(top).toBeLessThan(20);
 });
 
+test('the window of Claude closes when Claude is turned off', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('Control+j');
+	const window = page.getByRole('complementary');
+	await expect(window).toContainText('Ask Claude');
+	await app.settings('Claude');
+	await page.getByRole('checkbox', { name: 'Use Claude' }).click();
+	await page.keyboard.press('Escape');
+	await expect(window).toHaveCount(0);
+	await expect(page.getByRole('toolbar', { name: 'Study this page' }).getByRole('button')).toHaveText(['Flashcards']);
+});
+
 test('InkFlow starts in the theme that was chosen, without a flash of the other one', async ({ app }) => {
 	const { page } = app;
 	await page.addInitScript(() => {
