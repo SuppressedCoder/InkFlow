@@ -14,7 +14,7 @@ const cameraOf = (app: App) =>
 
 test('every button on the page fits a finger, and none covers another', async ({ app }) => {
 	const { page } = app;
-	const boxes = await page.locator('main button:visible').evaluateAll((buttons) =>
+	const boxes = await page.locator('.desk button:visible').evaluateAll((buttons) =>
 		buttons.map((b) => {
 			const { x, y, width, height } = b.getBoundingClientRect();
 			// The last pens may be scrolled out of the bar.

@@ -8,8 +8,8 @@ const widthOf = (selector: string) => (document.querySelector(selector) as HTMLE
 test('panels slide over a page that is laid out once, and only when none was open', async ({ app }) => {
 	const { page } = app;
 	const nav = page.getByRole('navigation', { name: 'Notebooks' });
-	const wide = 1280;
-	expect(await page.evaluate(widthOf, 'main')).toBeLessThan(wide);
+	const narrow = await page.evaluate(widthOf, 'main');
+	const wide = narrow + (await page.evaluate(widthOf, 'nav'));
 
 	/** Every width the page has, and whether anything was moving, until all is still. */
 	const watch = (key: string) =>
@@ -34,11 +34,24 @@ test('panels slide over a page that is laid out once, and only when none was ope
 	expect(back.widths).toHaveLength(1);
 
 	await page.getByRole('button', { name: 'Flashcards' }).click();
-	await expect(page.getByRole('complementary')).toHaveCSS('translate', 'none');
-	await page.getByRole('button', { name: 'Quizzes', exact: true }).click();
+	const drawer = page.getByRole('complementary');
+	await expect(drawer).toHaveCSS('translate', 'none');
+	await expect.poll(() => drawer.evaluate((el) => el.getAnimations().length)).toBe(0);
+	// Changing to another window changes only what is in the drawer, in one go.
+	const seen = await page.evaluate(async () => {
+		const frames = new Set<string>();
+		document.querySelector<HTMLElement>('[aria-label="Quizzes"]')!.click();
+		const end = performance.now() + 400;
+		while (performance.now() < end) {
+			await new Promise(requestAnimationFrame);
+			const drawer = document.querySelector<HTMLElement>('.drawer')!;
+			const box = drawer.getBoundingClientRect();
+			frames.add(`${box.x} ${box.width} ${drawer.getAnimations().length} ${getComputedStyle(drawer).visibility}`);
+		}
+		return [...frames];
+	});
+	expect(seen).toEqual([expect.stringMatching(/ 0 visible$/)]);
 	await expect(page.getByRole('complementary', { name: 'Quizzes' })).toBeVisible();
-	const moving = () => page.getByRole('complementary').evaluate((el) => el.getAnimations().length);
-	expect(await moving()).toBe(0);
 	await page.getByRole('button', { name: 'Close Quizzes' }).click();
 	await expect(page.getByRole('complementary')).toHaveCount(0);
 	expect(await page.evaluate(() => [document.documentElement.scrollLeft, document.body.scrollLeft])).toEqual([0, 0]);

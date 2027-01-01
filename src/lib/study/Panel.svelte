@@ -9,7 +9,7 @@
 	import { pageForClaude } from '#lib/claude/page.ts';
 	import { call, makeCards, type Card, type CoreError, type Page } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
-	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
+	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import CardForm from './CardForm.svelte';
 	import { cards, markedText } from './cards.svelte.ts';
@@ -20,13 +20,13 @@
 	let {
 		page,
 		controller,
-		side = $bindable(),
 		seed = $bindable(),
+		onclose,
 		onstudy
 	}: {
 		page: Page;
 		controller: PageController | null;
-		side: Side | null;
+		onclose: () => void;
 		/** Marked text to start a card from, handed over once. */
 		seed: ReturnType<typeof markedText>;
 		onstudy: (page: string) => void;
@@ -113,7 +113,7 @@
 	}
 </script>
 
-<SidePanel bind:side>
+<SidePanel name="cards" {onclose}>
 	<div class="tools">
 		{#if due > 0}
 			<button class="study" onclick={() => onstudy(page.id)}>

@@ -14,21 +14,27 @@ test('a pen zooms and moves the page from the toolbar', async ({ app }) => {
 	};
 	const title = async () => (await page.getByLabel('Page title').boundingBox())!;
 	const start = await title();
-	await tap(page.getByRole('button', { name: 'Move and zoom' }));
+	await tap(page.getByRole('button', { name: 'Zoom: 100%' }));
 	const zoomIn = page.getByRole('button', { name: 'Zoom in' });
 	await expect(zoomIn).toBeVisible();
 	await page.waitForTimeout(200);
 	await tap(zoomIn);
 	await expect.poll(async () => (await title()).width / start.width).toBeCloseTo(1.25, 2);
+	await expect(page.getByRole('button', { name: 'Zoom: 125%' })).toBeVisible();
 	await tap(page.getByRole('button', { name: 'Actual size' }));
 	await expect.poll(async () => (await title()).width).toBeCloseTo(start.width, 0);
-	await tap(page.getByRole('button', { name: 'Move the page' }));
+	const hand = page.getByRole('button', { name: 'Move the page' });
+	await page.keyboard.press('b');
+	await tap(hand);
 	await expect(zoomIn).toHaveCount(0);
 
 	const before = await title();
 	await app.pen([[600, 400], [650, 450], [700, 500]]);
 	await expect.poll(async () => (await title()).y - before.y).toBeCloseTo(100, 0);
 	expect(await app.inkIn(590, 390, 120, 120)).toBe(0);
+	// Putting the hand down takes up what was there before.
+	await tap(hand);
+	await expect(page.getByLabel('Pen 1')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a bar formats the text that is being typed', async ({ app }) => {

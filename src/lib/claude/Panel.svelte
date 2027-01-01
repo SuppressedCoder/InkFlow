@@ -11,7 +11,7 @@
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { importFiles } from '#lib/import-files.ts';
 	import { hasClaudeKey, type ChatMessage, type Page } from '#lib/ipc.ts';
-	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
+	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import { fadeIn } from '#lib/ui/motion.ts';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import Answer from './Answer.svelte';
@@ -25,8 +25,15 @@
 	let {
 		page,
 		controller,
-		side = $bindable()
-	}: { page: Page; controller: PageController | null; side: Side | null } = $props();
+		open,
+		onclose
+	}: {
+		page: Page;
+		controller: PageController | null;
+		/** Whether it can be seen. It is kept, with what was typed, while another window is open. */
+		open: boolean;
+		onclose: () => void;
+	} = $props();
 
 	const STARTERS = [
 		{ icon: Lines, text: 'Summarize this page' },
@@ -51,7 +58,7 @@
 	void checkKey();
 
 	$effect(() => {
-		if (ready) field?.focus();
+		if (ready && open) field?.focus();
 	});
 
 	// Follow the answer as it grows, unless the person has scrolled up to read.
@@ -114,7 +121,7 @@
 	}
 </script>
 
-<SidePanel bind:side>
+<SidePanel name="claude" {onclose}>
 	{#snippet actions()}
 		{#if claudeApp.connected}
 			<button
