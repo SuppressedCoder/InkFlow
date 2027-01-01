@@ -27,6 +27,7 @@
 	import { shifted, STILL, type Shift } from './shift.ts';
 	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
+	import PageScrollbar from './PageScrollbar.svelte';
 	import { WHOLE } from './crop.ts';
 	import SnapMark from './SnapMark.svelte';
 	import SelectionFrame from './SelectionFrame.svelte';
@@ -337,6 +338,7 @@
 	{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}
 	<PinnedStem {controller} />
 	{#if controller.snap}<SnapMark {controller} snap={controller.snap} />{/if}
+	<PageScrollbar {controller} />
 </div>
 
 <style>

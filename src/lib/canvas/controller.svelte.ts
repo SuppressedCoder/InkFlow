@@ -28,6 +28,7 @@ import { findRoom } from './room.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
 import { anchorsOf, asInk, inkBounds, inkLayers, layersOf, packPoints, pencilPressure, unpackPoints, type Ink, type InkPoint } from './stroke.ts';
+import { COAST_MS, coasted, coastTime, Swipe } from './swipe.ts';
 import { TileCache } from './tiles.ts';
 import { fillInk } from './grain.ts';
 import { WetInk, type PenStyle } from './wet-ink.ts';
@@ -72,7 +73,7 @@ type Gesture =
 	| { kind: 'move'; from: Point; moved: boolean; copy?: boolean; anchor?: Point | null }
 	| { kind: 'marquee'; from: Point }
 	| { kind: 'resize'; from: Point; box: Rect; side: Side }
-	| { kind: 'pan'; last: Point }
+	| { kind: 'pan'; swipe: Swipe }
 	| { kind: 'zoom'; from: Point; start: Camera; moved: boolean }
 	| { kind: 'click'; from: Point; start: PointerEvent };
 
@@ -82,6 +83,8 @@ const editedOn = new Map<string, ReadonlySet<string>>();
 const HOME: Camera = { x: -72, y: -56, z: 1 };
 /** How long the page takes to get somewhere by itself. */
 const GLIDE_MS = 220;
+/** The same for one step of a mouse wheel. */
+const WHEEL_MS = 140;
 const ERASER_RADIUS = 9;
 /** Up to this many strokes keep their thickness on screen while a side is pulled. */
 const MOST_EXACT = 60;
@@ -110,6 +113,10 @@ const TITLE_HEIGHT = 58;
 /** How wide text gets before it wraps. The text box has the same limit. */
 const LINE_WIDTH = 560;
 const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
+
+/** Whether a wheel turns in steps, as most mice do. */
+const isStep = (e: WheelEvent & { wheelDelta?: number }): boolean =>
+	e.deltaMode === 1 || (!!e.wheelDelta && e.wheelDelta % 120 === 0);
 
 export const latency = new LatencyMeter();
 
@@ -166,6 +173,8 @@ export class PageController {
 	private pointerType = '';
 	private rect = new DOMRect();
 	private touches = new Map<number, Point>();
+	/** The one finger that moves the page. */
+	private swipe: Swipe | null = null;
 	private spaceHeld = $state(false);
 	private frame = 0;
 	private zoomedAt = 0;
@@ -386,50 +395,75 @@ export class PageController {
 	private gliding = 0;
 	/** Where the page is on its way to by itself. */
 	private goal: Camera | null = null;
+	/** Whether it goes on from a flick. */
+	private coasting = false;
 	/** Whether anyone has seen the page yet. Until then there is nothing to move. */
 	private onScreen = false;
 
 	private stopGliding(): void {
 		cancelAnimationFrame(this.gliding);
 		this.goal = null;
+		this.coasting = false;
 	}
 
 	/**
 	 * Moves the page there in a moment, unless someone moves it meanwhile. To a place that is out
 	 * of sight it goes at once, as what rushes by on the way would show nothing.
 	 */
-	private glideTo(camera: Camera): void {
+	private glideTo(camera: Camera, ms = GLIDE_MS): void {
 		const from = this.camera;
 		const to = this.keep(camera);
-		this.stopGliding();
 		const view = (c: Camera) => viewRect(c, this.width, this.height);
 		const still = prefersReducedMotion.current || !this.onScreen || !intersects(view(from), view(to));
+		this.glide(to, still ? 0 : ms, (t) => between(from, to, cubicOut(t / ms)));
+	}
+
+	/** Goes on after a flick with this speed, slower and slower, as far as there is something to see. */
+	private coast(speed: Point): void {
+		const from = this.camera;
+		const { z } = from;
+		const to = this.keep(this.beyond(from, -speed.x * COAST_MS, -speed.y * COAST_MS));
+		const way = { x: (from.x - to.x) * z, y: (from.y - to.y) * z };
+		const ms = Math.max(coastTime(way.x, speed.x), coastTime(way.y, speed.y));
+		if (ms === 0) return;
+		this.glide(to, ms, (t) => pan(from, coasted(way.x, speed.x, t), coasted(way.y, speed.y, t)));
+		this.coasting = true;
+	}
+
+	/** Shows the views of a way, each after so many milliseconds, until the page is there. */
+	private glide(to: Camera, ms: number, way: (t: number) => Camera): void {
+		this.stopGliding();
 		this.goal = to;
 		const start = performance.now();
 		const step = (now: number) => {
-			const t = still ? 1 : Math.max(0, Math.min(1, (now - start) / GLIDE_MS));
-			this.show(between(from, to, cubicOut(t)));
-			if (t < 1) this.gliding = requestAnimationFrame(step);
+			const t = Math.max(0, now - start);
+			const there = t >= ms;
+			this.show(there ? to : way(t));
+			if (!there) this.gliding = requestAnimationFrame(step);
 			else {
-				this.goal = null;
+				this.stopGliding();
 				// The zoom stays as it is now, so ink gets sharp right away.
 				this.zoomedAt = -Infinity;
 			}
 			// Now, and not on the next frame, or ink would trail behind text.
 			this.draw();
 		};
-		if (still) step(start);
+		if (ms === 0) step(start);
 		else this.gliding = requestAnimationFrame(step);
 	}
 
 	/** The box around everything on the page, worked out again after a change. */
 	private extent: Rect | null | undefined;
+	private get everything(): Rect | null {
+		if (this.extent === undefined) this.extent = this.scene.extent;
+		return this.extent;
+	}
 
 	/** The nearest view that shows the paper. On an infinite canvas, every view will do. */
 	private keep(camera: Camera): Camera {
 		if (!this.paper || this.width === 0) return camera;
-		if (this.extent === undefined) this.extent = this.scene.extent;
-		return keepOnPaper(camera, this.paper, this.extent, this.width, this.covered.top, this.width - this.clear);
+		const { paper, everything, width } = this;
+		return keepOnPaper(camera, paper, everything, width, this.covered.top, width - this.clear);
 	}
 
 	/** Lays the page out anew. What is on it stays where it is. */
@@ -486,15 +520,15 @@ export class PageController {
 
 	/** The box around everything on the page, and around its title at the top left. */
 	private get contents(): Rect {
+		void this.version;
 		const { paper } = this;
 		const title = paper ? { x: LEFT, y: TOP, w: paper.w, h: 1 } : { x: 0, y: 0, w: 1, h: 1 };
-		const all = this.scene.extent;
-		return all ? union([all, title])! : title;
+		return this.everything ? union([this.everything, title])! : title;
 	}
 
 	/** Shows everything on the page at once, as close to where it starts as that allows. */
 	fitAll(): void {
-		if (!this.scene.extent) return this.goHome();
+		if (!this.everything) return this.goHome();
 		const { start, covered } = this;
 		const { x, y, w, h } = this.contents;
 		const [side, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
@@ -577,25 +611,47 @@ export class PageController {
 		this.glideTo({ ...camera, y: Math.max((start.y * start.z) / camera.z, end) });
 	}
 
-	/**
-	 * Moves over the page by this many pixels of the view, from where it is already going. It stops
-	 * before everything is out of sight.
-	 */
+	/** Moves over the page by this many pixels of the view, from where it is already going. */
 	scroll(dx: number, dy: number): void {
-		const { contents: all, start } = this;
-		const from = this.goal ?? this.camera;
+		this.glideTo(this.beyond(this.goal ?? this.camera, dx, dy));
+	}
+
+	/** The view this many pixels further on, or less, so that something on the page stays in sight. */
+	private beyond(from: Camera, dx: number, dy: number): Camera {
 		const { z } = from;
+		const { x, y, w, h } = this.contents;
+		const first = this.firstAt(z);
 		const along = (at: number, by: number, first: number, last: number) =>
 			by < 0 ? Math.max(at + by / z, Math.min(at, first)) : Math.min(at + by / z, Math.max(at, last));
-		// What lies above the title or to the left of it can be reached too.
-		const { x = 0, y = 0 } = this.scene.extent ?? {};
-		const left = Math.min((start.x * start.z) / z, x - 48 / z);
-		const top = Math.min((start.y * start.z) / z, y - 48 / z);
-		this.glideTo({
-			x: dx ? along(from.x, dx, left, all.x + all.w - 120 / z) : from.x,
-			y: dy ? along(from.y, dy, top, all.y + all.h - 120 / z) : from.y,
+		return {
+			x: dx ? along(from.x, dx, first.x, x + w - 120 / z) : from.x,
+			y: dy ? along(from.y, dy, first.y, y + h - 120 / z) : from.y,
 			z
-		});
+		};
+	}
+
+	/** Where the page begins with this zoom: at its title, or at what lies above it or to its left. */
+	private firstAt(z: number): Point {
+		const { start } = this;
+		const { x, y } = this.everything ?? { x: 0, y: 0 };
+		return { x: Math.min(start.x * start.z, x * z - 48) / z, y: Math.min(start.y * start.z, y * z - 48) / z };
+	}
+
+	/** How much of the page lies above and below what is in sight, in pixels of the view. */
+	get scrolled(): { above: number; below: number } {
+		const { camera, contents, covered, height } = this;
+		const { y, z } = camera;
+		return {
+			above: Math.max(0, (y - this.firstAt(z).y) * z),
+			below: Math.max(0, (contents.y + contents.h - y) * z + covered.bottom + 56 - height)
+		};
+	}
+
+	/** How many pages the longest file on the page has. */
+	filePages(): number {
+		let most = 0;
+		for (const [, object] of this.scene.all()) if (object.t === 'pdf') most = Math.max(most, object.page + 1);
+		return most;
 	}
 
 	/** Moves down by a screenful, or up by minus one. A little of what was in sight stays there. */
@@ -652,20 +708,28 @@ export class PageController {
 		return this.canvases.root.getBoundingClientRect();
 	}
 
+	private wheelAt = -Infinity;
+	private inSteps = false;
+
 	private wheel(e: WheelEvent): void {
 		e.preventDefault();
 		if (this.gesture) return;
 		const unit = e.deltaMode === 1 ? 24 : 1;
+		// A trackpad moves smoothly by itself, even if one of its many moves is as long as a step.
+		const goesOn = e.timeStamp - this.wheelAt < 60;
+		this.inSteps = isStep(e) && (this.inSteps || !goesOn);
+		this.wheelAt = e.timeStamp;
+		const from = (this.inSteps && this.goal) || this.camera;
+		const go = (to: Camera) => (this.inSteps ? this.glideTo(to, WHEEL_MS) : this.setCamera(to));
 		if (e.ctrlKey || e.metaKey) {
 			// Trackpad pinches arrive as small ctrl+wheel steps, mouse wheels as big ones.
 			const step = Math.max(-60, Math.min(60, e.deltaY * unit));
-			this.setCamera(zoomAt(this.camera, this.local(e), this.camera.z * Math.exp(-step * 0.006)));
-			return;
+			return go(zoomAt(from, this.local(e), from.z * Math.exp(-step * 0.006)));
 		}
 		const sideways = e.shiftKey && e.deltaX === 0;
 		const dx = sideways ? e.deltaY : e.deltaX;
 		const dy = sideways ? 0 : e.deltaY;
-		this.setCamera(pan(this.camera, -dx * unit, -dy * unit));
+		go(pan(from, -dx * unit, -dy * unit));
 	}
 
 	holdSpace(held: boolean): void {
@@ -691,17 +755,19 @@ export class PageController {
 		if ((e.target as Element).closest('[data-ui]')) return;
 		// The next click with the Zoom tool goes on from where the last one is taking the page.
 		if (this.goal && this.effectiveTool === 'zoom') this.setCamera(this.goal);
+		const { coasting } = this;
 		this.stopGliding();
 		this.rect = this.canvases.root.getBoundingClientRect();
 		if (e.pointerType === 'pen') {
 			// Whatever a resting hand was doing ends when the pen comes down.
 			this.penSeenAt = performance.now();
 			this.touches.clear();
+			this.swipe = null;
 			this.tapAt = null;
 			if (this.pointer !== null && this.pointerType === 'touch') this.abandon();
 		}
 		this.lastButton = e.pointerType === 'mouse' ? e.button : null;
-		if (e.pointerType === 'touch' && !this.touchDown(e)) return;
+		if (e.pointerType === 'touch' && !this.touchDown(e, coasting)) return;
 		if (this.pointer !== null) return;
 		if (e.pointerType === 'mouse' && e.button === 2) return;
 		if (this.cropping && !this.spaceHeld && e.button !== 1) {
@@ -761,7 +827,7 @@ export class PageController {
 				this.lasso = [at];
 				break;
 			case 'pan':
-				this.gesture = { kind: 'pan', last: this.local(e) };
+				this.gesture = { kind: 'pan', swipe: new Swipe(this.local(e), e.timeStamp, true) };
 				break;
 			case 'text':
 				this.gesture = { kind: 'click', from: this.local(e), start: e };
@@ -950,12 +1016,9 @@ export class PageController {
 				this.setCamera(zoomAt(gesture.start, gesture.from, gesture.start.z * 2 ** (by / 120)));
 				break;
 			}
-			case 'pan': {
-				const now = this.local(e);
-				this.setCamera(pan(this.camera, now.x - gesture.last.x, now.y - gesture.last.y));
-				gesture.last = now;
+			case 'pan':
+				this.follow(gesture.swipe, e);
 				break;
-			}
 			case 'click':
 				// A pen that moves is writing, whichever tool the keyboard was using.
 				if (e.pointerType === 'pen' && distance(gesture.from, this.local(e)) >= TAP_DISTANCE) {
@@ -974,8 +1037,9 @@ export class PageController {
 	private up(e: PointerEvent): void {
 		// Makes the buttons larger, which moves the page, so not in the middle of the first stroke.
 		if (e.pointerType === 'pen' && !settings.get('ink.penSeen')) queueMicrotask(() => settings.set('ink.penSeen', true));
-		if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
-			this.touches.delete(e.pointerId);
+		if (e.pointerType === 'touch' && this.touches.delete(e.pointerId)) {
+			if (this.swipe) this.coast(this.swipe.speed(e.timeStamp));
+			this.swipe = null;
 			return;
 		}
 		if (e.pointerId !== this.pointer) return;
@@ -1001,6 +1065,10 @@ export class PageController {
 			case 'path':
 				if (this.pen.release()) this.finishPath();
 				break;
+			case 'pan':
+				// A mouse puts the page down where it lets go.
+				if (e.pointerType !== 'mouse') this.coast(gesture.swipe.speed(e.timeStamp));
+				break;
 			case 'marquee':
 				this.finishMarquee(gesture.from, this.at(e));
 				break;
@@ -1021,7 +1089,7 @@ export class PageController {
 	}
 
 	private cancel(e: PointerEvent): void {
-		this.touches.delete(e.pointerId);
+		if (this.touches.delete(e.pointerId)) this.swipe = null;
 		if (e.pointerId !== this.pointer) return;
 		this.stopWaiting();
 		const gesture = this.gesture;
@@ -1041,7 +1109,8 @@ export class PageController {
 
 	// Touch: one finger pans, two zoom, and a palm next to a working pen does nothing.
 
-	private touchDown(e: PointerEvent): boolean {
+	/** Whether a finger may use the tool in hand. One that stops a page after a flick does only that. */
+	private touchDown(e: PointerEvent, stops: boolean): boolean {
 		const first = this.pointer;
 		const finger = first !== null && this.pointerType === 'touch';
 		if ((first !== null && !finger) || performance.now() - this.penSeenAt < 500) return false;
@@ -1049,7 +1118,8 @@ export class PageController {
 			// A second finger turns whatever the first one started into a pinch.
 			this.abandon();
 			this.touches.set(first, this.lastAt);
-		} else if (this.touches.size === 0) {
+		} else if (stops) this.tapAt = null;
+		else if (this.touches.size === 0) {
 			// Reading and typing need a finger to move around, whatever else it may do.
 			if (settings.fingerDraws && tools.current !== 'text' && tools.current !== 'select') return true;
 			this.tapAt = { x: e.clientX, y: e.clientY };
@@ -1060,6 +1130,7 @@ export class PageController {
 			}
 		}
 		this.touches.set(e.pointerId, this.local(e));
+		this.swipe = this.touches.size === 1 ? new Swipe(this.local(e), e.timeStamp) : null;
 		e.preventDefault();
 		this.canvases.root.setPointerCapture(e.pointerId);
 		return false;
@@ -1095,8 +1166,9 @@ export class PageController {
 		const now = this.local(e);
 		this.touches.set(e.pointerId, now);
 		if (before.length === 1) {
-			this.setCamera(pan(this.camera, now.x - from.x, now.y - from.y));
-			return;
+			// After a pinch, the finger that stays moves the page on.
+			this.swipe ??= new Swipe(from, e.timeStamp);
+			return this.follow(this.swipe, e);
 		}
 		if (before.length !== 2) return;
 		const after = [...this.touches.values()];
@@ -1105,6 +1177,11 @@ export class PageController {
 		const ratio = distance(after[0]!, after[1]!) / Math.max(1, distance(before[0]!, before[1]!));
 		const moved = pan(this.camera, b.x - a.x, b.y - a.y);
 		this.setCamera(zoomAt(moved, b, moved.z * ratio));
+	}
+
+	private follow(swipe: Swipe, e: PointerEvent): void {
+		const { x, y } = swipe.to(this.local(e), e.timeStamp);
+		if (x || y) this.setCamera(pan(this.camera, x, y));
 	}
 
 	/** A finger tap reaches the page as a click. It types, or selects a picture under any tool. */
