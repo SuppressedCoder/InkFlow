@@ -83,6 +83,11 @@ test('an automatic curve goes on as a path with handles', async ({ app }) => {
 	await page.getByRole('button', { name: 'Pen', exact: true }).click();
 	await expect(page.locator('[data-knot]')).toHaveCount(0);
 	await expect(page.locator('[data-anchor]')).toHaveCount(3);
+	// The points placed before can still be taken back.
+	await page.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(page.locator('[data-anchor]')).toHaveCount(2);
+	await page.getByRole('button', { name: 'Redo', exact: true }).click();
+	await expect(page.locator('[data-anchor]')).toHaveCount(3);
 	await page.mouse.click(700, 400);
 	await page.mouse.click(700, 400);
 	await expect(page.locator('[data-anchor]')).toHaveCount(0);

@@ -27,6 +27,7 @@ import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { findRoom } from './room.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
+import { Steps } from './steps.svelte.ts';
 import { anchorsOf, asInk, inkBounds, inkLayers, layersOf, packPoints, pencilPressure, unpackPoints, type Ink, type InkPoint } from './stroke.ts';
 import { COAST_MS, coasted, coastTime, Swipe } from './swipe.ts';
 import { TileCache } from './tiles.ts';
@@ -65,7 +66,7 @@ export interface OpenCurve {
 }
 
 type Gesture =
-	| { kind: 'knot'; from: Point; moved: boolean; added: boolean }
+	| { kind: 'knot'; from: Point; moved: boolean; added: boolean; before: () => void }
 	| { kind: 'path' }
 	| { kind: 'ink' }
 	| { kind: 'erase'; ids: Set<string>; last: Point }
@@ -156,14 +157,15 @@ export class PageController {
 	textEditor = $state.raw<Editor | null>(null);
 	eraser = $state.raw<Point | null>(null);
 	curve = $state.raw<OpenCurve | null>(null);
+	private curveSteps = $state.raw(new Steps<OpenCurve>());
 	/** Where the next point of a curve would go. */
 	private ahead: Point | null = null;
 	/** The anchor that lights up because the pointer has snapped to it. */
 	snap = $state.raw<Snap | null>(null);
 	private texts = new Set<() => void>();
 	readonly pen = new PenPath(() => this.redraw());
-	canUndo = $state(false);
-	canRedo = $state(false);
+	/** Whether the page has steps to take back, or to do again. */
+	private steps = $state.raw({ back: false, forward: false });
 	width = $state(0);
 	height = $state(0);
 	private dpr = 1;
@@ -192,8 +194,7 @@ export class PageController {
 		this.veil();
 		page.onchange = (ids) => this.contentChanged(ids);
 		const undoChanged = () => {
-			this.canUndo = page.undo.canUndo();
-			this.canRedo = page.undo.canRedo();
+			this.steps = { back: page.undo.canUndo(), forward: page.undo.canRedo() };
 		};
 		page.undo.on('stack-item-added', undoChanged);
 		page.undo.on('stack-item-popped', undoChanged);
@@ -841,8 +842,9 @@ export class PageController {
 				this.startInk(e);
 				break;
 			case 'curve': {
+				const before = this.holdCurve();
 				const added = this.pressCurve(at, SNAP_DISTANCE / this.camera.z);
-				if (added !== null) this.gesture = { kind: 'knot', from: at, moved: false, added };
+				if (added !== null) this.gesture = { kind: 'knot', from: at, moved: false, added, before };
 				break;
 			}
 			case 'path':
@@ -997,10 +999,13 @@ export class PageController {
 			case 'lasso':
 				this.lasso = [...(this.lasso ?? []), ...coalesced(e).map((c) => this.at(c))];
 				break;
-			case 'knot':
-				gesture.moved ||= distance(gesture.from, at) * this.camera.z >= 3;
-				if (gesture.moved) this.moveKnot(this.snapMoved(at));
+			case 'knot': {
+				const moved = gesture.moved || distance(gesture.from, at) * this.camera.z >= 3;
+				// A press that adds a point and then moves it is one step.
+				if (moved) this.moveKnot(this.snapMoved(at), !gesture.moved && !gesture.added);
+				gesture.moved = moved;
 				break;
+			}
 			case 'path':
 				this.snap = null;
 				this.pen.drag(at, e, 3 / this.camera.z, (p) => this.snapMoved(p));
@@ -1132,6 +1137,7 @@ export class PageController {
 		if (gesture?.kind === 'erase') {
 			for (const id of gesture.ids) this.unhide(id);
 		}
+		if (gesture?.kind === 'knot') gesture.before();
 		if (gesture?.kind === 'path') this.pen.cancel();
 		this.lasso = null;
 		this.snap = null;
@@ -1183,7 +1189,7 @@ export class PageController {
 			this.wet.finish();
 			this.wet.wipe();
 		} else if (gesture?.kind === 'erase') for (const id of gesture.ids) this.unhide(id);
-		else if (gesture?.kind === 'knot' && gesture.added) this.removeKnot();
+		else if (gesture?.kind === 'knot') gesture.before();
 		else if (gesture?.kind === 'path') this.pen.cancel();
 		if (this.shift) this.dropShift();
 		this.redraw();
@@ -1567,8 +1573,7 @@ export class PageController {
 		}
 		const { curve } = this;
 		if (!curve) {
-			this.curve = { id: null, knots: [place], closed: false, active: 0, changed: true, style: null };
-			this.redraw();
+			this.openCurve({ id: null, knots: [place], closed: false, active: 0, changed: true, style: null });
 			return true;
 		}
 		const { knots, closed, id } = curve;
@@ -1587,31 +1592,53 @@ export class PageController {
 			}
 			index = segment + 1;
 		}
-		this.curve = { ...curve, knots: knots.toSpliced(index, 0, id ? at : place), active: index, changed: true };
-		this.redraw();
+		this.changeCurve({ knots: knots.toSpliced(index, 0, id ? at : place), active: index });
 		return true;
+	}
+
+	private openCurve(curve: OpenCurve): void {
+		this.curve = curve;
+		this.curveSteps = new Steps();
+		this.redraw();
+	}
+
+	/** Changes the open curve, as a step of its own unless it is part of the last one. */
+	private changeCurve(change: Partial<OpenCurve>, step = true): void {
+		if (!this.curve) return;
+		if (step) this.curveSteps.add(this.curve);
+		this.curve = { ...this.curve, ...change, changed: true };
+		this.redraw();
+	}
+
+	/** Returns a function that brings back the curve as it is now, for a press that is called off. */
+	private holdCurve(): () => void {
+		const { curve } = this;
+		if (!curve) return () => this.dropCurve();
+		const forget = this.curveSteps.hold();
+		return () => {
+			forget();
+			this.curve = curve;
+			this.redraw();
+		};
 	}
 
 	private reopenCurve(id: string): void {
 		const ink = this.scene.get(id);
 		if (ink?.t !== 'ink' || !ink.knots) return;
 		this.hideInk(id);
-		this.curve = {
+		this.openCurve({
 			id,
 			knots: ink.knots.map(([x, y]) => ({ x: ink.x + x * ink.s, y: ink.y + y * ink.s })),
 			closed: !!ink.closed,
 			active: -1,
 			changed: false,
 			style: { tool: ink.tool, color: ink.color, width: ink.width * ink.s, grain: ink.grain }
-		};
-		this.redraw();
+		});
 	}
 
-	private moveKnot(to: Point): void {
-		const curve = this.curve;
-		if (!curve) return;
-		this.curve = { ...curve, knots: curve.knots.with(curve.active, to), changed: true };
-		this.redraw();
+	private moveKnot(to: Point, step: boolean): void {
+		const { curve } = this;
+		if (curve) this.changeCurve({ knots: curve.knots.with(curve.active, to) }, step);
 	}
 
 	/** A click on the last point of a new curve ends it, and one on the first closes it. */
@@ -1630,10 +1657,8 @@ export class PageController {
 		if (!curve || curve.active < 0) return;
 		const knots = curve.knots.toSpliced(curve.active, 1);
 		if (knots.length === 0) return this.dropCurve();
-		const active = Math.max(0, curve.active - 1);
-		this.curve = { ...curve, knots, active, changed: true };
+		this.changeCurve({ knots, active: Math.max(0, curve.active - 1) });
 		if (knots.length < 2 && curve.id) this.finishCurve();
-		this.redraw();
 	}
 
 	finishCurve(): void {
@@ -1754,11 +1779,12 @@ export class PageController {
 	curveToPath(): void {
 		const { curve } = this;
 		if (!curve) return;
-		const { id, knots, closed, active, changed, style } = curve;
+		const asPath = ({ knots, ...rest }: OpenCurve): OpenPath => ({
+			...rest, anchors: anchorsThrough(knots, rest.closed), growing: !rest.id
+		});
 		this.curve = null;
 		this.ahead = null;
-		const anchors = anchorsThrough(knots, closed);
-		this.pen.open({ id, anchors, closed, active, growing: !id, changed, style });
+		this.pen.open(asPath(curve), this.curveSteps.as(asPath));
 	}
 
 	finishPath(): void {
@@ -2318,12 +2344,38 @@ export class PageController {
 		this.editing = null;
 	}
 
+	/** Takes back the last step of what is open on the page, or else of the page itself. */
 	undo(): void {
-		this.page.undo.undo();
+		const { curve, pen } = this;
+		if (this.cropping) this.cancelCrop();
+		else if (curve) {
+			const before = this.curveSteps.back(curve);
+			if (!before) return this.dropCurve();
+			this.curve = before;
+			this.redraw();
+		} else if (pen.path) {
+			if (!pen.undo()) this.dropPath();
+		} else this.page.undo.undo();
 	}
 
 	redo(): void {
-		this.page.undo.redo();
+		const { curve, pen } = this;
+		if (this.cropping) return;
+		if (curve) {
+			this.curve = this.curveSteps.forward(curve) ?? curve;
+			this.redraw();
+		} else if (pen.path) pen.redo();
+		else this.page.undo.redo();
+	}
+
+	get canUndo(): boolean {
+		return this.steps.back || !!(this.cropping ?? this.curve ?? this.pen.path);
+	}
+
+	get canRedo(): boolean {
+		if (this.cropping) return false;
+		if (this.curve) return this.curveSteps.canRedo;
+		return this.pen.path ? this.pen.canRedo : this.steps.forward;
 	}
 
 	/** The selection box in screen coordinates, following a drag. */

@@ -240,6 +240,8 @@
 		border: 1.5px dashed var(--accent);
 		border-radius: 2px;
 		pointer-events: none;
+		/* It is moved instead of painted again, which left parts of it behind when the page glided. */
+		will-change: transform;
 	}
 	.handle {
 		position: absolute;

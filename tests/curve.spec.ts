@@ -58,6 +58,38 @@ test('a click on the first point closes the shape, and another tool finishes a c
 	expect(await app.inkIn(880, 480, 40, 40)).toBe(0);
 });
 
+test('Undo takes back what was done to an open curve, not what was written before it', async ({ app }) => {
+	const { page } = app;
+	const knots = page.locator('[data-knot]');
+	const undo = page.getByRole('button', { name: 'Undo', exact: true });
+	const redo = page.getByRole('button', { name: 'Redo', exact: true });
+	await page.keyboard.press('b');
+	await app.drag([[400, 650], [700, 650]]);
+	await page.keyboard.press('Shift+Backquote');
+	for (const at of [[400, 500], [600, 300], [800, 500]] as const) await page.mouse.click(at[0], at[1]);
+	// A drag is one step, and goes back to where the point was.
+	await app.drag([[600, 300], [600, 260], [600, 200]]);
+	await undo.click();
+	await expect(knots).toHaveCount(3);
+	await page.mouse.move(600, 300);
+	await undo.click();
+	await expect(knots).toHaveCount(2);
+	await redo.click();
+	await expect(knots).toHaveCount(3);
+	await page.getByRole('button', { name: 'Done' }).click();
+	await expect.poll(() => app.inkIn(590, 290, 20, 20)).toBeGreaterThan(20);
+	expect(await app.inkIn(590, 190, 20, 20)).toBe(0);
+	// A finished curve that was opened again goes back to how it was, and then closes.
+	await page.mouse.click(600, 300);
+	await app.drag([[600, 300], [600, 200]]);
+	await undo.click();
+	await expect(knots).toHaveCount(3);
+	await undo.click();
+	await expect(knots).toHaveCount(0);
+	await expect.poll(() => app.inkIn(590, 290, 20, 20)).toBeGreaterThan(20);
+	expect(await app.inkIn(500, 640, 100, 20)).toBeGreaterThan(20);
+});
+
 test.describe('with fingers', () => {
 	test.use({ hasTouch: true });
 	test('taps place points and the last one again finishes', async ({ app }) => {
