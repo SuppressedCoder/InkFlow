@@ -19,7 +19,7 @@
 		const at = toScreen(controller.camera, item.object);
 		const left = Math.max(8, Math.min(controller.clear - width - 8, at.x));
 		// Above the box and its grip, or over its top when that is out of view.
-		const top = Math.max(56, Math.min(controller.height - 130, at.y - 14 * controller.camera.z - 46));
+		const top = Math.max(controller.covered.top, Math.min(controller.height - 130, at.y - 14 * controller.camera.z - 46));
 		return `left:${left}px;top:${top}px`;
 	});
 </script>

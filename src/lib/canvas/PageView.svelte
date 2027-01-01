@@ -41,6 +41,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import TableBar from '#lib/editor/TableBar.svelte';
+	import TextBar from '#lib/editor/TextBar.svelte';
 	import TextBox from '#lib/editor/TextBox.svelte';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { tools } from '#lib/tools.svelte.ts';
@@ -53,7 +54,7 @@
 	import { viewRect } from './camera.ts';
 	import type { Rect } from './geometry.ts';
 	import { paperOf, sheetsIn, type PaperSize } from './paper.ts';
-	import { PageController } from './controller.svelte.ts';
+	import { PageController, PHONE } from './controller.svelte.ts';
 	import { shifted, STILL, type Shift } from './shift.ts';
 	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
@@ -372,6 +373,8 @@
 		{/if}
 		{#if controller.editing && controller.tableEditor}
 			<TableBar {controller} editor={controller.tableEditor} />
+		{:else if controller.editing && controller.textEditor && settings.largeButtons && controller.width >= PHONE}
+			<TextBar {controller} editor={controller.textEditor} />
 		{/if}
 		{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}
 		<PinnedStem {controller} />

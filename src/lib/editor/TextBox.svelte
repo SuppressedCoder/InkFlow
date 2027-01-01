@@ -97,6 +97,9 @@
 				else if (controller.tableEditor === editor) controller.tableEditor = null;
 			});
 		watchTable();
+		queueMicrotask(() => {
+			if (!editor.isDestroyed) controller.textEditor = editor;
+		});
 		editor.on('transaction', watchTable);
 		const follow = () => requestAnimationFrame(() => controller.showCaret());
 		editor.on('update', follow);
@@ -107,6 +110,9 @@
 			// A table is worth keeping before anything is written in it.
 			const empty = editor.isEmpty && !hasTable(body);
 			watchTable();
+			queueMicrotask(() => {
+				if (controller.textEditor === editor) controller.textEditor = null;
+			});
 			editor.destroy();
 			// Closing an editor stops the page's undo history, which other tools still need.
 			const { undo } = page as { undo: { restore?: () => void } };

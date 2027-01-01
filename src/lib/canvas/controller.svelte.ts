@@ -136,6 +136,8 @@ export class PageController {
 	caret: Point | 'start' | null = null;
 	/** The open text box's editor, while the caret is in a table. */
 	tableEditor = $state.raw<Editor | null>(null);
+	/** The open text box's editor. */
+	textEditor = $state.raw<Editor | null>(null);
 	eraser = $state.raw<Point | null>(null);
 	curve = $state.raw<OpenCurve | null>(null);
 	/** Where the next point of a curve would go. */
