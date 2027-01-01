@@ -12,8 +12,8 @@ export function typing(target: EventTarget | null): boolean {
 
 function zoomKey(e: KeyboardEvent, controller: PageController): boolean {
 	if (!(e.ctrlKey || e.metaKey)) return false;
-	if (e.key === '=' || e.key === '+') controller.zoomTo(controller.camera.z * 1.25);
-	else if (e.key === '-') controller.zoomTo(controller.camera.z / 1.25);
+	if (e.key === '=' || e.key === '+') controller.zoomBy(1.25);
+	else if (e.key === '-') controller.zoomBy(1 / 1.25);
 	else if (e.key === '0') controller.fitAll();
 	else if (e.key === '1') controller.zoomTo(1);
 	else return false;
@@ -21,15 +21,12 @@ function zoomKey(e: KeyboardEvent, controller: PageController): boolean {
 }
 
 /** Keys for the curve that is being placed. */
-function curveKey(e: KeyboardEvent, mod: boolean, controller: PageController): boolean {
+function curveKey(e: KeyboardEvent, controller: PageController): boolean {
 	if (e.key === 'Escape') controller.finishCurve();
 	// Enter still works the buttons below the curve.
 	else if (e.key === 'Enter' && !(e.target as Element).closest('button')) controller.finishCurve();
 	else if (e.key === 'Backspace' || e.key === 'Delete') controller.removeKnot();
-	else if (mod && e.key.toLowerCase() === 'z') {
-		if (controller.curve?.id) controller.dropCurve();
-		else controller.removeKnot();
-	} else return false;
+	else return false;
 	return true;
 }
 
@@ -41,9 +38,6 @@ function pathKey(e: KeyboardEvent, mod: boolean, controller: PageController): bo
 	// Enter still works the buttons below the path.
 	if (key === 'escape' || (key === 'enter' && !(e.target as Element).closest('button'))) {
 		controller.finishPath();
-	} else if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) pen.redo();
-	else if (mod && key === 'z') {
-		if (!pen.undo()) controller.dropPath();
 	} else if (mod) return false;
 	else if (key === 'backspace' || key === 'delete' || key === '-') controller.removeAnchor();
 	else if (key === 'c' && e.shiftKey) pen.toggleCorner();
@@ -55,10 +49,24 @@ function pathKey(e: KeyboardEvent, mod: boolean, controller: PageController): bo
 	return true;
 }
 
+/** Keys that move over the page, as they do in every document. */
+function moveKey(e: KeyboardEvent, controller: PageController): boolean {
+	const { key } = e;
+	const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+	if (key === 'Home') controller.goHome();
+	else if (key === 'End') controller.goToEnd();
+	else if (key === 'PageDown') controller.turn(1);
+	else if (key === 'PageUp') controller.turn(-1);
+	else if (arrow && controller.selection.size === 0) controller.scroll(arrow[0]! * 80, arrow[1]! * 80);
+	else return false;
+	return true;
+}
+
 /** Canvas keys. Returns true when the key was used. */
 export function canvasKey(e: KeyboardEvent, controller: PageController): boolean {
 	const mod = e.ctrlKey || e.metaKey;
 	const key = e.key.toLowerCase();
+	if (e.key === 'Escape' && controller.dropDrag()) return true;
 	if (controller.cropping && !typing(e.target)) {
 		// Enter and Tab still work the buttons beside the picture.
 		if (e.key === 'Escape' || (mod && key === 'z')) controller.cancelCrop();
@@ -66,7 +74,7 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		else if (mod || ['Enter', 'Tab', ' '].includes(e.key)) return zoomKey(e, controller);
 		return true;
 	}
-	if (controller.curve && !typing(e.target) && curveKey(e, mod, controller)) return true;
+	if (controller.curve && !typing(e.target) && curveKey(e, controller)) return true;
 	if (controller.pen.path && !typing(e.target) && pathKey(e, mod, controller)) return true;
 	const field = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
 	if (mod && !field) {
@@ -80,6 +88,7 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 			return true;
 		}
 	}
+	if (!typing(e.target) && !e.altKey && moveKey(e, controller)) return true;
 	if (mod) {
 		if (zoomKey(e, controller)) return true;
 		if (key === 'a' && !typing(e.target)) {
@@ -91,7 +100,8 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		return true;
 	}
 	if (e.key === 'Escape') {
-		if (controller.editing) controller.stopEditing();
+		if (controller.found) controller.found = null;
+		else if (controller.editing) controller.stopEditing();
 		else if (controller.selection.size > 0) controller.select([]);
 		else return false;
 		return true;
@@ -99,10 +109,6 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 	if (typing(e.target) || e.altKey) return false;
 	if (key === ' ') {
 		controller.holdSpace(true);
-		return true;
-	}
-	if (key === 'home') {
-		controller.goHome();
 		return true;
 	}
 	if (controller.selection.size > 0) {
@@ -139,36 +145,64 @@ function otherKey(key: string, e: KeyboardEvent, controller: PageController): bo
  * same tool or command, except that plain E is the eraser too. The others stay off keys that
  * Illustrator uses.
  */
-export const TOOL_KEYS: [keys: string[], what: string][] = [
-	[['V'], 'Select, then Lasso'],
-	[['A'], 'Change the points of the selected drawing'],
-	[['Q'], 'Lasso'],
-	[['P'], 'Pen tool'],
-	[['Shift', '~'], 'Auto curve'],
-	[['T'], 'Type'],
-	[['B'], 'Ink pen, then your next pen'],
-	[['Shift', 'B'], 'Highlighter'],
-	[['N'], 'Pencil'],
-	[['E'], 'Eraser'],
-	[['H'], 'Hand, to move the page'],
-	[['Space'], 'Hand while it is held'],
-	[['Z'], 'Zoom: click to zoom in, Alt+click to zoom out, or drag sideways'],
-	[['Shift', 'G'], 'Add a table'],
-	[['1', '–', '9'], 'A pen by its place in the toolbar'],
-	[['[', ']'], 'Thinner or thicker line'],
-	[['Shift', 'C'], 'Switch a point between corner and smooth'],
-	[['Alt'], 'Hold and drag to copy'],
-	[['Ctrl', 'D'], 'Do the last move again'],
-	[['Ctrl', 'U'], 'Snap to anchors, on or off'],
-	[['Ctrl', '⇧', 'A'], 'Select nothing'],
-	[['Ctrl', '+'], 'Zoom in'],
-	[['Ctrl', '-'], 'Zoom out'],
-	[['Ctrl', 'scroll'], 'Zoom at the pointer. A trackpad pinch does too.'],
-	[['Ctrl', '0'], 'Show the whole page'],
-	[['Ctrl', '1'], 'Actual size'],
-	[['Ctrl', 'K'], 'Settings'],
-	[['Ctrl', 'F'], 'Search'],
-	[['Esc'], 'Stop typing, so these keys work']
+export const KEYS: { about: string; keys: [keys: string[], what: string][] }[] = [
+	{
+		about: 'Tools',
+		keys: [
+			[['V'], 'Select, then Lasso'],
+			[['Q'], 'Lasso'],
+			[['T'], 'Type'],
+			[['B'], 'Ink pen, then your next pen'],
+			[['1', '–', '9'], 'A pen by its place in the toolbar'],
+			[['N'], 'Pencil'],
+			[['Shift', 'B'], 'Highlighter'],
+			[['E'], 'Eraser'],
+			[['P'], 'Pen tool'],
+			[['Shift', '~'], 'Auto curve'],
+			[['H'], 'Hand, to move the page'],
+			[['Z'], 'Zoom: click to zoom in, Alt+click to zoom out, or drag sideways']
+		]
+	},
+	{
+		about: 'Drawing and editing',
+		keys: [
+			[['[', ']'], 'Thinner or thicker line'],
+			[['A'], 'Change the points of the selected drawing'],
+			[['Shift', 'C'], 'Switch a point between corner and smooth'],
+			[['Ctrl', 'U'], 'Snap to anchors, on or off'],
+			[['Alt'], 'Hold and drag to copy'],
+			[['Ctrl', 'D'], 'Do the last move again'],
+			[['Ctrl', 'Shift', 'A'], 'Select nothing'],
+			[['Shift', 'G'], 'Add a table'],
+			[['Esc'], 'Stop typing, so these keys work']
+		]
+	},
+	{
+		about: 'The page in view',
+		keys: [
+			[['Space'], 'Hand while it is held'],
+			[['Ctrl', 'scroll'], 'Zoom at the pointer. A trackpad pinch does too.'],
+			[['Ctrl', '+'], 'Zoom in'],
+			[['Ctrl', '-'], 'Zoom out'],
+			[['Ctrl', '0'], 'Show the whole page'],
+			[['Ctrl', '1'], 'Actual size'],
+			[['PgUp', 'PgDn'], 'Up or down by a screen'],
+			[['↑', '↓', '←', '→'], 'Move the page a little, or what is selected'],
+			[['Home'], 'Back to the title'],
+			[['End'], 'The end of the page']
+		]
+	},
+	{
+		about: 'Everything else',
+		keys: [
+			[['Ctrl', 'N'], 'New page'],
+			[['Ctrl', 'F'], 'Search, also for what the app can do'],
+			[['Ctrl', 'J'], 'Ask Claude'],
+			[['Ctrl', 'Shift', 'K'], 'Flashcards, with a new card from marked text'],
+			[['Ctrl', '\\'], 'Show or hide the sidebar'],
+			[['Ctrl', 'K'], 'Settings']
+		]
+	}
 ];
 
 function toolKey(key: string, { repeat, shiftKey, code }: KeyboardEvent): boolean {

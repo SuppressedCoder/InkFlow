@@ -148,12 +148,13 @@ impl Preview {
         })())
     }
 
-    /// What Claude is told when it answers questions, makes cards or a quiz, or reads math.
+    /// What Claude is told when it answers questions, makes cards or a quiz, or reads handwriting.
     pub fn prompt(kind: &str) -> String {
         match kind {
             "cards" => format!("{}\n\n{}", prompt::MAKER, prompt::MAKE_CARDS),
             "quiz" => format!("{}\n\n{}", prompt::MAKER, prompt::MAKE_QUIZ),
             "math" => format!("{}\n\n{}", prompt::READER, prompt::READ_MATH),
+            "text" => format!("{}\n\n{}", prompt::TEXT_READER, prompt::READ_TEXT),
             _ => prompt::SYSTEM.into(),
         }
     }

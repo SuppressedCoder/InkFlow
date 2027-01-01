@@ -6,22 +6,20 @@
 	import type { Card } from '#lib/ipc.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import CardForm from './CardForm.svelte';
-	import { Session, type Scope } from './session.svelte.ts';
+	import CardNotebook from './CardNotebook.svelte';
+	import type { Session } from './session.svelte.ts';
 	import Stage from './Stage.svelte';
 	import { waitText } from './words.ts';
 
 	let {
-		scope,
+		session,
 		onclose,
 		onopen
-	}: { scope: Scope; onclose: () => void; onopen: (page: string, object: string | null) => void } =
+	}: { session: Session; onclose: () => void; onopen: (page: string, object: string | null) => void } =
 		$props();
 
 	const RATINGS = ['Again', 'Hard', 'Good', 'Easy'];
 
-	const session = new Session();
-	// svelte-ignore state_referenced_locally
-	attempt(session.start(scope));
 	const { card, turned, done, left } = $derived(session);
 	let editing = $state(false);
 
@@ -30,7 +28,6 @@
 	const undo = () => attempt(session.undo());
 
 	function key(e: KeyboardEvent): boolean {
-		if (!session.loaded) return false;
 		const rating = '1234'.indexOf(e.key) + 1;
 		if (e.key === ' ' || e.key === 'Enter') {
 			if (!card) onclose();
@@ -93,9 +90,19 @@
 						/>
 					</div>
 				{:else}
-					<div class={['card', { turned }]}>
-						<div class="face front" inert={turned}>
+					{const first = $derived(session.answers === 0)}
+					<div class={['card', { turned, first }]}>
+						<!-- The button below and the space bar do the same. The name is not on the card itself,
+						     which would lose its depth and show both faces. -->
+						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+						<div
+							class="face front"
+							style:view-transition-name={first ? `card-${card.id}` : null}
+							inert={turned}
+							onclick={turn}
+						>
 							<div class="text"><Answer text={card.front} /></div>
+							<footer><CardNotebook {card} /></footer>
 						</div>
 						<div class="face back" inert={!turned} aria-live="polite">
 							<div class="asked"><Answer text={card.front} /></div>
@@ -124,7 +131,7 @@
 				<button class="big" title="Show answer (Space)" onclick={turn}>Show answer</button>
 			{/if}
 		</div>
-	{:else if session.loaded}
+	{:else}
 		<div class="end">
 			{#if session.answers > 0}
 				<h2>That’s all for today</h2>
@@ -137,7 +144,7 @@
 				<h2>Nothing is due</h2>
 				<p>New cards and cards you are about to forget show up here.</p>
 			{/if}
-			<button class="big" onclick={onclose}>Back to notes</button>
+			<button class="big" onclick={onclose}>Done</button>
 		</div>
 	{/if}
 </Stage>
@@ -157,6 +164,11 @@
 		height: min(400px, 100%);
 		transform-style: preserve-3d;
 		animation: deal 220ms var(--ease);
+	}
+	/* The first one is there when studying begins. */
+	.card.first,
+	.card.first > .face {
+		animation: none;
 	}
 	@keyframes deal {
 		from {
@@ -180,6 +192,12 @@
 		backface-visibility: hidden;
 		/* On the faces, as a see-through card would lose its depth and show both. */
 		animation: fade-in 160ms;
+	}
+	.front {
+		cursor: pointer;
+	}
+	.front footer {
+		margin: 8px -12px 0;
 	}
 	.back {
 		rotate: x 180deg;
@@ -217,8 +235,9 @@
 	}
 	.from {
 		max-width: 60%;
+		min-height: var(--press-inner);
 		margin-right: auto;
-		padding: 5px 9px;
+		padding: 0 9px;
 		overflow: hidden;
 		border-radius: 7px;
 		color: var(--ink-soft);
@@ -274,6 +293,9 @@
 		background: var(--accent);
 		box-shadow: none;
 		color: var(--on-accent);
+	}
+	.rate.good:hover {
+		background: var(--accent-over);
 	}
 	.rate.good small {
 		color: inherit;

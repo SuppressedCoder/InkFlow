@@ -137,9 +137,14 @@ export class Scene implements TileSource {
 		return this.entries.size;
 	}
 
-	/** Images, PDF pages, questions, and text that touch `area`, bottom one first. */
-	placedIn(area: Rect): { id: string; object: Placed; box: Rect }[] {
-		return this.search(this.placedTree, area)
+	/** Images, PDF pages, questions, and text that touch `area`, or are among `others`. The bottom one is first. */
+	placedIn(area: Rect, others: Iterable<string> = []): { id: string; object: Placed; box: Rect }[] {
+		const found = new Set(this.search(this.placedTree, area));
+		for (const id of others) {
+			const entry = this.entries.get(id);
+			if (entry && entry.object.t !== 'ink') found.add(entry);
+		}
+		return [...found]
 			.map((e) => ({ id: e.id, object: e.object as Placed, box: boxOf(e) }))
 			.sort((a, b) => a.object.z - b.object.z);
 	}
@@ -156,6 +161,16 @@ export class Scene implements TileSource {
 
 	isEmpty(area: Rect): boolean {
 		return !this.search(this.inkTree, area).some((e) => !this.hidden.has(e.id));
+	}
+
+	/** How far down the things in an area reach, or null if it is empty. PDF pages and questions only count with `sheets`. */
+	lowestIn(area: Rect, sheets: boolean, except?: string): number | null {
+		const ink = this.search(this.inkTree, area).filter((e) => !this.hidden.has(e.id));
+		const placed = this.search(this.placedTree, area).filter((e) => sheets || !isSheet(e.object));
+		return [...ink, ...placed].reduce<number | null>(
+			(lowest, e) => (e.id === except ? lowest : Math.max(lowest ?? -Infinity, e.maxY)),
+			null
+		);
 	}
 
 	paint(context: Context2D, area: Rect): void {

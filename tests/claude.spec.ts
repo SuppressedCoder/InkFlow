@@ -56,6 +56,8 @@ test('answers cite the page, render math, and can go onto it', async ({ app, cla
 		'aria-label',
 		'\\Psi = \\Psi_s'
 	);
+	// It is selected there to be moved, but the next question is about the page.
+	await expect(page.getByLabel('Question')).toHaveAttribute('placeholder', 'Ask about this page');
 
 	await app.saved();
 	await app.open();

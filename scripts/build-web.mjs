@@ -16,8 +16,8 @@ const html = readFileSync(page, 'utf8').replace(
 		<link rel="manifest" href="/manifest.webmanifest" />
 		<link rel="apple-touch-icon" href="/icons/apple-180.png" />
 		<meta name="description" content="A study notebook for ink, PDFs, and notes" />
-		<meta name="theme-color" content="#faf8f5" media="(prefers-color-scheme: light)" />
-		<meta name="theme-color" content="#14171e" media="(prefers-color-scheme: dark)" />`
+		<meta name="theme-color" content="#e9ecf3" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#1d222d" media="(prefers-color-scheme: dark)" />`
 );
 writeFileSync(page, html);
 

@@ -18,14 +18,18 @@ test('the toolbar is dragged anywhere, stays on the page, and is there next time
 	const { page } = app;
 	const home = await boxOf(app);
 	expect(home).toMatchObject({ x: 0, y: 0, width: 1280 });
+	const page1 = await app.view();
+	expect(page1.y).toBe(home.height);
 	const [x, y] = await grip(app);
-	await app.drag([[x, y], [x + 200, y + 300]]);
+	await app.drag([[x, y], [x - 100, y + 300]]);
 	// The handle stays under the pointer, on a toolbar that is no wider than its tools.
 	const [nowX, nowY] = await grip(app);
-	expect(nowX).toBeCloseTo(x + 200, 0);
+	expect(nowX).toBeCloseTo(x - 100, 0);
 	expect(nowY).toBeCloseTo(y + 300, 0);
 	const moved = await boxOf(app);
-	expect(moved.width).toBeLessThan(800);
+	expect(moved.width).toBeLessThan(900);
+	// The page has the room it left.
+	expect(await app.view()).toMatchObject({ y: 0, height: 800 });
 
 	await app.saved();
 	await app.open();
@@ -36,7 +40,7 @@ test('the toolbar is dragged anywhere, stays on the page, and is there next time
 	await app.drag([await grip(app), [1270, 795]]);
 	await page.setViewportSize({ width: 800, height: 600 });
 	const corner = await boxOf(app);
-	expect(corner.x + corner.width).toBeCloseTo(800 - 8, 0);
+	expect(corner.x + corner.width).toBeCloseTo((await app.view()).width - 8, 0);
 	expect(corner.y + corner.height).toBeCloseTo(600 - 16, 0);
 	await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -50,7 +54,7 @@ test('the toolbar is dragged anywhere, stays on the page, and is there next time
 	expect(await boxOf(app)).toEqual(home);
 });
 
-test('at the top, the toolbar leaves the buttons there free and opens downwards', async ({ app }) => {
+test('above the page, every button is free and menus open downwards', async ({ app }) => {
 	const { page } = app;
 	for (const name of ['Show the sidebar', 'Ask Claude', 'Flashcards', 'Quizzes', 'Practice']) {
 		await page.getByRole('button', { name, exact: true }).click({ trial: true });
@@ -69,7 +73,7 @@ test('moving the toolbar keeps the text being typed open', async ({ app }) => {
 	await page.mouse.click(300, 300);
 	await page.keyboard.type('Half a ');
 	const [x, y] = await grip(app);
-	await app.drag([[x, y], [x, y + 200]]);
+	await app.drag([[x, y], [x, y + 500]]);
 	await page.keyboard.type('sentence');
 	await expect(page.locator('.box.editing')).toHaveText('Half a sentence');
 });
@@ -78,7 +82,7 @@ test('arrow keys move the toolbar from its handle', async ({ app }) => {
 	await app.page.getByLabel('Move the toolbar').focus();
 	await app.page.keyboard.press('ArrowDown');
 	const home = await boxOf(app);
-	expect(home.y).toBeGreaterThan(60);
+	expect(home.y).toBeGreaterThan(8);
 	await app.page.keyboard.press('ArrowDown');
 	await app.page.keyboard.press('ArrowRight');
 	const moved = await boxOf(app);
@@ -87,11 +91,10 @@ test('arrow keys move the toolbar from its handle', async ({ app }) => {
 });
 
 test('a pen drags the toolbar without drawing', async ({ app }) => {
-	const home = await boxOf(app);
 	await app.page.getByLabel('Pen 1').click();
 	const [x, y] = await grip(app);
 	await app.pen([[x, y], [x, y + 100], [x, y + 200]]);
-	expect((await boxOf(app)).y).toBeCloseTo(home.y + 200, 0);
+	expect((await grip(app))[1]).toBeCloseTo(y + 200, 0);
 	await expect(app.page.getByLabel('Undo')).toBeDisabled();
 });
 
@@ -186,7 +189,7 @@ test('no bar moves when a window opens, and the window covers neither', async ({
 			const box = (await open.boundingBox())!;
 			for (const bar of await places()) {
 				const apart = box.y >= bar!.y + bar!.height || box.y + box.height <= bar!.y ||
-					box.x >= bar!.x + bar!.width;
+					box.x >= bar!.x + bar!.width || box.x + box.width <= bar!.x;
 				expect(apart, `${name} at ${width}, ${x}, ${y}`).toBe(true);
 			}
 		}
@@ -200,15 +203,82 @@ test('no bar moves when a window opens, and the window covers neither', async ({
 	await lookAt(912, 1368, 0.5, 0);
 });
 
-test('the page moves down with a toolbar that takes a second row', async ({ app }) => {
+test('the tools stay in one row above the page, whatever the width, and what does not fit is in a list', async ({ app }) => {
 	const { page } = app;
-	const title = async () => (await page.getByLabel('Page title').boundingBox())!.y;
-	await app.pen([[300, 400], [400, 400]]);
-	await expect.poll(async () => (await boxOf(app)).height).toBeGreaterThan(50);
-	const before = await title();
+	await app.call('setting_set', { key: 'ink.penSeen', value: true });
+	await app.open();
 	await page.getByLabel('Show the sidebar').click();
-	await expect.poll(async () => (await boxOf(app)).height).toBeGreaterThan(50);
-	await expect.poll(title).toBeCloseTo(before + 56, 0);
-	await page.getByLabel('Hide the sidebar').click();
-	await expect.poll(title).toBeCloseTo(before, 0);
+	for (const width of [1440, 1280, 1100, 960, 912, 860]) {
+		await page.setViewportSize({ width, height: 800 });
+		const { y, height } = await boxOf(app);
+		expect([y, height], `${width}`).toEqual([0, 52]);
+		const inside = await bar(app).evaluate((bar) => {
+			const { left, right } = bar.getBoundingClientRect();
+			const edges = [...bar.querySelectorAll('button')].filter((b) => !b.closest('.pens')).map((b) => b.getBoundingClientRect());
+			edges.sort((a, b) => a.left - b.left);
+			return (
+				edges[0]!.left >= left && edges.at(-1)!.right <= right &&
+				edges.every((edge, i) => i === 0 || edge.left >= edges[i - 1]!.right - 0.5)
+			);
+		});
+		expect(inside, `${width}`).toBe(true);
+		for (const pen of ['Pen 1', 'Highlighter 5']) {
+			await expect(page.getByLabel(pen), `${width}`).toBeInViewport({ ratio: 0.6 });
+		}
+	}
+	// With little room, the tools used least are behind the dots.
+	await expect(page.getByLabel('Add a table')).toHaveCount(0);
+	await page.getByRole('button', { name: 'More tools' }).click();
+	await page.getByRole('button', { name: 'Curve' }).click();
+	await expect(page.getByRole('button', { name: 'More tools' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the tools are in the middle of the page', async ({ app }) => {
+	const { page } = app;
+	const middle = async () => {
+		const tools = (await page.getByLabel('Move the toolbar').boundingBox())!;
+		const last = (await page.getByLabel('Add images or PDFs').boundingBox())!;
+		const view = await app.view();
+		return (tools.x + last.x + last.width) / 2 - (view.x + view.width / 2);
+	};
+	expect(Math.abs(await middle())).toBeLessThan(4);
+	await page.getByLabel('Show the sidebar').click();
+	expect(Math.abs(await middle())).toBeLessThan(4);
+});
+
+test('the page keeps its place on the screen when the toolbar is dragged off and put back', async ({ app }) => {
+	const { page } = app;
+	await page.mouse.move(600, 500);
+	await page.mouse.wheel(0, 300);
+	const title = async () => (await page.getByLabel('Page title').boundingBox())!.y;
+	const before = await title();
+	const [x, y] = await grip(app);
+	await app.drag([[x, y], [x - 100, 600]]);
+	expect((await app.view()).y).toBe(0);
+	expect(await title()).toBeCloseTo(before, 0);
+	await page.getByLabel('Move the toolbar').dblclick();
+	expect((await app.view()).y).toBe(52);
+	expect(await title()).toBeCloseTo(before, 0);
+	// At the top of a page, the title is not left behind the tools.
+	await app.drag([await grip(app), [x - 100, 600]]);
+	await page.keyboard.press('Home');
+	await page.getByLabel('Move the toolbar').dblclick();
+	expect(await title()).toBeGreaterThan(70);
+});
+
+test('what was typed in a window is still there after a look at another one, and Escape closes it', async ({ app }) => {
+	const { page } = app;
+	const tab = (name: string) => page.getByRole('toolbar', { name: 'Study this page' }).getByRole('button', { name });
+	await tab('Practice').click();
+	const wish = page.getByLabel('What about?');
+	await wish.fill('Related rates with a cone');
+	await tab('Quizzes').click();
+	await expect(wish).toBeHidden();
+	await expect(tab('Quizzes')).toHaveAttribute('aria-expanded', 'true');
+	await tab('Practice').click();
+	await expect(wish).toHaveValue('Related rates with a cone');
+	await wish.press('Escape');
+	await expect(page.getByRole('complementary')).toHaveCount(0);
+	await tab('Practice').click();
+	await expect(wish).toHaveValue('Related rates with a cone');
 });

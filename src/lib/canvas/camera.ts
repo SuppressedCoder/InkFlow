@@ -22,6 +22,10 @@ export function viewRect(camera: Camera, width: number, height: number): Rect {
 	return { x: camera.x, y: camera.y, w: width / camera.z, h: height / camera.z };
 }
 
+/** Whether two views look the same, give or take a rounding. */
+export const isSameView = (a: Camera, b: Camera): boolean =>
+	Math.abs(a.z / b.z - 1) < 0.001 && Math.hypot(a.x - b.x, a.y - b.y) * a.z < 0.5;
+
 /** Where a click with the Zoom tool stops. */
 const ZOOM_STOPS = [0.1, 0.125, 0.17, 0.25, 0.33, 0.5, 0.67, 1, 1.5, 2, 3, 4, 6, 8];
 
@@ -42,4 +46,17 @@ export function zoomAt(camera: Camera, at: Point, zoom: number): Camera {
 
 export function pan(camera: Camera, dx: number, dy: number): Camera {
 	return { ...camera, x: camera.x - dx / camera.z, y: camera.y - dy / camera.z };
+}
+
+/**
+ * A view on the way from one to another, where `t` goes from 0 to 1. While the zoom changes, one
+ * point of the page keeps its place, as if someone pinched there.
+ */
+export function between(from: Camera, to: Camera, t: number): Camera {
+	if (t >= 1) return to;
+	const z = from.z * (to.z / from.z) ** t;
+	const grown = 1 / from.z - 1 / to.z;
+	// How much of the way is done. Without zooming, every part of it takes the same time.
+	const done = Math.abs(to.z / from.z - 1) < 0.001 ? t : (1 / from.z - 1 / z) / grown;
+	return { x: from.x + (to.x - from.x) * done, y: from.y + (to.y - from.y) * done, z };
 }

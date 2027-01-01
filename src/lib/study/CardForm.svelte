@@ -107,7 +107,7 @@
 		gap: 4px;
 	}
 	button {
-		height: 32px;
+		height: var(--press);
 		padding: 0 13px;
 		border-radius: 8px;
 	}
@@ -115,6 +115,9 @@
 		background: var(--accent);
 		color: var(--on-accent);
 		font-weight: 550;
+	}
+	.save:hover:not(:disabled) {
+		background: var(--accent-over);
 	}
 	.save:disabled {
 		opacity: 0.45;

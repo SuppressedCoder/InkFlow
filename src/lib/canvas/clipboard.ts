@@ -1,5 +1,5 @@
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap';
-import { textSchema } from '#lib/editor/schema.ts';
+import { textHtml, textSchema } from '#lib/editor/schema.ts';
 import { union, type Point, type Rect } from './geometry.ts';
 import { plainText, type PageDoc, type PageObject, type TextObject } from './page-doc.ts';
 import type { Scene } from './scene.ts';
@@ -49,7 +49,10 @@ export function toClipboard(scene: Scene, ids: Iterable<string>): { html: string
 	element.setAttribute(MARK, json);
 	const box = union(list.map((id) => scene.bounds(id)).filter((b) => !!b));
 	if (box) element.setAttribute(BOX, JSON.stringify(box));
-	element.textContent = text;
+	for (const id of list) {
+		const object = scene.get(id);
+		if (object?.t === 'text') element.append(textHtml(object.body));
+	}
 	return { html: element.outerHTML, text };
 }
 

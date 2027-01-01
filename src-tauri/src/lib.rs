@@ -1,14 +1,16 @@
 mod ai;
 mod claude_app;
+mod handwriting;
 mod sync;
 mod update;
 
 use std::sync::Arc;
 
-use inkflow_core::{assets, backup, Core, Error, Request};
+use inkflow_core::{assets, backup, settings, Core, Error, Request};
 use tauri::http::{header, Response, StatusCode};
 use tauri::ipc::{InvokeBody, Request as IpcRequest};
-use tauri::{Manager, State};
+use tauri::window::Color;
+use tauri::{Manager, State, Theme};
 
 type SharedCore = Arc<Core>;
 
@@ -136,6 +138,22 @@ fn serve_asset(
     response.unwrap_or_default()
 }
 
+/// The color of a page in the theme that will be shown, as in `src/app.css`. Until the window has
+/// loaded, it is all there is to see, and the other theme would flash.
+fn page_color(core: &Core, system: Theme) -> Color {
+    let choice = settings::get(&core.conn(), "theme").ok().flatten();
+    let dark = match choice.as_ref().and_then(|theme| theme.as_str()) {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => system == Theme::Dark,
+    };
+    if dark {
+        Color(0x14, 0x17, 0x1e, 0xff)
+    } else {
+        Color(0xfd, 0xfc, 0xfa, 0xff)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
@@ -152,6 +170,10 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             let core = Arc::new(Core::open(root)?);
+            if let Some(window) = app.get_webview_window("main") {
+                let system = window.theme().unwrap_or(Theme::Light);
+                let _ = window.set_background_color(Some(page_color(&core, system)));
+            }
             app.manage(core.clone());
             app.manage(ai::start(core.clone()));
             app.manage(sync::start(core.clone()));
@@ -178,12 +200,15 @@ pub fn run() {
             ai::ai_make_cards,
             ai::ai_make_quiz,
             ai::ai_read_math,
+            ai::ai_read_text,
             ai::ai_make_practice,
             ai::ai_check_work,
             ai::ai_tidy_work,
             ai::ai_has_key,
             ai::ai_set_key,
             claude_app::connect_claude_app,
+            handwriting::handwriting_on,
+            handwriting::handwriting_read,
             sync::sync_status,
             sync::sync_watch,
             sync::sync_send_mail,

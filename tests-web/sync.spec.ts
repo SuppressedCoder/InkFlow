@@ -38,7 +38,9 @@ async function openSettings(page: Page, hasTouch: boolean) {
 	const button = page.getByRole('button', { name: 'Settings', exact: true });
 	if (!(await button.isVisible())) await press(page.getByLabel('Show the sidebar'), hasTouch);
 	await press(button, hasTouch);
-	return page.getByRole('dialog', { name: 'Settings' });
+	const settings = page.getByRole('dialog', { name: 'Settings' });
+	await press(settings.getByRole('tab', { name: 'Sync' }), hasTouch);
+	return settings;
 }
 
 async function askForMail(page: Page, hasTouch: boolean) {

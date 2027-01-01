@@ -1,4 +1,4 @@
-import { expect, test } from './app.ts';
+import { contrast, expect, test } from './app.ts';
 import { PNG } from './files.ts';
 
 test('a picture is cropped, keeps its crop, and can be uncropped', async ({ app }) => {
@@ -37,8 +37,15 @@ test('a picture is cropped, keeps its crop, and can be uncropped', async ({ app 
 	await pull('bottom', 0, -60);
 	await page.keyboard.press('Escape');
 	await expect.poll(at).toEqual(cropped);
+	// So does Undo, which would otherwise take back something behind it.
+	await page.keyboard.press('Enter');
+	await pull('bottom', 0, -60);
+	await page.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(grip('top')).toHaveCount(0);
+	await expect.poll(at).toEqual(cropped);
 	await page.keyboard.press('Enter');
 	await page.getByRole('button', { name: 'Reset' }).click();
+	expect(await contrast(page.getByRole('button', { name: 'Done' }))).toBeGreaterThan(4.5);
 	// A press beside the picture is as good as Done.
 	await page.mouse.click(x - 60, y - 60);
 	await expect(grip('top')).toHaveCount(0);

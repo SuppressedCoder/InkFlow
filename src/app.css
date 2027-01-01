@@ -1,26 +1,40 @@
+/*
+ * The page is warm paper in a cool frame. Everything around the page has the color of the frame,
+ * and what is open or in hand is as light as the page.
+ */
 :root {
 	color-scheme: light;
-	--paper: #faf8f5;
+	--paper: #fdfcfa;
+	--frame: #e9ecf3;
 	/* Around sheets of paper. */
-	--desk: #e8e4dd;
-	--rail: #f1eeea;
+	--desk: #dde1ea;
 	--raised: #ffffff;
 	--ink: #1c2230;
-	--ink-soft: #5b6272;
-	--ink-faint: #868c9a;
-	--line: #dedad3;
+	--ink-soft: #535a6b;
+	--ink-faint: #6b7283;
+	--line: #d3d8e4;
 	--hover: rgb(28 34 48 / 0.06);
 	--pressed: rgb(28 34 48 / 0.11);
 	--accent: #2459e0;
 	--accent-soft: rgb(36 89 224 / 0.12);
 	--on-accent: #ffffff;
+	/* What a button in the accent color turns under the pen. */
+	--accent-over: color-mix(in srgb, var(--accent) 86%, var(--ink));
 	--danger: #b3261e;
 	--right: #237a37;
 	--grid: rgb(28 34 48 / 0.13);
 	--shadow: 0 1px 2px rgb(28 34 48 / 0.1), 0 6px 20px rgb(28 34 48 / 0.12);
+	/* How tall something to press is in a window, alone and inside of something else. */
+	--press: 32px;
+	--press-inner: 28px;
 	--ease: cubic-bezier(0.2, 0, 0, 1);
+	/* For what leaves. */
+	--ease-away: cubic-bezier(0.4, 0, 1, 1);
 	--font: 'Inter Variable', system-ui, sans-serif;
 	--mono: ui-monospace, 'Cascadia Code', 'SF Mono', monospace;
+
+	/* The arrow of a list, in the color of soft ink. */
+	--chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23535a6b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
 	--tab-blue: #4a78e0;
 	--tab-teal: #2f9a98;
@@ -36,25 +50,33 @@
 	--tab-slate: #6f7789;
 }
 
+:root[data-large] {
+	--press: 40px;
+	--press-inner: 36px;
+}
+
 :root[data-theme='dark'] {
 	color-scheme: dark;
 	--paper: #14171e;
-	--desk: #0b0d11;
-	--rail: #1a1e27;
-	--raised: #232834;
+	--frame: #1d222d;
+	--desk: #0c0e13;
+	--raised: #262b38;
 	--ink: #eceae6;
 	--ink-soft: #a6abb8;
-	--ink-faint: #7a8091;
-	--line: #2f3542;
+	--ink-faint: #8c92a3;
+	/* See-through, as one color would be lost on raised things or too strong on the paper. */
+	--line: rgb(222 228 245 / 0.13);
 	--hover: rgb(236 234 230 / 0.07);
 	--pressed: rgb(236 234 230 / 0.13);
 	--accent: #7ea2ff;
-	--accent-soft: rgb(126 162 255 / 0.18);
+	--accent-soft: rgb(126 162 255 / 0.16);
 	--on-accent: #10131a;
 	--danger: #ff8a80;
 	--right: #7bc484;
 	--grid: rgb(236 234 230 / 0.12);
 	--shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.4);
+
+	--chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a6abb8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
 	--tab-blue: #7ea2ff;
 	--tab-teal: #55c0bc;
@@ -109,6 +131,13 @@ textarea {
 	color: inherit;
 }
 
+/* One arrow for all of them, and not right at the edge. */
+select {
+	padding: 0 30px 0 10px;
+	background: var(--chevron) right 9px center / 14px no-repeat;
+	appearance: none;
+}
+
 button {
 	border: 0;
 	background: none;
@@ -133,6 +162,28 @@ textarea {
 	select,
 	textarea {
 		font-size: max(16px, 1em);
+	}
+}
+
+/*
+ * Slim scrollbars without arrows, for a mouse or a pen. Phones show none. A Surface without its
+ * keyboard is used with fingers first, but still would get the wide ones of Windows.
+ */
+@media (any-hover: hover) {
+	::-webkit-scrollbar {
+		width: 12px;
+		height: 12px;
+	}
+	::-webkit-scrollbar-thumb {
+		border: 3px solid transparent;
+		border-radius: 6px;
+		background: color-mix(in srgb, var(--ink) 24%, transparent) padding-box;
+	}
+	::-webkit-scrollbar-thumb:hover {
+		background-color: color-mix(in srgb, var(--ink) 42%, transparent);
+	}
+	::-webkit-scrollbar-corner {
+		background: none;
 	}
 }
 
@@ -167,6 +218,16 @@ textarea {
 	scale: 0.95;
 }
 
+/* For `fadeOver`. What has a name before and after moves from one place to the other. */
+::view-transition-group(*) {
+	animation-duration: 300ms;
+	animation-timing-function: var(--ease);
+}
+::view-transition-old(*),
+::view-transition-new(*) {
+	animation-duration: 160ms;
+}
+
 dialog {
 	position: fixed;
 	z-index: 45;
@@ -176,8 +237,8 @@ dialog {
 	scale: 0.98;
 	pointer-events: none;
 	transition:
-		opacity 140ms ease-in,
-		scale 140ms ease-in,
+		opacity 140ms var(--ease-away),
+		scale 140ms var(--ease-away),
 		display 140ms allow-discrete,
 		overlay 140ms allow-discrete;
 }

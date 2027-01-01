@@ -12,8 +12,9 @@ test('two devices show the same notes, also while both have them open', async ({
 	const other = await browser.newContext();
 	const tablet = await launch(await other.newPage(), options);
 
-	const signIn = async ({ page }: typeof laptop.app) => {
-		await page.keyboard.press('Control+,');
+	const signIn = async (app: typeof laptop.app) => {
+		const { page } = app;
+		await app.settings('Sync');
 		const settings = page.getByRole('dialog', { name: 'Settings' });
 		await settings.getByLabel('Email').fill('student@example.com');
 		await settings.getByRole('button', { name: 'Email me a link' }).click();

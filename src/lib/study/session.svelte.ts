@@ -9,13 +9,25 @@ export interface Scope {
 	notebook_id?: string;
 }
 
+/** The card to ask next. Those being learned come back on time, and early when only they are left. */
+export function nextOf(queue: readonly Card[], now = Date.now()): Card | null {
+	const learning = queue
+		.filter((c) => c.state === 1 || c.state === 3)
+		.sort((a, b) => a.due - b.due);
+	return (
+		learning.find((c) => c.due <= now) ??
+		queue.find((c) => c.state === 0 || c.state === 2) ??
+		learning[0] ??
+		null
+	);
+}
+
 /** One sitting with the cards that are due. */
 export class Session {
 	private queue = $state.raw<Card[]>([]);
 	/** The card on the table, or null once nothing is left. */
 	card = $state.raw<Card | null>(null);
 	turned = $state(false);
-	loaded = $state(false);
 	/** Cards that are done for today. */
 	done = $state(0);
 	/** Every rating given, newest last. */
@@ -30,24 +42,16 @@ export class Session {
 		this.given.filter((g) => g.rating > 1).length / Math.max(1, this.given.length)
 	);
 
-	async start(scope: Scope): Promise<void> {
-		this.queue = await call('card_due', { until: dayEnd(), ...scope });
-		this.loaded = true;
+	private constructor(due: Card[]) {
+		this.queue = due;
 		this.advance();
 	}
+	static async start(scope: Scope): Promise<Session> {
+		return new Session(await call('card_due', { until: dayEnd(), ...scope }));
+	}
 
-	/** Cards being learned come back on time. When only they are left, they come early. */
 	private advance(): void {
-		const now = Date.now();
-		const learning = this.queue
-			.filter((c) => c.state === 1 || c.state === 3)
-			.sort((a, b) => a.due - b.due);
-		const next =
-			learning.find((c) => c.due <= now) ??
-			this.queue.find((c) => c.state === 0 || c.state === 2) ??
-			learning[0] ??
-			null;
-		this.show(next);
+		this.show(nextOf(this.queue));
 	}
 
 	private show(card: Card | null): void {

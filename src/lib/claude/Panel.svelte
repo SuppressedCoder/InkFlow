@@ -11,7 +11,7 @@
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { importFiles } from '#lib/import-files.ts';
 	import { hasClaudeKey, type ChatMessage, type Page } from '#lib/ipc.ts';
-	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
+	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import { fadeIn } from '#lib/ui/motion.ts';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import Answer from './Answer.svelte';
@@ -25,8 +25,15 @@
 	let {
 		page,
 		controller,
-		side = $bindable()
-	}: { page: Page; controller: PageController | null; side: Side | null } = $props();
+		open,
+		onclose
+	}: {
+		page: Page;
+		controller: PageController | null;
+		/** Whether it can be seen. It is kept, with what was typed, while another window is open. */
+		open: boolean;
+		onclose: () => void;
+	} = $props();
 
 	const STARTERS = [
 		{ icon: Lines, text: 'Summarize this page' },
@@ -51,7 +58,7 @@
 	void checkKey();
 
 	$effect(() => {
-		if (ready) field?.focus();
+		if (ready && open) field?.focus();
 	});
 
 	// Follow the answer as it grows, unless the person has scrolled up to read.
@@ -62,19 +69,26 @@
 		if (following && list) list.scrollTop = list.scrollHeight;
 	});
 
-	const selected = $derived(controller?.selection.size ?? 0);
-
-	function send(question = chat.draft) {
+	/** What an answer put on the page. It is selected there to be moved, not to ask about it. */
+	let added = $state.raw<ReadonlySet<string>>();
+	async function put(add: (on: PageController) => unknown) {
 		if (!controller) return;
+		const before = controller.selection;
+		await add(controller);
+		if (controller.selection !== before) added = controller.selection;
+	}
+	const selected = $derived(controller && controller.selection !== added ? controller.selection.size : 0);
+
+	function send(question = chat.draft, tier?: 'best') {
+		if (!controller) return;
+		if (!selected) controller.select([]);
 		following = true;
-		void chat.ask(question, page.title || 'Untitled page', controller);
+		void chat.ask(question, page.title || 'Untitled page', controller, tier);
 	}
 
 	function askBest(index: number) {
 		const question = chat.messages.slice(0, index).findLast((m) => m.role === 'user');
-		if (!controller || !question) return;
-		following = true;
-		void chat.ask(question.content, page.title || 'Untitled page', controller, 'best');
+		if (question) send(question.content, 'best');
 	}
 
 	/** The object an answer points to, by the start of its id. */
@@ -91,21 +105,19 @@
 	}
 	function show(short: string) {
 		const id = find(short);
-		if (id) controller?.reveal(id, true);
+		if (id) controller?.reveal(id, { mark: true });
 	}
 
 	function addDiagram(svg: string) {
-		if (!controller) return;
-		attempt(
-			importFiles([new File([svg], 'Diagram.svg', { type: 'image/svg+xml' })], controller)
-		);
+		const file = new File([svg], 'Diagram.svg', { type: 'image/svg+xml' });
+		attempt(put((on) => importFiles([file], on)));
 	}
 
 	function addText(message: ChatMessage) {
 		const html = renderAnswer(message.content, cite, true)
 			.map((part) => (part.kind === 'html' ? part.html : ''))
 			.join('');
-		controller?.insertHtml(html);
+		attempt(put((on) => on.insertHtml(html)));
 	}
 
 	async function copy(message: ChatMessage) {
@@ -114,7 +126,7 @@
 	}
 </script>
 
-<SidePanel bind:side>
+<SidePanel name="claude" {onclose}>
 	{#snippet actions()}
 		{#if claudeApp.connected}
 			<button
@@ -283,7 +295,8 @@
 		font-size: 12px;
 	}
 	footer button {
-		padding: 3px 7px;
+		min-height: var(--press-inner);
+		padding: 0 7px;
 		border-radius: 6px;
 		color: var(--ink-soft);
 	}
@@ -312,7 +325,7 @@
 		display: flex;
 		align-items: center;
 		gap: 11px;
-		min-height: 36px;
+		min-height: calc(var(--press) + 4px);
 		padding: 0 8px;
 		border-radius: 9px;
 		text-align: left;
@@ -323,11 +336,6 @@
 	}
 	.starters button:hover {
 		background: var(--hover);
-	}
-	:global(:where([data-large])) {
-		.starters button {
-			min-height: 44px;
-		}
 	}
 	.problem {
 		display: grid;
@@ -365,15 +373,15 @@
 	.about button {
 		display: grid;
 		place-items: center;
-		width: 18px;
-		height: 18px;
+		width: calc(var(--press-inner) - 8px);
+		height: calc(var(--press-inner) - 8px);
 	}
 	textarea {
 		display: block;
 		width: 100%;
-		min-height: 44px;
+		min-height: calc(var(--press) + 12px);
 		max-height: 200px;
-		padding: 11px 48px 11px 13px;
+		padding: calc(var(--press) / 2 - 5px) calc(var(--press) + 16px) calc(var(--press) / 2 - 5px) 13px;
 		border: 0;
 		outline: none;
 		background: none;
@@ -385,15 +393,18 @@
 	}
 	.send {
 		position: absolute;
-		right: 7px;
-		bottom: 7px;
+		right: 6px;
+		bottom: 6px;
 		display: grid;
 		place-items: center;
-		width: 30px;
-		height: 30px;
+		width: var(--press);
+		height: var(--press);
 		border-radius: 9px;
 		background: var(--accent);
 		color: var(--on-accent);
+	}
+	.send:hover:not(:disabled) {
+		background: var(--accent-over);
 	}
 	.send:disabled {
 		opacity: 0.35;

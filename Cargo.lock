@@ -2143,6 +2143,7 @@ version = "0.1.0"
 dependencies = [
  "inkflow-ai",
  "inkflow-core",
+ "inkflow-handwriting",
  "inkflow-mcp",
  "inkflow-sync",
  "keyring",
@@ -2185,6 +2186,15 @@ dependencies = [
  "uuid",
  "web-time",
  "yrs",
+]
+
+[[package]]
+name = "inkflow-handwriting"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-collections",
+ "windows-numerics",
 ]
 
 [[package]]

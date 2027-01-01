@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
+	import { placeBar } from './bar.ts';
 	import { toScreen } from './camera.ts';
 	import type { PageController } from './controller.svelte.ts';
 	import { dragCrop, type Grip } from './crop.ts';
@@ -31,14 +32,10 @@
 	const keep = $derived(onScreen(cropping.keep));
 
 	let barWidth = $state(0);
-	const bar = $derived.by(() => {
-		const left = keep.x + keep.w / 2 - barWidth / 2;
-		const top = keep.y > 64 ? keep.y - 54 : keep.y + keep.h + 16;
-		return {
-			left: Math.max(8, Math.min(controller.clear - barWidth - 8, left)),
-			top: Math.max(8, Math.min(controller.height - 110, top))
-		};
-	});
+	let barHeight = $state(0);
+	const bar = $derived(
+		placeBar(controller, keep, { w: barWidth, h: barHeight }, { above: 16, below: 16, centered: true })
+	);
 
 	let drag: { pointer: number; grip: Grip; x: number; y: number; keep: Rect } | null = null;
 
@@ -78,8 +75,9 @@
 		class="bar"
 		role="toolbar"
 		aria-label="Crop"
-		bind:clientWidth={barWidth}
-		style="left:{bar.left}px;top:{bar.top}px"
+		bind:offsetWidth={barWidth}
+		bind:offsetHeight={barHeight}
+		style="left:{bar.x}px;top:{bar.y}px"
 	>
 		<button title="Show all of the picture again" onclick={() => controller.setCrop(cropping.full)}>
 			Reset
@@ -164,5 +162,8 @@
 		background: var(--accent);
 		color: var(--on-accent);
 		font-weight: 550;
+	}
+	.bar .done:hover {
+		background: var(--accent-over);
 	}
 </style>

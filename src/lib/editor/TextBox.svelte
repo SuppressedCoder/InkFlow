@@ -1,7 +1,12 @@
+<script module lang="ts">
+	/** Keys that move the caret without changing anything. */
+	const MOVES = /^(Arrow|Home|End|Page|Tab)/;
+</script>
+
 <script lang="ts">
 	import { Editor } from '@tiptap/core';
 	import Collaboration from '@tiptap/extension-collaboration';
-	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import { NARROWEST, type PageController } from '#lib/canvas/controller.svelte.ts';
 	import { shifted, STILL, type Shift } from '#lib/canvas/shift.ts';
 	import type { TextObject } from '#lib/canvas/page-doc.ts';
 	import { openLink } from '#lib/open-link.ts';
@@ -20,11 +25,14 @@
 	}: { id: string; object: TextObject; controller: PageController; shift: Shift | null } = $props();
 
 	const editing = $derived(controller.editing === id);
+	/** Its width, or null as long as it goes by its lines. It gets one when its own corner is pulled. */
+	const wide = $derived(
+		object.w ?? (shift && shift.sx !== 1 && controller.oneText ? (controller.scene.bounds(id)?.w ?? null) : null)
+	);
 	const style = $derived.by(() => {
 		const s = shift ?? STILL;
 		const { x, y } = shifted(s, object);
-		const base = object.w ?? (s.sx === 1 ? null : (controller.scene.bounds(id)?.w ?? null));
-		const width = base === null ? '' : `width:${Math.max(60, base * s.sx)}px;`;
+		const width = wide === null ? '' : `width:${Math.max(NARROWEST, wide * s.sx)}px;`;
 		return `${width}transform:translate(${x}px,${y}px)`;
 	});
 
@@ -89,7 +97,10 @@
 		editor.commands.focus(at ? at.pos : start, { scrollIntoView: false });
 		// Tiptap waits a frame before it takes the keyboard, and the first key would be lost.
 		editor.view.focus();
-		const fresh = editor.isEmpty;
+		// A table is worth keeping before anything is written in it.
+		const empty = () => editor.isEmpty && !hasTable(body);
+		// Text that is empty was made just now.
+		const close = untrack(() => page.followText(id, empty()));
 		// The editor also reports changes while its box is taken down, when state can't be set.
 		const watchTable = () =>
 			queueMicrotask(() => {
@@ -103,23 +114,22 @@
 		editor.on('transaction', watchTable);
 		const follow = () => requestAnimationFrame(() => controller.showCaret());
 		editor.on('update', follow);
+		// A press marks what is in sight already, so only keys can take the caret out of it.
+		editor.view.dom.addEventListener('keydown', (e) => MOVES.test(e.key) && follow());
+		editor.view.dom.addEventListener('pointerdown', (e) => controller.followMarking(e));
 		return () => {
 			// The finished text may have taken over already.
 			if (layOut === own) layOut = () => {};
 			finishEquations(editor.view);
-			// A table is worth keeping before anything is written in it.
-			const empty = editor.isEmpty && !hasTable(body);
+			const nothing = empty();
 			watchTable();
 			queueMicrotask(() => {
 				if (controller.textEditor === editor) controller.textEditor = null;
 			});
 			editor.destroy();
 			// Closing an editor stops the page's undo history, which other tools still need.
-			const { undo } = page as { undo: { restore?: () => void } };
-			if (!fresh) undo.restore?.();
-			// A click that led to no typing leaves nothing behind, not even a step to undo.
-			if (empty) page.remove([id]);
-			undo.restore?.();
+			(page as { undo: { restore?: () => void } }).undo.restore?.();
+			close(nothing);
 			page.undo.stopCapturing();
 		};
 	}
@@ -151,14 +161,14 @@
 	}
 	function resizeMove(e: PointerEvent) {
 		if (!widthFrom) return;
-		const w = Math.max(60, widthFrom.w + (e.clientX - widthFrom.x) / controller.camera.z);
+		const w = Math.max(NARROWEST, widthFrom.w + (e.clientX - widthFrom.x) / controller.camera.z);
 		controller.page.patch(id, { w: Math.round(w) });
 	}
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-	class={['box', { editing, reachable: tools.current === 'text', movable: tools.current === 'select', auto: object.w === null }]}
+	class={['box', { editing, reachable: tools.current === 'text', movable: tools.current === 'select', auto: wide === null }]}
 	bind:this={box}
 	{style}
 	data-object={id}
@@ -205,6 +215,10 @@
 	.box.auto:has(:global(table)) {
 		max-width: none;
 	}
+	/* A table gets no narrower than its longest words. */
+	.box:not(.auto):has(:global(table)) {
+		min-width: min-content;
+	}
 	/* The last column's own line changes the width instead. */
 	.box.auto:has(:global(table)) .edge {
 		display: none;
@@ -213,17 +227,21 @@
 		box-shadow: 0 0 0 1px var(--line);
 	}
 	.box.editing {
+		border-radius: 0 0 5px 5px;
 		box-shadow: 0 0 0 1px var(--accent);
 		min-width: 120px;
 	}
+	/* A strip along the top of the frame. */
 	.grip {
 		position: absolute;
-		inset: -13px -1px auto -1px;
-		height: 12px;
-		border-radius: 4px 4px 0 0;
-		background: var(--accent)
-			radial-gradient(circle, var(--on-accent) 1px, transparent 1.4px) center / 6px 6px;
-		background-clip: padding-box;
+		inset: -13px -1px auto;
+		height: 13px;
+		border: 1px solid var(--accent);
+		border-bottom: 0;
+		border-radius: 5px 5px 0 0;
+		background:
+			linear-gradient(var(--accent) 0 0) center / 30px 3px no-repeat,
+			color-mix(in srgb, var(--accent) 14%, var(--paper));
 		cursor: move;
 		touch-action: none;
 	}
@@ -244,6 +262,18 @@
 		.edge {
 			right: -14px;
 			width: 26px;
+		}
+	}
+	/* Handwriting needs more room than typing. The space below takes none from the page. */
+	@media (any-pointer: fine) {
+		:global(:where([data-large])) {
+			.box.auto.editing {
+				min-width: 320px;
+			}
+			.prose > :global(.ProseMirror) {
+				margin-bottom: -28px;
+				padding-bottom: 28px;
+			}
 		}
 	}
 	.prose {
@@ -281,6 +311,7 @@
 			margin: 0.5em 0 0.2em;
 			line-height: 1.25;
 			font-weight: 650;
+			white-space: pre-wrap;
 		}
 		& h1 {
 			font-size: 1.6em;
@@ -336,6 +367,14 @@
 		& th {
 			background: var(--hover);
 			font-weight: 600;
+		}
+		& .sheet-break {
+			pointer-events: none;
+		}
+		& .sheet-break td {
+			min-width: 0;
+			padding: 0;
+			border: 0;
 		}
 		& .selectedCell::after {
 			content: '';

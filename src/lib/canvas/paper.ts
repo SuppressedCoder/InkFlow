@@ -73,22 +73,38 @@ export function fitOnSheet(paper: Paper | null, y: number, h: number, below = MA
 /**
  * Keeps paper in view: it moves up and down, and sideways only when it is wider than the view.
  * `extent` is what is on the page, which may lie beside the paper after a page was changed.
+ * With `behind` of the view's right side under a window, the paper stays where it is, but it can
+ * be moved out to the left of the window.
  */
 export function keepOnPaper(
 	camera: Camera,
 	paper: Paper,
 	extent: Rect | null,
 	width: number,
-	covered: number
+	covered: number,
+	behind = 0
 ): Camera {
 	const { z } = camera;
 	const edge = EDGE / z;
 	const left = Math.min(LEFT, extent?.x ?? LEFT) - edge;
-	const right = Math.max(LEFT + paper.w, extent ? extent.x + extent.w : LEFT) + edge - width / z;
-	const wanted = left <= right ? camera.x : LEFT + (paper.w - width / z) / 2;
-	const x = Math.max(Math.min(left, right), Math.min(Math.max(left, right), wanted));
+	const end = Math.max(LEFT + paper.w, extent ? extent.x + extent.w : LEFT) + edge;
+	const right = end - width / z;
+	const fits = left > right;
+	const middle = Math.max(right, Math.min(left, middleOf(paper, width / z)));
+	let most = fits ? middle : right;
+	if (behind > 0) {
+		const beside = (width - behind) / z;
+		most = Math.max(most, end - beside, middleOf(paper, beside));
+	}
+	const x = Math.max(fits ? middle : left, Math.min(most, camera.x));
 	return { x, y: Math.max(camera.y, Math.min(TOP, extent?.y ?? TOP) - covered / z), z };
 }
+
+/** Where a view this wide begins with the paper in its middle, or with its left side if it is narrower. */
+export const startOf = (paper: Paper, width: number, z: number) =>
+	Math.min(LEFT - EDGE / z, middleOf(paper, width / z));
+
+const middleOf = (paper: Paper, width: number) => LEFT + (paper.w - width) / 2;
 
 /** The largest zoom, up to full size, that shows the whole width. */
 export const zoomToFit = (paper: Paper, width: number) => Math.min(1, (width - 2 * EDGE) / paper.w);

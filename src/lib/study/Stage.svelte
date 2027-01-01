@@ -1,9 +1,9 @@
 <script lang="ts">
 	import X from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
-	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
+	import { fadeOut } from '#lib/ui/motion.ts';
 
-	/** A full window for studying: a bar on top, and nothing else around the work. */
+	/** A full window for studying: a bar on top, and nothing else around the work. Comes with `fadeOver`. */
 	let {
 		label,
 		done,
@@ -56,7 +56,6 @@
 	aria-label={label}
 	aria-modal="true"
 	tabindex="-1"
-	in:fadeIn|global
 	out:fadeOut|global
 	{@attach keepFocus}
 	onkeydown={keydown}
@@ -88,7 +87,7 @@
 		display: flex;
 		flex-direction: column;
 		outline: none;
-		background: var(--rail);
+		background: var(--frame);
 	}
 	:global(:where([data-large])) {
 		.stage :global(.icon) {

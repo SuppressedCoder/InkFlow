@@ -7,8 +7,8 @@
 	import Numbers from '@lucide/svelte/icons/list-ordered';
 	import Underline from '@lucide/svelte/icons/underline';
 	import type { Editor } from '@tiptap/core';
-	import { toScreen } from '#lib/canvas/camera.ts';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import TypingBar from './TypingBar.svelte';
 
 	let { controller, editor }: { controller: PageController; editor: Editor } = $props();
 
@@ -34,55 +34,17 @@
 		editor.on('transaction', look);
 		return () => editor.off('transaction', look);
 	});
-
-	let width = $state(0);
-	let height = $state(0);
-	// Above the text and its grip, or below it where there is no room.
-	const place = $derived.by(() => {
-		const item = controller.placed.find((p) => p.id === controller.editing);
-		if (!item) return 'display:none';
-		const { z } = controller.camera;
-		const at = toScreen(controller.camera, item.object);
-		const left = Math.max(8, Math.min(controller.clear - width - 8, at.x));
-		const highest = controller.covered.top;
-		const above = at.y - 14 * z - height - 4;
-		const top = above >= highest ? above : Math.max(highest, at.y + item.box.h * z + 12);
-		return `left:${left}px;top:${Math.min(controller.height - height - 16, top)}px`;
-	});
 </script>
 
-<!-- A press here must not take the caret out of the text. -->
-<!-- svelte-ignore a11y_interactive_supports_focus -->
-<div
-	class="bar"
-	data-ui
-	role="toolbar"
-	aria-label="Text"
-	style={place}
-	bind:offsetWidth={width}
-	bind:offsetHeight={height}
-	onmousedown={(e) => e.preventDefault()}
->
+<TypingBar {controller} label="Text">
 	{#each FORMATS as { name, icon: Icon, mark, run } (mark)}
 		<button title={name} aria-label={name} aria-pressed={active.has(mark)} onclick={run}><Icon size={18} /></button>
 	{/each}
 	<span></span>
 	<button class="done" title="Finish typing (Esc)" onclick={() => controller.stopEditing()}><Check size={16} /> Done</button>
-</div>
+</TypingBar>
 
 <style>
-	.bar {
-		position: absolute;
-		display: flex;
-		align-items: center;
-		gap: 1px;
-		width: max-content;
-		padding: 4px;
-		border-radius: 10px;
-		background: var(--raised);
-		box-shadow: var(--shadow);
-		cursor: default;
-	}
 	button {
 		display: flex;
 		align-items: center;

@@ -22,7 +22,7 @@
 						Ask about this page
 					</button>
 				{/if}
-				<button onclick={connect}>Connect again</button>
+				<button class={{ main: !page }} onclick={connect}>Connect again</button>
 			</div>
 		{:else}
 			<p>
@@ -61,7 +61,8 @@
 		margin-top: 3px;
 	}
 	button {
-		padding: 6px 12px;
+		min-height: var(--press);
+		padding: 0 12px;
 		border-radius: 8px;
 		color: var(--ink-soft);
 	}

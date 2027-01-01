@@ -33,13 +33,33 @@ test('a PDF is placed, drawn, searchable, and can be written on', async ({ app }
 	await app.page.keyboard.press('Control+n');
 	await expect(app.page.getByLabel('PDF page 1', { exact: true })).toHaveCount(0);
 	await app.page.keyboard.press('Control+\\');
-	await app.page.getByRole('treeitem', { name: 'Untitled page' }).first().click();
+	await app.page.getByRole('treeitem', { name: 'Lecture' }).first().click();
 	await expect(app.page.getByLabel('PDF page 1', { exact: true })).toBeVisible();
 	await app.page.keyboard.press('Control+\\');
 	await app.saved();
 	await app.open();
 	await expect.poll(() => painted(app, 1)).toBeGreaterThan(0.03);
 	expect(await app.inkIn(190, 280, 220, 60)).toBeGreaterThan(100);
+});
+
+test('a PDF names the new page it is put on, and the keys are for the page then', async ({ app }) => {
+	const { page } = app;
+	const title = page.getByLabel('Page title');
+	const pdf = makePdf(1, () => 'Cells');
+	await page.keyboard.press('Control+n');
+	await expect(title).toBeFocused();
+	await pick(app, 'Unit_3_worksheet.pdf', 'application/pdf', pdf);
+	await expect(title).toHaveValue('Unit 3 worksheet');
+	await page.keyboard.press('b');
+	await expect(page.getByLabel('Pen 1')).toHaveAttribute('aria-pressed', 'true');
+	await expect(title).toHaveValue('Unit 3 worksheet');
+	// A title that was typed stays, also while it is still being typed.
+	await page.keyboard.press('Control+n');
+	await expect(title).toBeFocused();
+	await page.keyboard.type('Homework');
+	await pick(app, 'Unit_3_worksheet.pdf', 'application/pdf', pdf);
+	await expect(page.getByLabel('PDF page 1', { exact: true })).toBeVisible();
+	await expect(title).toHaveValue('Homework');
 });
 
 test('a zoomed-in PDF is drawn again sharply where it is visible', async ({ app }) => {
@@ -85,6 +105,37 @@ test('images can be dropped, moved, and resized', async ({ app }) => {
 	await app.page.keyboard.press('Control+z');
 	await app.page.keyboard.press('Control+z');
 	await expect.poll(box).toEqual([400, 300, 400, 200]);
+});
+
+test('what is added without a place for it covers nothing, and comes into sight', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('t');
+	await page.mouse.click(300, 300);
+	await page.keyboard.type('The first law of thermodynamics');
+	await page.keyboard.press('Escape');
+	await pick(app, 'one.png', 'image/png', PNG);
+	await expect(page.locator('[data-object] img')).toHaveCount(1);
+	await pick(app, 'two.png', 'image/png', PNG);
+	await expect(page.locator('[data-object] img')).toHaveCount(2);
+	await page.evaluate(() => {
+		const data = new DataTransfer();
+		data.setData('text/plain', 'Energy is neither made nor lost. '.repeat(4));
+		document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+	});
+	await expect(page.locator('[data-object]')).toHaveCount(4);
+	const boxes = await page.locator('[data-object]').evaluateAll((all) =>
+		all.map((e) => e.getBoundingClientRect()).map(({ left, top, bottom }) => ({ left, top, bottom }))
+	);
+	boxes.sort((a, b) => a.top - b.top);
+	for (const [i, box] of boxes.entries()) {
+		expect(box.left).toBeCloseTo(boxes[0]!.left, 0);
+		if (i > 0) expect(box.top).toBeGreaterThan(boxes[i - 1]!.bottom + 20);
+	}
+	expect(boxes[3]!.bottom).toBeLessThan(800);
+
+	// One step back takes the pasted text away, wherever it went.
+	await page.keyboard.press('Control+z');
+	await expect(page.locator('[data-object]')).toHaveCount(3);
 });
 
 test('files InkFlow cannot use are explained', async ({ app }) => {

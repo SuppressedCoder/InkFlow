@@ -2,6 +2,7 @@ import {
 	call,
 	type Notebook,
 	type Page,
+	type Row,
 	type RowOf,
 	type Section,
 	type SectionGroup,
@@ -9,6 +10,7 @@ import {
 } from './ipc.ts';
 import { settings, type Template } from './settings.svelte.ts';
 import { byKey, keyBefore, type Place } from './sort-key.ts';
+import { cards } from './study/cards.svelte.ts';
 
 /** The tree of notebooks, sections, and pages, held in memory and saved on every change. */
 class Library {
@@ -22,6 +24,10 @@ class Library {
 	/** The section shown in the rail, which can be empty of pages. */
 	sectionId = $state<string | null>(null);
 	loaded = $state(false);
+	/** The title of the open page while it is being typed. It is saved once the typing ends. */
+	naming = $state<string | null>(null);
+	/** The page that was open last in each section. */
+	private lastIn = new Map<string, string>();
 	/** Whether the study dashboard is shown in place of a page. */
 	dashboard = $state(false);
 
@@ -92,14 +98,24 @@ class Library {
 		this.dashboard = false;
 		this.pageId = id;
 		this.sectionId = page.section_id;
+		this.lastIn.set(page.section_id, id);
+		if (id === settings.get('page.last')) return;
 		settings.set('page.last', id);
+		// Opened by a search or a link, its place may be folded shut in the sidebar.
+		const shut = settings.get('ui.folded');
+		const around = [this.section?.notebook_id, this.section?.group_id];
+		if (shut.some((f) => around.includes(f))) {
+			settings.set('ui.folded', shut.filter((f) => !around.includes(f)));
+		}
 	}
 
+	/** Opens a section at the page that was open in it last. */
 	showSection(id: string): void {
 		this.dashboard = false;
 		this.sectionId = id;
-		const first = this.pagesOf(id)[0];
-		if (first) this.open(first.page.id);
+		const last = this.getPage(this.lastIn.get(id) ?? '');
+		const next = last?.section_id === id ? last : this.pagesOf(id)[0]?.page;
+		if (next) this.open(next.id);
 		else this.pageId = null;
 	}
 
@@ -264,18 +280,28 @@ class Library {
 
 	/** Deletes softly, so it can be brought back. Returns how to undo it. */
 	async remove(table: TableName, id: string): Promise<() => Promise<void>> {
-		await call('node_patch', { table, id, fields: { deleted_at: Date.now() } });
 		const wasOpen = this.pageId;
-		await this.reload();
+		await this.setDeleted(table, id, Date.now());
 		return async () => {
 			await this.restore(table, id);
 			if (wasOpen) this.open(wasOpen);
 		};
 	}
 
+	/** Brings something back, along with what it is in: if that is in the trash too, it would show nowhere. */
 	async restore(table: TableName, id: string): Promise<void> {
-		await call('node_patch', { table, id, fields: { deleted_at: null } });
-		await this.reload();
+		const row: Partial<Page & Section> = await this.setDeleted(table, id, null);
+		const around = { section: row.section_id, section_group: row.group_id, notebook: row.notebook_id };
+		for (const [table, id] of Object.entries(around) as [TableName, string | null | undefined][]) {
+			if (id && !this.rows[table].some((r) => r.id === id)) await this.restore(table, id);
+		}
+	}
+
+	private async setDeleted(table: TableName, id: string, deleted_at: number | null): Promise<Row> {
+		const row = await call('node_patch', { table, id, fields: { deleted_at } });
+		// Cards go to the trash with their page, and come back with it.
+		await Promise.all([this.reload(), cards.reload()]);
+		return row;
 	}
 }
 

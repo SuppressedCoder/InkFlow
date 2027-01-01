@@ -28,4 +28,7 @@
 		color: var(--on-accent);
 		font-weight: 600;
 	}
+	button:hover {
+		background: var(--accent-over);
+	}
 </style>

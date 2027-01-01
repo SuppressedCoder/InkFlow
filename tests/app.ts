@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -89,6 +89,20 @@ export class App {
 		await expect(this.page.locator('[aria-label="Page title"]:not([data-old])')).toBeFocused();
 		await this.page.keyboard.type(title);
 		await this.page.keyboard.press('Enter');
+		// Enter goes on to the first line of text.
+		await this.page.keyboard.press('Escape');
+	}
+
+	/** Puts a flashcard on the first page, as the Claude app could. */
+	async addCard(front: string, back: string): Promise<void> {
+		const { page } = await this.call<{ page: { id: string }[] }>('tree_load');
+		await this.call('node_create', { table: 'card', fields: { page_id: page[0]!.id, front, back } });
+	}
+
+	/** Opens the settings at one of their parts. */
+	async settings(part: 'General' | 'Pages' | 'Writing' | 'Claude' | 'Sync' | 'Keys'): Promise<void> {
+		await this.page.keyboard.press('Control+,');
+		await this.page.getByRole('tab', { name: part }).click();
 	}
 
 	/** Uses the library as the Claude app does, through a second program. Gives each answer's text. */
@@ -114,6 +128,11 @@ export class App {
 		return texts;
 	}
 
+	/** Where the page is in the window: below the tools, and left of the tabs. */
+	async view(): Promise<{ x: number; y: number; width: number; height: number }> {
+		return (await this.page.getByRole('application').boundingBox())!;
+	}
+
 	/** Waits until every change is on disk. */
 	async saved(): Promise<void> {
 		await this.page.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -126,6 +145,29 @@ interface Options {
 	claudeUrl: string;
 	/** The server to sync with. Sync is left out of the app without it. */
 	syncUrl?: string;
+}
+
+/** The contrast between a button and its words while the pen is over it. Good text has 4.5 or more. */
+export async function contrast(button: Locator): Promise<number> {
+	await button.hover();
+	return button.evaluate((e) => {
+		const canvas = new OffscreenCanvas(1, 1).getContext('2d')!;
+		const layers = [getComputedStyle(e).color];
+		for (let n: Element | null = e; n; n = n.parentElement) layers.push(getComputedStyle(n).backgroundColor);
+		const light = (colors: string[]) => {
+			for (const color of colors.toReversed()) {
+				canvas.fillStyle = color;
+				canvas.fillRect(0, 0, 1, 1);
+			}
+			const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => {
+				const part = v / 255;
+				return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+			});
+			return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05;
+		};
+		const [words, under] = [light(layers), light(layers.slice(1))];
+		return Math.max(words, under) / Math.min(words, under);
+	});
 }
 
 /** Runs a program from this repository until it prints its first line, which it gives back. */

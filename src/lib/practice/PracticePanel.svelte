@@ -8,7 +8,7 @@
 	import { makePractice, type CoreError, type Page, type Wanted } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import Problem from '#lib/study/Problem.svelte';
-	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
+	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { placeQuestions } from './place.ts';
 	import { MOST_PAGES, openSource, readSource, type Source } from './source.ts';
@@ -16,8 +16,8 @@
 	let {
 		page,
 		controller,
-		side = $bindable()
-	}: { page: Page; controller: PageController | null; side: Side | null } = $props();
+		onclose
+	}: { page: Page; controller: PageController | null; onclose: () => void } = $props();
 
 	const EXAMS = [
 		'AP Biology', 'AP Calculus AB', 'AP Calculus BC', 'AP Chemistry', 'AP Computer Science A',
@@ -105,7 +105,7 @@
 	}
 </script>
 
-<SidePanel bind:side>
+<SidePanel name="practice" {onclose}>
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<form
 		class={{ dropping }}
@@ -255,13 +255,16 @@
 	input:not([type='checkbox']) {
 		width: 100%;
 		min-width: 0;
-		height: 34px;
+		height: calc(var(--press) + 2px);
 		padding: 0 10px;
 		border: 1px solid var(--line);
 		border-radius: 9px;
-		background: var(--paper);
+		background-color: var(--paper);
 		color: var(--ink);
 		font-size: 14px;
+	}
+	select {
+		padding-right: 30px;
 	}
 	textarea {
 		height: auto;
@@ -279,7 +282,7 @@
 		background: var(--hover);
 	}
 	.choice button {
-		height: 30px;
+		height: var(--press-inner);
 		border-radius: 7px;
 		color: var(--ink-soft);
 		font-weight: 550;
@@ -312,7 +315,7 @@
 		justify-self: start;
 		gap: 7px;
 		max-width: 100%;
-		height: 30px;
+		height: var(--press);
 		padding: 0 10px;
 		border-radius: 8px;
 		background: var(--hover);
@@ -328,8 +331,9 @@
 	.file button {
 		display: grid;
 		place-items: center;
-		width: 22px;
-		height: 22px;
+		width: var(--press-inner);
+		height: var(--press-inner);
+		margin-right: -8px;
 		border-radius: 6px;
 	}
 	.file button:hover {
@@ -348,11 +352,14 @@
 		align-items: center;
 		justify-content: center;
 		gap: 7px;
-		height: 36px;
+		height: calc(var(--press) + 4px);
 		border-radius: 9px;
 		background: var(--accent);
 		color: var(--on-accent);
 		font-weight: 600;
+	}
+	.main:hover:not(:disabled) {
+		background: var(--accent-over);
 	}
 	.main:disabled {
 		opacity: 0.5;

@@ -62,6 +62,7 @@ export interface Storage {
 /** Marks changes made on this device by a tool, as opposed to loading or sync. */
 const TOOL = 'tool';
 const SAVE_AFTER_MS = 400;
+type Step = Y.UndoManager['undoStack'][number];
 
 export function newId(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(9));
@@ -175,6 +176,45 @@ export class PageDoc {
 			this.objects.set(id, map);
 		}, TOOL);
 		return id;
+	}
+
+	/** Adds a text box to type in. Nobody can see it while it is empty, so this is no step to undo yet. */
+	addEmptyText(x: number, y: number, w: number | null): string {
+		return this.doc.transact(() => this.addText(x, y, w));
+	}
+
+	/**
+	 * Follows a text box while it is open. An empty one can't be seen, so undo and redo should never
+	 * stop at one: a new box is one step with its first words, and it goes in one step with the last of
+	 * them. The result is for when the text closes, and takes the box away if it is empty.
+	 */
+	followText(id: string, fresh: boolean): (empty: boolean) => void {
+		const { undo } = this;
+		const box = this.objects.get(id) as Y.Map<unknown>;
+		const own = new Set<Step>();
+		const note = ({ stackItem, changedParentTypes }: { stackItem: Step; changedParentTypes: Map<unknown, unknown> }) => {
+			if (changedParentTypes.has(box)) own.add(stackItem);
+		};
+		undo.on('stack-item-added', note);
+		return (empty) => {
+			undo.off('stack-item-added', note);
+			if (fresh && empty) {
+				// What was typed and taken out again is gone for good.
+				this.doc.transact(() => this.objects.delete(id));
+				undo.undoStack = undo.undoStack.filter((step) => !own.has(step));
+				undo.redoStack = undo.redoStack.filter((step) => !own.has(step));
+				undo.emit('stack-cleared', [{ undoStackCleared: true, redoStackCleared: true }]);
+			} else if (empty) {
+				if (own.has(undo.undoStack.at(-1)!)) undo.lastChange = Date.now();
+				this.remove([id]);
+			} else if (fresh) {
+				const first = undo.undoStack.find((step) => own.has(step));
+				const made = Y.createDeleteSet();
+				const { client, clock } = box._item!.id;
+				made.clients.set(client, [{ clock, len: 1 }]);
+				if (first) first.insertions = Y.mergeDeleteSets([made, first.insertions]);
+			}
+		};
 	}
 
 	patch(id: string, fields: ObjectPatch): void {

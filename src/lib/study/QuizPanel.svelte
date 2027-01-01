@@ -4,7 +4,7 @@
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { pageForClaude } from '#lib/claude/page.ts';
 	import { call, makeQuiz, type CoreError, type Page, type Quiz } from '#lib/ipc.ts';
-	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
+	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import Problem from './Problem.svelte';
 	import { quizzes } from './quizzes.svelte.ts';
@@ -12,12 +12,12 @@
 	let {
 		page,
 		controller,
-		side = $bindable(),
+		onclose,
 		onquiz
 	}: {
 		page: Page;
 		controller: PageController | null;
-		side: Side | null;
+		onclose: () => void;
 		onquiz: (quiz: Quiz) => void;
 	} = $props();
 
@@ -58,7 +58,7 @@
 	}
 </script>
 
-<SidePanel bind:side>
+<SidePanel name="quizzes" {onclose}>
 	<div class="body">
 		<button class="make" onclick={make} disabled={!controller || making}>
 			<Sparkles size={15} />
@@ -83,7 +83,7 @@
 					class="delete"
 					title="Delete"
 					aria-label="Delete quiz {quiz.title}"
-					onclick={() => attempt(remove(quiz))}><Trash size={14} /></button
+					onclick={() => attempt(remove(quiz))}><Trash size={15} /></button
 				>
 			</article>
 		{/each}
@@ -106,7 +106,7 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		height: 32px;
+		height: var(--press);
 		margin-bottom: 10px;
 		padding: 0 11px;
 		border-radius: 8px;
@@ -152,8 +152,10 @@
 	.delete {
 		display: grid;
 		place-items: center;
-		width: 28px;
-		height: 28px;
+		flex: none;
+		width: var(--press-inner);
+		height: var(--press-inner);
+		margin-right: -4px;
 		border-radius: 7px;
 		color: var(--ink-soft);
 	}

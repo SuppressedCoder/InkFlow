@@ -54,3 +54,32 @@ test('zooming keeps the selection, and typing a z does not zoom', async ({ app }
 	await expect(page.getByRole('button', { name: 'Type', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('.box')).toHaveText('zoo');
 });
+
+test('a page that nobody moved shows all of its text when the window gets narrower, and only that', async ({ app }) => {
+	const { page } = app;
+	const write = async (x: number, text: string) => {
+		await page.mouse.click(x, 260);
+		await page.keyboard.type(text);
+		await page.keyboard.press('Escape');
+	};
+	await write(200, 'Osmosis is the movement of water through a membrane, from where there is more of it to less.');
+	await write(1000, 'This is beside it.');
+	const zoom = async () => +(await page.getByRole('button', { name: /^Zoom:/ }).innerText()).replace('%', '');
+	expect(await zoom()).toBe(100);
+
+	await page.setViewportSize({ width: 640, height: 800 });
+	await expect.poll(zoom).toBeLessThan(100);
+	expect(await zoom()).toBeGreaterThan(70);
+	const text = (await page.getByText('Osmosis').boundingBox())!;
+	const shown = (await page.getByRole('application').boundingBox())!;
+	expect(text.x).toBeGreaterThan(shown.x);
+	expect(text.x + text.width).toBeLessThan(shown.x + shown.width);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await expect.poll(zoom).toBe(100);
+
+	await page.mouse.move(600, 500);
+	await page.mouse.wheel(0, 150);
+	await page.setViewportSize({ width: 640, height: 800 });
+	await page.waitForTimeout(150);
+	expect(await zoom()).toBe(100);
+});

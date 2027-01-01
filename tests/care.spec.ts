@@ -98,6 +98,101 @@ test('copying from a panel leaves the page alone, and Space still moves it', asy
 	expect([after.x - before.x, after.y - before.y].map(Math.round)).toEqual([50, 40]);
 });
 
+test('Enter goes on from the title of an empty page to its notes', async ({ app }) => {
+	const { page } = app;
+	const title = page.getByLabel('Page title');
+	const text = page.locator('[data-object]');
+	await page.getByLabel('Pen 1').click();
+	await page.keyboard.press('Control+n');
+	await expect(title).toBeFocused();
+	await page.keyboard.type('Mitosis');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('The cell divides');
+	await expect(text).toHaveText('The cell divides');
+	await expect(title).toHaveValue('Mitosis');
+	const [above, below] = [(await title.boundingBox())!, (await text.boundingBox())!];
+	expect(below.y).toBeGreaterThan(above.y + above.height);
+	expect(Math.abs(below.x - above.x)).toBeLessThan(8);
+	await page.keyboard.press('Escape');
+
+	// With notes on the page, it only ends the title.
+	await page.keyboard.press('t');
+	await title.click();
+	await page.keyboard.press('End');
+	await page.keyboard.type(' 1');
+	await page.keyboard.press('Enter');
+	await expect(title).not.toBeFocused();
+	await page.keyboard.press('e');
+	await expect(page.getByRole('button', { name: 'Eraser', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(text).toHaveText('The cell divides');
+
+	// What stays empty is gone again, and there is nothing to undo.
+	await page.keyboard.press('Control+n');
+	await expect(title).toHaveValue('');
+	await expect(title).toBeFocused();
+	await page.keyboard.type('Meiosis');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('toolbar', { name: 'Text' }).or(page.locator('.ProseMirror'))).not.toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(text).toHaveCount(0);
+	await expect(page.getByLabel('Undo')).toBeDisabled();
+});
+
+test('undo takes back words where they were typed, and then their box with them', async ({ app }) => {
+	const { page } = app;
+	const text = page.locator('[data-object]');
+	await page.mouse.click(400, 400);
+	await page.keyboard.type('Osmosis');
+	await page.keyboard.press('Control+z');
+	await expect(text).toHaveText('');
+	await page.keyboard.type('Diffusion');
+	await expect(text).toHaveText('Diffusion');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Control+z');
+	await expect(text).toHaveCount(0);
+	await expect(page.getByLabel('Undo')).toBeDisabled();
+	await page.keyboard.press('Control+Shift+Z');
+	await expect(text).toHaveText('Diffusion');
+});
+
+test('a click on the page leaves what can be undone and redone as it was', async ({ app }) => {
+	const { page } = app;
+	const text = page.locator('[data-object]', { hasText: 'Osmosis' });
+	await page.mouse.click(400, 400);
+	await page.keyboard.type('Osmosis');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Control+z');
+	await expect(text).toHaveCount(0);
+	await page.mouse.click(600, 500);
+	await expect(page.getByLabel('Undo')).toBeDisabled();
+	await page.keyboard.press('Control+Shift+Z');
+	await expect(text).toHaveCount(1);
+	await page.keyboard.press('Control+z');
+	await expect(text).toHaveCount(0);
+});
+
+test('Tab stays in the text', async ({ app }) => {
+	const { page } = app;
+	await page.mouse.click(400, 400);
+	await page.keyboard.press('Tab');
+	await page.keyboard.type('a');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.type('b');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('- one');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Tab');
+	await page.keyboard.type('two');
+	await page.keyboard.press('Escape');
+	const text = page.locator('[data-object]');
+	expect(await text.locator('p').first().evaluate((p) => p.textContent)).toBe('\tab');
+	await expect(text.locator('li li')).toHaveText('two');
+	await expect(page.getByLabel('Page title')).toHaveValue('');
+});
+
 test('a curve and a path that are still open are kept when InkFlow closes', async ({ app }) => {
 	const { page } = app;
 	for (const [key, y] of [['Shift+Backquote', 300], ['p', 500]] as const) {

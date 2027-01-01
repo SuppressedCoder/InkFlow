@@ -14,7 +14,7 @@ const cameraOf = (app: App) =>
 
 test('every button on the page fits a finger, and none covers another', async ({ app }) => {
 	const { page } = app;
-	const boxes = await page.locator('main button:visible').evaluateAll((buttons) =>
+	const boxes = await page.locator('.desk button:visible').evaluateAll((buttons) =>
 		buttons.map((b) => {
 			const { x, y, width, height } = b.getBoundingClientRect();
 			// The last pens may be scrolled out of the bar.
@@ -29,6 +29,14 @@ test('every button on the page fits a finger, and none covers another', async ({
 	}
 	await page.getByLabel('Show the sidebar').tap();
 	await expect(page.getByRole('navigation', { name: 'Notebooks' })).toBeVisible();
+});
+
+test('a page opens close to the edge of the screen', async ({ app }) => {
+	const left = async () => (await app.page.getByLabel('Page title').boundingBox())?.x;
+	await expect.poll(left).toBeCloseTo(20, 0);
+	await app.page.keyboard.press('Control+n');
+	await expect(app.page.getByLabel('Page title')).toBeFocused();
+	await expect.poll(left).toBeCloseTo(20, 0);
 });
 
 test('one finger draws with a pen in hand, and two move the page', async ({ app }) => {

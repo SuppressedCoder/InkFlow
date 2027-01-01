@@ -8,11 +8,12 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Star from '@lucide/svelte/icons/star';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { tick, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { library, SECTION_COLORS } from '#lib/library.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import Menu, { type MenuAt, type MenuItem } from '#lib/ui/Menu.svelte';
-	import { reorder, slideIn, slideOut, unfold } from '#lib/ui/motion.ts';
+	import { keepInSight, reorder, slideIn, slideOut, unfold } from '#lib/ui/motion.ts';
+	import Scrollbar from '#lib/ui/Scrollbar.svelte';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import { buildRows, dropOn, nextAfter, type Drop, type Row } from './rows.ts';
 
@@ -32,9 +33,20 @@
 		$props();
 
 	const folded = $derived(new Set(settings.get('ui.folded')));
-	const rows = $derived(buildRows(library, library.sectionId, folded));
+	/**
+	 * Sections that were open before something was pressed here. They fold once the sidebar is no
+	 * longer pointed at, so that what was pressed stays in place, even for a second press.
+	 */
+	let held = $state.raw<readonly (string | null)[]>([]);
+	const open = $derived(new Set([library.sectionId, ...held]));
+	const rows = $derived(buildRows(library, open, folded));
 
-	let list: HTMLElement;
+	/** Whether the page that is open is this one, or is in it. */
+	const holdsPage = ({ id }: Row) =>
+		!library.dashboard &&
+		[library.pageId, library.sectionId, library.section?.group_id, library.section?.notebook_id].includes(id);
+
+	let list = $state<HTMLElement>()!;
 	/** Without the rows that are still folding away. */
 	const rowElements = () => [...list.querySelectorAll<HTMLElement>('[data-row]:not([inert])')];
 
@@ -43,11 +55,48 @@
 		if (list) void tick().then(reorder(rowElements));
 	});
 
+	const rowOf = (id: string | null) => list.querySelector(`[data-row="${id}"]`);
+	/** Where the section that was pressed is in the window. */
+	let pressedAt: number | undefined;
+	// A section that was pressed shows its pages, and a page opened from somewhere else shows up.
+	$effect(() => {
+		const { dashboard, pageId, sectionId } = library;
+		const top = pressedAt;
+		pressedAt = undefined;
+		if (dashboard || !list) return;
+		return untrack(() => {
+			const [section, page] = [rowOf(sectionId), rowOf(pageId)];
+			if (section && top !== undefined) {
+				const end = list.querySelector(`[data-row="${sectionId}"] ~ .add-page`);
+				return keepInSight(list, section, end ?? section, top);
+			}
+			if (page) return keepInSight(list, page);
+		});
+	});
+
 	let menu = $state.raw<MenuAt | null>(null);
 	let renaming = $state<string | null>(null);
 
-	const nameOf = (row: Row) =>
-		row.table === 'page' ? row.item.title || 'Untitled page' : row.item.name || 'Untitled';
+	let pointed = $state(false);
+	$effect(() => {
+		if (pointed || menu || renaming || held.length === 0) return;
+		// A finger leaves between the two taps of a double tap.
+		const wait = setTimeout(() => {
+			held = [];
+			const section = rowOf(library.sectionId);
+			if (section) keepInSight(list, section, section, section.getBoundingClientRect().top);
+		}, 400);
+		return () => clearTimeout(wait);
+	});
+
+	const colorOf = ({ table, item }: Row) => {
+		if (table === 'section_group') return 'slate';
+		return (table === 'page' ? library.getSection(item.section_id) : item)?.color ?? 'slate';
+	};
+	const nameOf = (row: Row) => {
+		if (row.table !== 'page') return row.item.name || 'Untitled';
+		return (row.id === library.pageId ? (library.naming ?? row.item.title) : row.item.title) || 'Untitled page';
+	};
 
 	function fold(id: string, shut = !folded.has(id)) {
 		const next = settings.get('ui.folded').filter((f) => f !== id);
@@ -56,8 +105,10 @@
 
 	function press(row: Row) {
 		if (row.table === 'page') library.open(row.id);
-		else if (row.table === 'section') library.showSection(row.id);
-		else fold(row.id);
+		else if (row.table === 'section') {
+			pressedAt = rowOf(row.id)?.getBoundingClientRect().top;
+			library.showSection(row.id);
+		} else fold(row.id);
 	}
 
 	function rename(row: Row, value: string) {
@@ -165,6 +216,8 @@
 	let ghost = $state.raw({ x: 0, y: 0 });
 	let drop = $state.raw<Drop | null>(null);
 	let justDragged = false;
+	/** A finger scrolls the list, so it has to pull sideways first to drag. A pen can go anywhere. */
+	let pen = $state(false);
 
 	function pointerdown(e: PointerEvent, row: Row) {
 		if (e.button !== 0 || renaming === row.id) return;
@@ -172,34 +225,55 @@
 		justDragged = false;
 	}
 	function pointermove(e: PointerEvent) {
+		// It comes near before it presses, and only then can the browser still be told not to scroll.
+		pen = e.pointerType === 'pen';
 		if (!start || e.pointerId !== start.id) return;
 		if (!dragged) {
-			// A finger scrolls the list, so it has to pull sideways first to drag.
 			const far = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-			if (far < 6) return;
+			// The tip of a pen slides a little while it presses.
+			if (far < (e.pointerType === 'mouse' ? 6 : 12)) return;
 			dragged = start.row;
-			list.setPointerCapture(e.pointerId);
+			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		}
 		ghost = { x: e.clientX, y: e.clientY };
+		aim();
+	}
+	/** Finds where what is dragged would land now. */
+	function aim() {
+		const { x, y } = ghost;
 		const target = document
-			.elementsFromPoint(e.clientX, e.clientY)
-			.find((el) => el instanceof HTMLElement && el.dataset.row) as HTMLElement | undefined;
-		const row = target && rows.find((r) => r.id === target.dataset.row);
-		if (!row || !target) {
+			.elementsFromPoint(x, y)
+			.find((el) => el instanceof HTMLElement && (el.dataset.row ?? el.dataset.end)) as HTMLElement | undefined;
+		const row = target && rows.find((r) => r.id === (target.dataset.row ?? target.dataset.end));
+		if (!row || !target || !dragged || !start) {
 			drop = null;
 			return;
 		}
 		const box = target.getBoundingClientRect();
-		const indent = e.clientX - start.x > 18;
-		drop = dropOn(rows, dragged, row, (e.clientY - box.top) / box.height, indent);
+		const fraction = target.dataset.end ? 1 : (y - box.top) / box.height;
+		const to = dropOn(rows, dragged, row, fraction, x - start.x > 18);
+		drop = to && moves(dragged, spotAt(to)) ? to : null;
 	}
+	// The list goes on near its ends, to reach what is out of sight.
+	$effect(() => {
+		if (!dragged) return;
+		let frame = requestAnimationFrame(function step() {
+			const { top, bottom } = list.getBoundingClientRect();
+			const past = Math.min(0, ghost.y - top - 36) || Math.max(0, ghost.y - bottom + 36);
+			const before = list.scrollTop;
+			list.scrollTop += Math.max(-9, Math.min(9, past / 4));
+			if (list.scrollTop !== before) aim();
+			frame = requestAnimationFrame(step);
+		});
+		return () => cancelAnimationFrame(frame);
+	});
 	function pointerup() {
 		const [row, target] = [dragged, drop];
 		justDragged = dragged !== null;
 		start = null;
 		dragged = null;
 		drop = null;
-		if (row && target) attempt(land(row, target));
+		if (row && target) attempt(land(row, spotAt(target)));
 	}
 	function pointercancel() {
 		start = null;
@@ -207,37 +281,47 @@
 		drop = null;
 	}
 
-	async function land(row: Row, { row: target, edge }: Drop) {
-		const before = (siblings: readonly { id: string }[]) =>
-			edge === 'before' ? target.id : nextAfter(siblings, target.id);
+	/** A place for something: the ids of what it is in, and what comes after it. */
+	interface Spot {
+		in: [string, string | null];
+		before: string | null;
+	}
+	function spotOf(row: Row): Spot {
+		const after = (siblings: readonly { id: string }[]) => nextAfter(siblings, row.id);
 		if (row.table === 'page') {
-			if (target.table === 'section') {
-				await library.movePage(row.id, { section: target.id, parent: null, before: null });
-			} else if (target.table === 'page') {
-				const { section_id: section, parent_page_id } = target.item;
-				const place =
-					edge === 'inside'
-						? { parent: target.id, before: null }
-						: { parent: parent_page_id, before: before(library.siblings(target.item)) };
-				await library.movePage(row.id, { section, ...place });
-			}
-		} else if (row.table === 'section') {
-			if (target.table === 'section') {
-				const { notebook_id: notebook, group_id: group } = target.item;
-				const place = before(library.sectionsIn(notebook, group));
-				await library.moveSection(row.id, { notebook, group, before: place });
-			} else if (target.table === 'section_group') {
-				const notebook = target.item.notebook_id;
-				await library.moveSection(row.id, { notebook, group: target.id, before: null });
-			} else {
-				await library.moveSection(row.id, { notebook: target.id, group: null, before: null });
-			}
-		} else if (row.table === 'section_group') {
-			if (target.table === 'section_group') {
-				const notebook = target.item.notebook_id;
-				await library.moveGroup(row.id, { notebook, before: before(library.groupsOf(notebook)) });
-			} else await library.moveGroup(row.id, { notebook: target.id, before: null });
-		} else await library.moveNotebook(row.id, before(library.notebooks));
+			const { section_id, parent_page_id } = row.item;
+			return { in: [section_id, parent_page_id], before: after(library.siblings(row.item)) };
+		}
+		if (row.table === 'notebook') return { in: ['', null], before: after(library.notebooks) };
+		const { notebook_id } = row.item;
+		if (row.table === 'section_group') return { in: [notebook_id, null], before: after(library.groupsOf(notebook_id)) };
+		const { group_id } = row.item;
+		return { in: [notebook_id, group_id], before: after(library.sectionsIn(notebook_id, group_id)) };
+	}
+	function spotAt({ row, edge }: Drop): Spot {
+		if (edge === 'before') return { ...spotOf(row), before: row.id };
+		if (edge === 'after') return spotOf(row);
+		if (row.table === 'page') return { in: [row.item.section_id, row.id], before: null };
+		if (row.table === 'section_group') return { in: [row.item.notebook_id, row.id], before: null };
+		return { in: [row.id, null], before: null };
+	}
+	/** Whether something would be somewhere else than now. */
+	function moves(row: Row, to: Spot): boolean {
+		const now = spotOf(row);
+		return String(to.in) !== String(now.in) || ![now.before, row.id].includes(to.before);
+	}
+	function move({ table, id }: Row, { in: [first, second], before }: Spot): Promise<void> {
+		if (table === 'page') return library.movePage(id, { section: first, parent: second, before });
+		if (table === 'section') return library.moveSection(id, { notebook: first, group: second, before });
+		if (table === 'section_group') return library.moveGroup(id, { notebook: first, before });
+		return library.moveNotebook(id, before);
+	}
+	async function land(row: Row, to: Spot) {
+		const from = spotOf(row);
+		await move(row, to);
+		toasts.show(`${NOUN[row.table]} “${nameOf(row)}” moved`, {
+			action: { label: 'Undo', run: () => attempt(move(row, from)) }
+		});
 	}
 
 	function keydown(e: KeyboardEvent, row: Row) {
@@ -267,9 +351,17 @@
 	let width = $state(settings.get('ui.railWidth'));
 </script>
 
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <nav
 	aria-label="Notebooks"
 	style="width:{width}px"
+	onpointerenter={() => (pointed = true)}
+	onpointerleave={() => (pointed = false)}
+	onclick={(e) => {
+		// After a press the keys are for the page. Enter and Space, which have no `detail`, leave them here.
+		const { activeElement } = document;
+		if (e.detail > 0 && activeElement?.matches('nav button')) (activeElement as HTMLElement).blur();
+	}}
 	in:slideIn
 	out:slideOut
 >
@@ -286,115 +378,126 @@
 	</header>
 	{@render study?.()}
 
-	<div
-		class="list"
-		role="tree"
-		tabindex="-1"
-		aria-label="Notebooks, sections, and pages"
-		bind:this={list}
-		onpointermove={pointermove}
-		onpointerup={pointerup}
-		onpointercancel={pointercancel}
-	>
-		{#each rows as row (row.id)}
-			<div
-				class={[
-					'row',
-					row.table,
-					drop?.row.id === row.id && drop.edge,
-					!library.dashboard &&
-						(row.id === library.pageId || row.id === library.sectionId) &&
-						'current',
-					dragged?.id === row.id && 'dragging'
-				]}
-				role="treeitem"
-				tabindex="-1"
-				aria-selected={!library.dashboard && row.id === library.pageId}
-				aria-expanded={row.table === 'page' ? undefined : !folded.has(row.id)}
-				data-row={row.id}
-				transition:unfold
-				onintroend={(e) => {
-					// It had no height yet when the field took the focus and was scrolled to.
-					if (renaming === row.id) e.currentTarget.scrollIntoView({ block: 'nearest' });
-				}}
-				style="--depth:{row.depth};--tab:var(--tab-{row.table === 'section' ||
-				row.table === 'notebook'
-					? row.item.color
-					: (library.section?.color ?? 'slate')})"
-				oncontextmenu={(e) => {
-					e.preventDefault();
-					openMenu(row, e.clientX, e.clientY);
-				}}
-			>
-				{#if renaming === row.id}
-					<input
-						aria-label="Name"
-						value={row.table === 'page' ? row.item.title : row.item.name}
-						{@attach focusField}
-						onblur={(e) => rename(row, e.currentTarget.value)}
-						onkeydown={(e) => {
-							e.stopPropagation();
-							if (e.key === 'Enter') e.currentTarget.blur();
-							if (e.key === 'Escape') renaming = null;
-						}}
-					/>
-				{:else}
-					<button
-						class="main"
-						onpointerdown={(e) => pointerdown(e, row)}
-						onclick={() => !justDragged && press(row)}
-						ondblclick={() => (renaming = row.id)}
-						onkeydown={(e) => keydown(e, row)}
-					>
-						{#if row.table === 'notebook' || row.table === 'section_group'}
-							<span class={['chevron', { open: !folded.has(row.id) }]}><ChevronRight size={14} /></span>
-						{/if}
-						<span class="name">{nameOf(row)}</span>
-						{#if row.table === 'page' && row.item.favorite}
-							<Star size={13} fill="currentColor" aria-label="Favorite" />
-						{/if}
-					</button>
-					<button
-						class="icon add more"
-						aria-label="Options for {nameOf(row)}"
-						onclick={(e) => openMenu(row, e.clientX, e.clientY)}><Dots size={16} /></button
-					>
-					{#if row.table === 'section' && row.id === library.sectionId}
+	<div class="list" bind:this={list}>
+		<div
+			role="tree"
+			tabindex="-1"
+			aria-label="Notebooks, sections, and pages"
+			class={{ pen }}
+			onpointerdown={() => (held = [...open])}
+			onpointermove={pointermove}
+			onpointerup={pointerup}
+			onpointercancel={pointercancel}
+		>
+			{#each rows as row (row.id)}
+				<div
+					class={[
+						'row',
+						row.table,
+						drop?.row.id === row.id && drop.edge,
+						open.has(row.id) && 'open',
+						holdsPage(row) && 'current',
+						dragged?.id === row.id && 'dragging'
+					]}
+					role="treeitem"
+					tabindex="-1"
+					aria-selected={!library.dashboard && row.id === library.pageId}
+					aria-expanded={row.table === 'page'
+						? undefined
+						: row.table === 'section'
+							? open.has(row.id)
+							: !folded.has(row.id)}
+					data-row={row.id}
+					transition:unfold
+					onintroend={(e) => {
+						// It had no height yet when the field took the focus and was scrolled to.
+						if (renaming === row.id) e.currentTarget.scrollIntoView({ block: 'nearest' });
+					}}
+					style="--depth:{row.depth};--tab:var(--tab-{colorOf(row)})"
+					oncontextmenu={(e) => {
+						e.preventDefault();
+						openMenu(row, e.clientX, e.clientY);
+					}}
+				>
+					{#if renaming === row.id}
+						<input
+							aria-label="Name"
+							value={row.table === 'page' ? row.item.title : row.item.name}
+							{@attach focusField}
+							onblur={(e) => rename(row, e.currentTarget.value)}
+							onkeydown={(e) => {
+								e.stopPropagation();
+								if (e.key === 'Enter') e.currentTarget.blur();
+								if (e.key === 'Escape') renaming = null;
+							}}
+						/>
+					{:else}
 						<button
-							class="icon add"
-							title="New page (Ctrl+N)"
-							aria-label="New page in {nameOf(row)}"
-							onclick={() => onnewpage(row.id)}><Plus size={16} /></button
+							class="main"
+							onpointerdown={(e) => pointerdown(e, row)}
+							onclick={() => !justDragged && press(row)}
+							ondblclick={() => (renaming = row.id)}
+							onkeydown={(e) => keydown(e, row)}
 						>
-					{:else if row.table === 'notebook' || row.table === 'section_group'}
+							<span class="name">{nameOf(row)}</span>
+							{#if row.table === 'notebook' || row.table === 'section_group'}
+								<span class={['chevron', { open: !folded.has(row.id) }]}><ChevronRight size={14} /></span>
+							{/if}
+							{#if row.table === 'page' && row.item.favorite}
+								<Star size={13} fill="currentColor" aria-label="Favorite" />
+							{/if}
+						</button>
+						{#if row.table === 'notebook' || row.table === 'section_group'}
+							<button
+								class="icon act"
+								title="New section"
+								aria-label="New section in {nameOf(row)}"
+								onclick={() =>
+									row.table === 'notebook'
+										? newSection(row.id, null)
+										: newSection(row.item.notebook_id, row.id)}><Plus size={16} /></button
+							>
+						{/if}
 						<button
-							class="icon add quiet"
-							title="New section"
-							aria-label="New section in {nameOf(row)}"
-							onclick={() =>
-								row.table === 'notebook'
-									? newSection(row.id, null)
-									: newSection(row.item.notebook_id, row.id)}><Plus size={16} /></button
+							class="icon act more"
+							title="Options"
+							aria-label="Options for {nameOf(row)}"
+							onclick={(e) => openMenu(row, e.clientX, e.clientY)}><Dots size={16} /></button
 						>
 					{/if}
+				</div>
+				{#if row.ends}
+					{const { id, name, color } = $derived(row.ends)}
+					<button
+						class="add-page"
+						data-end={row.id}
+						style="--tab:var(--tab-{color})"
+						title="New page (Ctrl+N)"
+						aria-label="New page in {name || 'Untitled'}"
+						transition:unfold
+						onclick={() => onnewpage(id)}
+					>
+						<Plus size={15} /> New page
+					</button>
 				{/if}
-			</div>
-		{/each}
-		<button
-			class="new-notebook"
-			onclick={() =>
-				attempt(
-					add(
-						library.addNotebook('New notebook', 'slate').then(async (n) => {
-							await library.addSection(n.id, null, 'Notes');
-							return n;
-						})
-					)
-				)}
-		>
-			<Plus size={15} /> New notebook
-		</button>
+			{/each}
+			<button
+				class="new-notebook"
+				onclick={() =>
+					attempt(
+						add(
+							library.addNotebook('New notebook', 'slate').then(async (n) => {
+								await library.addSection(n.id, null, 'Notes');
+								return n;
+							})
+						)
+					)}
+			>
+				<Plus size={15} /> New notebook
+			</button>
+		</div>
 	</div>
+	<Scrollbar of={list} />
 
 	{#if foot}<footer>{@render foot()}</footer>{/if}
 
@@ -416,7 +519,7 @@
 </nav>
 
 {#if dragged}
-	<div class="ghost" style="left:{ghost.x + 12}px;top:{ghost.y + 8}px">{nameOf(dragged)}</div>
+	<div class="ghost" style="left:{ghost.x + 14}px;top:{ghost.y + 20}px">{nameOf(dragged)}</div>
 {/if}
 {#if menu}
 	<Menu at={menu} onclose={() => (menu = null)} />
@@ -429,18 +532,20 @@
 		flex: none;
 		flex-direction: column;
 		height: 100%;
-		background: var(--rail);
+		background: var(--frame);
 	}
 	/* On its way out, over the page. */
 	nav:global([inert]) {
 		position: absolute;
 		z-index: 12;
 	}
+	/* As tall as the row of tools beside it. */
 	header {
 		display: flex;
 		align-items: center;
-		gap: 4px;
-		padding: 10px 10px 6px;
+		gap: 2px;
+		height: 52px;
+		padding: 0 6px 0 10px;
 	}
 	.icon {
 		display: grid;
@@ -457,18 +562,19 @@
 	}
 	.list {
 		flex: 1;
-		padding: 0 0 12px;
 		overflow: hidden auto;
+		scrollbar-width: none;
+	}
+	[role='tree'] {
+		padding-bottom: 12px;
 		outline: none;
-		scrollbar-width: thin;
-		scrollbar-color: var(--line) transparent;
 	}
 	.row {
 		position: relative;
 		display: flex;
 		align-items: center;
 		height: 32px;
-		padding-right: 8px;
+		padding-right: 6px;
 	}
 	.main {
 		display: flex;
@@ -479,6 +585,9 @@
 		height: 100%;
 		text-align: left;
 		touch-action: pan-y;
+	}
+	.pen .main {
+		touch-action: none;
 	}
 	.main:focus-visible {
 		outline-offset: -2px;
@@ -496,22 +605,26 @@
 		flex: 1;
 		min-width: 0;
 		height: 26px;
-		margin: 0 4px 0 calc(24px + var(--depth) * 16px);
-		padding: 0 6px;
+		margin: 0 2px 0 calc(22px + var(--depth) * 14px);
+		padding: 0 7px;
 		border: 0;
 		border-radius: 6px;
 		background: var(--raised);
 		outline: 2px solid var(--accent);
 	}
+	:is(.notebook, .section_group) input {
+		margin-left: 12px;
+	}
 
 	.notebook {
-		height: 36px;
-		margin-top: 8px;
-		font-weight: 650;
+		margin-top: 12px;
+		color: var(--ink-soft);
+		font-size: 13px;
+		font-weight: 600;
 	}
 	.notebook .main,
 	.section_group .main {
-		padding-left: 8px;
+		padding-left: 20px;
 	}
 	.section_group {
 		color: var(--ink-soft);
@@ -527,33 +640,35 @@
 
 	/* A section is a binder tab. Opening it runs its color down the edge of its pages. */
 	.section .main {
-		padding-left: calc(26px + var(--depth) * 14px);
+		padding-left: calc(30px + var(--depth) * 14px);
+		font-weight: 500;
 	}
 	.section::before {
 		content: '';
 		position: absolute;
-		top: 6px;
-		bottom: 6px;
-		left: calc(8px + var(--depth) * 14px);
-		width: 8px;
+		top: calc(50% - 9px);
+		left: calc(13px + var(--depth) * 14px);
+		width: 6px;
+		height: 18px;
 		border-radius: 3px;
 		background: var(--tab);
 	}
 	.section.current {
 		font-weight: 600;
 	}
-	.section.current::before {
+	.section.open::before {
 		top: 0;
-		bottom: 0;
 		left: 0;
-		width: 6px;
-		border-radius: 0 5px 0 0;
+		height: 100%;
+		border-radius: 0 4px 0 0;
 	}
-	.section.current,
-	.page {
-		background: color-mix(in srgb, var(--tab) 9%, transparent);
+	.section.open,
+	.page,
+	.add-page {
+		background: color-mix(in srgb, var(--tab) 13%, transparent);
 	}
-	.page::before {
+	.page::before,
+	.add-page::before {
 		content: '';
 		position: absolute;
 		inset: 0 auto 0 0;
@@ -561,64 +676,79 @@
 		background: var(--tab);
 	}
 	.page .main {
-		padding-left: calc(26px + var(--depth) * 16px);
+		z-index: 1;
+		padding-left: calc(30px + var(--depth) * 16px);
 		color: var(--ink-soft);
 	}
 	.page:hover .main,
 	.section:hover .main {
 		color: var(--ink);
 	}
+	/* The open page is one piece with the page beside it. */
 	.page.current .main {
 		color: var(--ink);
-		font-weight: 550;
+		font-weight: 600;
 	}
 	.page.current::after {
 		content: '';
 		position: absolute;
 		z-index: 0;
-		inset: 1px 0 1px 6px;
+		inset: 0 0 0 14px;
+		border-radius: 9px 0 0 9px;
 		background: var(--paper);
 	}
-	.page.current .main {
-		z-index: 1;
-	}
 
-	.add {
-		/* Above the paper behind the open page. */
+	/* Only the row that is pointed at shows its buttons. */
+	.act {
 		position: relative;
 		z-index: 1;
 		width: 26px;
 		height: 26px;
-	}
-	.add.quiet {
 		opacity: 0;
 	}
-	.row:hover .add.quiet,
-	.add.quiet:focus-visible {
+	.row:hover .act,
+	.act:focus-visible {
 		opacity: 1;
 	}
-
-	/* A right-click does this, but a pen or finger may have none. */
-	.more {
-		display: none;
+	/* A pen and a finger can't always point, so the rows of the open page keep theirs. */
+	:global(:where([data-large])) .current .act {
+		opacity: 1;
 	}
+	/* A finger never does, and it may have no other way to the menu. */
+	@media (hover: none) {
+		.act {
+			opacity: 1;
+			color: var(--ink-faint);
+		}
+	}
+
+	.add-page {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		width: 100%;
+		height: 32px;
+		padding-left: 27px;
+		color: var(--ink-soft);
+		text-align: left;
+	}
+	.add-page:hover {
+		background: color-mix(in srgb, var(--tab) 20%, transparent);
+		color: var(--ink);
+	}
+
 	:global(:where([data-large])) {
 		.icon {
 			width: 40px;
 			height: 40px;
 		}
 		.row,
-		.notebook {
-			height: 44px;
+		.add-page {
+			height: 42px;
 		}
 		.row input {
 			height: 34px;
-		}
-		.more {
-			display: grid;
-		}
-		.add.quiet {
-			opacity: 1;
 		}
 		.new-notebook {
 			min-height: 40px;
@@ -666,9 +796,9 @@
 	.new-notebook {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		margin: 14px 8px 0;
-		padding: 6px 10px;
+		gap: 7px;
+		margin: 14px 8px 0 6px;
+		padding: 6px 12px 6px 13px;
 		border-radius: 8px;
 		color: var(--ink-soft);
 	}
@@ -681,17 +811,25 @@
 		gap: 2px;
 		padding: 6px 8px 8px;
 	}
+	/* Within the sidebar, as the page beside it is there to be written on. */
 	.edge {
 		position: absolute;
-		inset: 0 -4px 0 auto;
+		inset: 0 0 0 auto;
 		z-index: 5;
-		width: 8px;
+		width: 6px;
 		cursor: ew-resize;
 		touch-action: none;
 	}
-	:global(:where([data-large])) {
-		.edge {
-			width: 16px;
-		}
+	.edge::after {
+		content: '';
+		position: absolute;
+		inset: 0 0 0 auto;
+		width: 2px;
+		background: var(--accent);
+		opacity: 0;
+		transition: opacity 120ms;
+	}
+	.edge:is(:hover, :active)::after {
+		opacity: 1;
 	}
 </style>

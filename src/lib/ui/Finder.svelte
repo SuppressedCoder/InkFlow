@@ -19,7 +19,7 @@
 	import MathText from '#lib/math/MathText.svelte';
 	import { call, type Page, type SearchHit } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
-	import { closedByPerson, dialogIn, dialogOut, showDialog } from './motion.ts';
+	import { cancelDialog, dialogIn, dialogOut, showDialog } from './motion.ts';
 	import { attempt } from './toast.svelte.ts';
 
 	let {
@@ -28,7 +28,7 @@
 		onclose
 	}: {
 		commands: Command[];
-		onopen: (page: string, object: string | null) => void;
+		onopen: (page: string, object: string | null, words?: string) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -96,7 +96,7 @@
 		title: hit.title || 'Untitled page',
 		snippet: hit.kind === 'title' ? undefined : hit.snippet,
 		where: `${hit.notebook}, ${hit.section}`,
-		run: () => onopen(hit.page_id, hit.object_id || null)
+		run: () => onopen(hit.page_id, hit.object_id || null, searched)
 	});
 	const commandItem = (c: Command): Item => ({
 		key: c.label,
@@ -182,8 +182,8 @@
 	{@attach showDialog}
 	in:dialogIn
 	out:dialogOut
-	onclose={(e) => closedByPerson(e.currentTarget) && onclose()}
-	onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
+	oncancel={(e) => cancelDialog(e, onclose)}
+	onclick={(e) => e.target === e.currentTarget && onclose()}
 	onkeydown={keydown}
 >
 	<label class="field">
@@ -217,6 +217,7 @@
 					<item.icon size={16} />
 					<span class="text">
 						<span class="title">{item.title}</span>
+						{#if item.where}<span class="where">{item.where}</span>{/if}
 						{#if item.snippet}
 							<span class="snippet">
 								{#each parts(item.snippet) as part, i (i)}{#if part.match}<mark><MathText text={part.text} /></mark
@@ -224,7 +225,6 @@
 							</span>
 						{/if}
 					</span>
-					{#if item.where}<span class="where">{item.where}</span>{/if}
 				</div>
 			{/each}
 		{:else}
@@ -290,46 +290,47 @@
 	}
 	.item {
 		display: flex;
-		align-items: center;
 		gap: 11px;
 		padding: 7px 10px;
 		border-radius: 8px;
 	}
 	.item > :global(svg) {
 		flex: none;
+		margin-top: 2.5px;
 		color: var(--ink-soft);
 	}
 	.item[aria-selected='true'] {
 		background: var(--accent-soft);
 	}
 	.text {
+		display: grid;
 		flex: 1;
+		grid-template-columns: minmax(0, 1fr) fit-content(45%);
+		column-gap: 12px;
+		align-items: baseline;
 		min-width: 0;
 	}
 	.title,
-	.snippet {
-		display: block;
+	.where {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	/* All of it can be read, as the words that were searched for may be at its end. */
 	.snippet {
+		grid-column: 1 / -1;
 		color: var(--ink-soft);
 		font-size: 13px;
+		overflow-wrap: anywhere;
 	}
 	mark {
 		border-radius: 2px;
-		background: rgb(242 196 0 / 0.4);
-		color: inherit;
+		background: rgb(242 196 0 / 0.32);
+		color: var(--ink);
 	}
 	.where {
-		flex: none;
-		max-width: 40%;
-		overflow: hidden;
-		color: var(--ink-faint);
+		color: var(--ink-soft);
 		font-size: 12px;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	p {
 		margin: 10px;

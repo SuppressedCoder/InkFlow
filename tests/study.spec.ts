@@ -51,8 +51,74 @@ test.describe('with the sidebar', () => {
 		await expect(page.locator('[data-object]')).toContainText('Respiration makes ATP');
 	});
 
+	test('without flashcards, the study page shows how to make some and nothing else', async ({ app }) => {
+		const { page } = app;
+		await page.getByLabel('Page title').fill('Osmosis');
+		await page.keyboard.press('Enter');
+		await page.getByRole('button', { name: /^Study/ }).click();
+		const main = page.getByRole('main');
+		await expect(main.getByRole('heading')).toHaveText(['No flashcards yet']);
+		await expect(main.getByRole('table')).toHaveCount(0);
+		await main.getByRole('button', { name: 'Make flashcards from “Osmosis”' }).click();
+		await expect(page.getByLabel('Page title')).toHaveValue('Osmosis');
+		await expect(page.getByRole('complementary', { name: 'Flashcards' })).toBeVisible();
+	});
+
+	test('a card that is being written is still there after a look at the study page', async ({ app }) => {
+		const { page } = app;
+		const cards = page.getByRole('complementary', { name: 'Flashcards' });
+		await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+		await cards.getByRole('button', { name: 'New card' }).click();
+		await page.keyboard.type('Osmosis');
+		await page.getByRole('button', { name: /^Study/ }).first().click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('No flashcards yet');
+		await expect(cards).toHaveCount(0);
+		await page.getByRole('treeitem').getByText('Untitled page').click();
+		await expect(cards.getByRole('textbox').first()).toHaveValue('Osmosis');
+	});
+
+	test('today’s cards lie on a pile that can be picked up', async ({ app }) => {
+		const { page } = app;
+		await app.addCard('What does $\\frac{d}{dx} \\sin x$ equal?', '$\\cos x$');
+		await page.getByRole('button', { name: /^Study/ }).click();
+		const top = page.locator('.pile .top');
+		await expect(top).toContainText('What does');
+		await expect(top.locator('.katex')).toHaveCount(1);
+		await expect(top).toContainText('My notebook');
+		await top.click();
+
+		// The card itself can be turned. Then only its back is seen, and not its front from behind.
+		const stage = page.getByRole('dialog', { name: 'Study flashcards' });
+		const front = stage.locator('.front');
+		await expect(front).toContainText('What does');
+		await front.click();
+		await expect(stage.getByRole('button', { name: /^Good/ })).toBeVisible();
+		const seen = await stage.locator('.back').screenshot();
+		await front.evaluate((el: HTMLElement) => (el.style.visibility = 'hidden'));
+		expect(seen.equals(await stage.locator('.back').screenshot())).toBe(true);
+		await page.keyboard.press('4');
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nothing left for today');
+		await expect(top).toHaveCount(0);
+		await expect(page.getByRole('main')).toContainText(/1 card will be due /);
+	});
+
+	test('flashcards go to the trash with their notebook, and come back with it', async ({ app }) => {
+		const { page } = app;
+		await app.addCard('One', 'Eins');
+		await app.open();
+		const study = page.getByRole('button', { name: /^Study/ });
+		await expect(study).toHaveText(/Study\s*1/);
+		await page.getByRole('treeitem', { name: 'My notebook' }).click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+		await expect(study).toHaveText(/Study\s*$/);
+		await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+		await expect(study).toHaveText(/Study\s*1/);
+	});
+
 	test('the dashboard follows a notebook that gets a new color or name', async ({ app }) => {
 		const { page } = app;
+		await app.addCard('One', 'Eins');
 		await page.getByRole('button', { name: /^Study/ }).click();
 		const row = page.getByRole('main').getByRole('row', { name: /My notebook/ });
 		await expect(row.locator('i')).toHaveAttribute('style', /--tab-blue/);

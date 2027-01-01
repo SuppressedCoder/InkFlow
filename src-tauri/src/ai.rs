@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use inkflow_ai::{
-    Ai, Ask, CardDraft, Error, Event, HandMath, KeyStore, Make, OnWork, Practice, QuizDraft,
+    Ai, Ask, CardDraft, Error, Event, HandMath, HandText, KeyStore, Make, OnWork, Practice,
+    QuizDraft,
 };
 use inkflow_core::{exam, Core};
 use tauri::ipc::Channel;
@@ -68,6 +69,11 @@ pub async fn ai_make_quiz(ai: State<'_, SharedAi>, make: Make) -> Result<QuizDra
 #[tauri::command]
 pub async fn ai_read_math(ai: State<'_, SharedAi>, make: Make) -> Result<HandMath, Error> {
     ai.read_math(make).await
+}
+
+#[tauri::command]
+pub async fn ai_read_text(ai: State<'_, SharedAi>, make: Make) -> Result<HandText, Error> {
+    ai.read_text(make).await
 }
 
 #[tauri::command]

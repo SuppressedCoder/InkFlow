@@ -32,19 +32,6 @@ export const slideOut = (_: Element): TransitionConfig => ({
 	css: (_, away) => `translate:${-100 * away}% 0`
 });
 
-/** Unrolls a window from the bar above it. */
-export const dropIn = (_: Element, { skip }: { skip?: boolean }): TransitionConfig => ({
-	duration: skip ? 0 : timed(ENTER),
-	easing: cubicOut,
-	css: (t, away) => `opacity:${t};translate:0 ${-10 * away}px;scale:${1 - 0.03 * away}`
-});
-
-export const dropOut = (_: Element, { skip }: { skip?: boolean }): TransitionConfig => ({
-	duration: skip ? 0 : timed(LEAVE),
-	easing: cubicIn,
-	css: (t, away) => `opacity:${t};translate:0 ${-10 * away}px;scale:${1 - 0.03 * away}`
-});
-
 export const fadeIn = (_: Element): TransitionConfig => ({
 	duration: timed(ENTER),
 	easing: cubicOut,
@@ -108,19 +95,68 @@ export function reorder(items: () => HTMLElement[]): () => void {
 	};
 }
 
-const leaving = new WeakSet<HTMLDialogElement>();
-
 /**
- * Whether a `close` event is news to the app. It comes late, when the app may have let go of the
- * dialog for another one already, or opened the same one again, and must not close either.
+ * Scrolls a list while its items unfold, so that everything from `first` to `last` can be seen, or
+ * as much of it as fits. With `top`, `first` also keeps that place in the window if it can. It ends
+ * once the rows are still, or when someone scrolls.
  */
-export const closedByPerson = (dialog: HTMLDialogElement): boolean =>
-	!leaving.has(dialog) && !dialog.open;
+export function keepInSight(list: HTMLElement, first: Element, last = first, top?: number): () => void {
+	// Rows start to move a moment after they were added.
+	const soon = performance.now() + 100;
+	const step = () => {
+		const [view, a, b] = [list, first, last].map((el) => el.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+		const still = a.top - (top ?? a.top);
+		const below = b.bottom - still - view.bottom;
+		list.scrollTop += Math.min(still + Math.max(0, below), a.top - view.top);
+		const moving = list.getAnimations({ subtree: true }).length > 0;
+		if (moving || performance.now() < soon) frame = requestAnimationFrame(step);
+	};
+	let frame = requestAnimationFrame(step);
+	const stop = () => {
+		cancelAnimationFrame(frame);
+		list.removeEventListener('wheel', stop);
+		list.removeEventListener('pointerdown', stop);
+	};
+	list.addEventListener('wheel', stop, { passive: true });
+	list.addEventListener('pointerdown', stop);
+	return stop;
+}
+
+/** In pixels. What comes from further away than this fades in on the last part of its way. */
+const NEAR = 32;
+
+/** Shows where something that just took its place in the layout came from. */
+export function arrive(item: Element, from: DOMRect, to: DOMRect): void {
+	const [dx, dy] = [from.x - to.x, from.y - to.y];
+	const part = Math.min(1, NEAR / Math.hypot(dx, dy));
+	item.animate(
+		{ translate: [`${dx * part}px ${dy * part}px`, '0 0'], opacity: [part < 1 ? 0 : 1, 1] },
+		{ duration: timed(ENTER), easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+	);
+}
+
+/** Fades the window over to something else. Nothing in it can be pressed for that moment. */
+export function fadeOver(change: () => void): void {
+	// Old versions of Safari can't.
+	if (prefersReducedMotion.current || !document.startViewTransition) return change();
+	// Changing it again at once ends the first fade early, which is fine.
+	document.startViewTransition(change).ready.catch(() => {});
+}
 
 /** Opens a dialog in front of everything, unless it is open. */
 export function showDialog(dialog: HTMLDialogElement): void {
-	leaving.delete(dialog);
 	if (!dialog.open) dialog.showModal();
+}
+
+/**
+ * For Escape in a dialog, which the app closes itself. If the browser did, the app would only hear
+ * of it a moment later, and the focus would go back to what opened the dialog.
+ */
+export function cancelDialog(e: Event, close: () => void): void {
+	// A list of files in the dialog that was left without a choice sends the same event.
+	if (e.target !== e.currentTarget) return;
+	e.preventDefault();
+	close();
 }
 
 /** Opens a dialog again that is still fading out. */
@@ -134,7 +170,6 @@ export function dialogIn(dialog: HTMLDialogElement): TransitionConfig {
  * page underneath takes the pen and the keyboard right away.
  */
 export function dialogOut(dialog: HTMLDialogElement): TransitionConfig {
-	leaving.add(dialog);
 	if (dialog.open) {
 		dialog.close();
 		// The browser gives the focus back to what opened the dialog, where canvas shortcuts don't work.

@@ -91,6 +91,32 @@ test('clicking anywhere starts typing, and an unused box leaves nothing behind',
 	expect(hits).toHaveLength(1);
 });
 
+test('one drag marks words in a text that is not open yet', async ({ app }) => {
+	const { page } = app;
+	await page.mouse.click(300, 300);
+	await page.keyboard.type('Cells break glucose down');
+	await page.keyboard.press('Escape');
+	await expect(page.getByLabel('Text box')).toHaveCount(0);
+	await page.keyboard.press('t');
+	const text = page.locator('[data-object]');
+	/** The place before this many letters. */
+	const before = (letters: number) =>
+		text.evaluate((box, letters) => {
+			const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+			const range = document.createRange();
+			range.setStart(walker.nextNode()!, letters);
+			const { left, top, height } = range.getBoundingClientRect();
+			return [left, top + height / 2] as [number, number];
+		}, letters);
+	await app.drag([await before(6), await before(11)]);
+	await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe('break');
+	await page.keyboard.press('Control+b');
+	await expect(text.locator('strong')).toHaveText('break');
+	// What is typed next takes its place.
+	await page.keyboard.type('take');
+	await expect(text).toHaveText('Cells take glucose down');
+});
+
 test('markdown shortcuts format text', async ({ app }) => {
 	await app.page.mouse.click(400, 300);
 	await app.page.keyboard.type('## Stages\n- Prophase\nMetaphase');
@@ -115,19 +141,22 @@ test('ink stays sharp and in place after zooming and panning', async ({ app }) =
 	await expect.poll(() => app.inkIn(490, 380, 120, 40)).toBeGreaterThan(before * 0.8);
 });
 
-test('copied objects paste as objects', async ({ app, context }) => {
+test('copied objects paste as objects, each where there is room', async ({ app, context }) => {
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await app.page.keyboard.press('b');
 	await app.pen(line(300, 300, 100, 40));
+	const one = await app.inkIn(290, 290, 130, 60);
 	await app.page.keyboard.press('Control+a');
 	await app.page.keyboard.press('Control+c');
-	await app.page.keyboard.press('Control+v');
-	await expect.poll(() => app.inkIn(560, 370, 200, 100)).toBeGreaterThan(100);
-	expect(await app.inkIn(290, 290, 130, 60)).toBeGreaterThan(100);
+	for (let copies = 1; copies <= 3; copies++) {
+		await app.page.keyboard.press('Control+v');
+		await expect.poll(() => app.inkIn(0, 0, 1280, 800)).toBeGreaterThan(one * (copies + 0.9));
+	}
+	expect(await app.inkIn(290, 290, 130, 60)).toBe(one);
 });
 
 test('the pen test reports how fast ink is drawn', async ({ app }) => {
-	await app.page.keyboard.press('Control+,');
+	await app.settings('Writing');
 	await app.page.getByRole('button', { name: 'Test how fast your pen is' }).click();
 	await app.page.getByLabel('Pen 1').click();
 	for (let i = 0; i < 4; i++) await app.pen(line(500, 200 + i * 40, 400, 30, 40));

@@ -1,40 +1,8 @@
 <script lang="ts" module>
 	import { assetUrl, call, type Page } from '#lib/ipc.ts';
-	import { PageDoc, type ImageObject, type PdfObject, type Storage } from './page-doc.ts';
+	import type { ImageObject, PdfObject } from './page-doc.ts';
 
-	const toBase64 = (bytes: Uint8Array) => {
-		let text = '';
-		for (let i = 0; i < bytes.length; i += 0x8000) {
-			text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-		}
-		return btoa(text);
-	};
-	const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-
-	const pdfTexts = new Map<string, Promise<Map<number, string>>>();
-
-	export function storageFor(id: string): Storage {
-		return {
-			id,
-			async load() {
-				return (await call('page_load', { id })).updates.map(fromBase64);
-			},
-			async append(update, index) {
-				await call('page_append', { id, update: toBase64(update), index });
-			},
-			async pdfText(asset, page) {
-				let pages = pdfTexts.get(asset);
-				if (!pages) {
-					pages = call('asset_text', { hash: asset }).then((rows) => new Map(rows));
-					pdfTexts.set(asset, pages);
-					// Kept only while one save is asking for many pages of the same file.
-					void pages.finally(() => setTimeout(() => pdfTexts.delete(asset), 1000));
-				}
-				return (await pages).get(page);
-			}
-		};
-	}
-
+	/** Where each page was left. */
 	const views = new Map<string, { x: number; y: number; z: number }>();
 </script>
 
@@ -50,139 +18,125 @@
 	import PinnedStem from '#lib/practice/PinnedStem.svelte';
 	import Question from '#lib/practice/Question.svelte';
 	import type { QuestionObject } from '#lib/practice/question.ts';
+	import { frame } from '#lib/ui/frame.svelte.ts';
+	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
 	import PaperSizes from '#lib/ui/PaperSizes.svelte';
 	import { viewRect } from './camera.ts';
 	import type { Rect } from './geometry.ts';
-	import { paperOf, sheetsIn, type PaperSize } from './paper.ts';
-	import { PageController, PHONE } from './controller.svelte.ts';
+	import { paperOf, roomOn, sheetsIn, type PaperSize } from './paper.ts';
+	import type { PageController } from './controller.svelte.ts';
 	import { shifted, STILL, type Shift } from './shift.ts';
 	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
+	import PageScrollbar from './PageScrollbar.svelte';
 	import { WHOLE } from './crop.ts';
 	import SnapMark from './SnapMark.svelte';
 	import SelectionFrame from './SelectionFrame.svelte';
 
 	let {
 		page,
+		opened,
 		naming = false,
-		opened = $bindable(null),
+		onnaming,
 		onrename,
 		onresize,
 		onerror
 	}: {
 		page: Page;
+		/** Its controller. This view closes the page when it goes. */
+		opened: PageController;
 		/** True for a page that was just made, whose title should take the keyboard. */
 		naming?: boolean;
-		/** The page's controller while it is open, for the toolbar and shortcuts. */
-		opened?: PageController | null;
+		/** Tells what the title is while it is being typed, and null once that ends. */
+		onnaming: (title: string | null) => void;
 		onrename: (id: string, title: string) => void;
 		onresize: (id: string, size: PaperSize | null) => void;
 		onerror: (message: string | null) => void;
 	} = $props();
 
-	// Kept apart from `opened`, which is cleared while this page is still being taken down.
-	let controller = $state.raw<PageController | null>(null);
-	let failed = $state<string | null>(null);
-
-	// This component is created anew for each page, so the id never changes under it.
+	// This component is created anew for each page, so these never change under it.
 	// svelte-ignore state_referenced_locally
-	const id = page.id;
+	const { id } = page;
+	// svelte-ignore state_referenced_locally
+	const controller = opened;
+	// svelte-ignore state_referenced_locally
+	controller.setPaper(paperOf(page.paper_size));
+	const before = views.get(id);
+	if (before) controller.setCameraSilently(before);
 
 	$effect(() => {
-		let gone = false;
-		let own: PageController | null = null;
-		PageDoc.open(storageFor(id)).then(
-			(doc) => {
-				if (gone) return void doc.close();
-				doc.onsaveerror = (e) => {
-					onerror(e ? `Your latest changes aren’t saved yet. InkFlow will keep trying. ${e.message}` : null);
-				};
-				const made = new PageController(doc, id);
-				own = made;
-				made.setPaper(paperOf(page.paper_size));
-				doc.onleave = () => made.finishOpen();
-				const view = views.get(id);
-				if (view) own.setCameraSilently(view);
-				controller = own;
-				opened = own;
-				readUnreadText(id, doc);
-			},
-			(e: Error) => (failed = e.message)
-		);
-		const saveNow = () => void own?.page.save();
-		window.addEventListener('blur', saveNow);
+		const own = controller.page;
+		own.onsaveerror = (e) => {
+			onerror(e ? `Your latest changes aren’t saved yet. InkFlow will keep trying. ${e.message}` : null);
+		};
+		own.onleave = finish;
+		readUnreadText(id, own);
+		const saveNow = () => void own.save();
 		const leave = () => {
-			own?.finishOpen();
+			finish();
 			saveNow();
 		};
+		window.addEventListener('blur', saveNow);
 		window.addEventListener('pagehide', leave);
 		return () => {
-			gone = true;
 			window.removeEventListener('blur', saveNow);
 			window.removeEventListener('pagehide', leave);
-			if (!own) return;
-			own.finishOpen();
-			views.set(id, own.camera);
-			const { page: doc } = own;
-			if (opened === own) opened = null;
-			void doc.close().then(() => call('page_close', { id }).catch(() => {}));
+			controller.finishOpen();
+			if (controller.untouched) views.delete(id);
+			else views.set(id, controller.camera);
+			void own.close().then(() => call('page_close', { id }).catch(() => {}));
 		};
 	});
 
-	let root = $state<HTMLElement>();
-	let ink = $state<HTMLCanvasElement>();
-	let active = $state<HTMLCanvasElement>();
-	let wet = $state<HTMLCanvasElement>();
+	/** Ends what is still being typed or drawn, before the app closes. */
+	const finish = () => {
+		heading.blur();
+		controller.finishOpen();
+	};
+
+	let heading: HTMLInputElement;
+	let root: HTMLElement;
+	let ink: HTMLCanvasElement;
+	let active: HTMLCanvasElement;
+	let wet: HTMLCanvasElement;
+	// Attaching reads the camera, which must not attach again on every pan.
+	$effect(() => untrack(() => controller.attach({ root, ink, active, wet })));
 
 	$effect(() => {
-		const target = controller;
-		if (target && root && ink && active && wet) {
-			const canvases = { root, ink, active, wet };
-			// Attaching reads the camera, which must not attach again on every pan.
-			return untrack(() => target.attach(canvases));
-		}
-	});
-	$effect(() => {
 		const { dark } = settings;
-		const target = controller;
-		untrack(() => target?.setDark(dark));
+		untrack(() => controller.setDark(dark));
 	});
 
 	$effect(() => {
 		// Another tool ends the curve, and another pen changes how it looks.
 		const { current } = tools;
 		void tools.pen;
-		const target = controller;
 		untrack(() => {
-			if (!target) return;
-			if (current === 'path') target.curveToPath();
-			else if (target.pen.path) target.finishPath();
-			if (target.curve && current !== 'curve') target.finishCurve();
-			target.snap = null;
-			target.redraw();
+			if (current === 'path') controller.curveToPath();
+			else if (controller.pen.path) controller.finishPath();
+			if (controller.curve && current !== 'curve') controller.finishCurve();
+			controller.snap = null;
+			controller.redraw();
 		});
 	});
 
 	$effect(() => {
 		const paper = paperOf(page.paper_size);
-		const target = controller;
-		untrack(() => target?.setPaper(paper));
+		untrack(() => controller.setPaper(paper));
 	});
 	$effect(() => {
-		void controller?.behind;
-		const target = controller;
-		untrack(() => target?.settle());
+		void controller.behind;
+		untrack(() => controller.settle());
 	});
 
 	const world = $derived.by(() => {
-		if (!controller) return '';
 		const { x, y, z } = controller.camera;
 		return `transform:translate(${-x * z}px,${-y * z}px) scale(${z})`;
 	});
 
 	/** The page pattern. Lines spread out when zoomed far out so they never turn to gray. */
 	const paper = $derived.by(() => {
-		if (!controller || page.template === 'blank') return '';
+		if (page.template === 'blank') return '';
 		const { x, y, z } = controller.camera;
 		let gap = page.template === 'lined' ? 32 : 24;
 		while (gap * z < 12) gap *= 2;
@@ -192,7 +146,7 @@
 	});
 
 	const sheets = $derived.by(() => {
-		if (!controller?.paper) return [];
+		if (!controller.paper) return [];
 		const { camera, width, height } = controller;
 		const { x, y, z } = camera;
 		return sheetsIn(controller.paper, viewRect(camera, width, height)).map(({ n, box }) => ({
@@ -202,7 +156,7 @@
 		}));
 	});
 
-	const shiftOf = (id: string) => (controller?.selection.has(id) ? controller.shift : null);
+	const shiftOf = (id: string) => (controller.selection.has(id) ? controller.shift : null);
 
 	function frameOf(object: ImageObject | PdfObject | QuestionObject, shift: Shift | null): string {
 		const s = shift ?? STILL;
@@ -219,7 +173,7 @@
 
 	/** While a picture is cropped, all of it shows. */
 	function shown(id: string, object: ImageObject | PdfObject): ImageObject | PdfObject {
-		const cropping = controller?.cropping;
+		const { cropping } = controller;
 		if (cropping?.id !== id || object.t !== 'image') return object;
 		return { ...object, ...cropping.full, crop: null };
 	}
@@ -245,7 +199,7 @@
 		penErases = penNear && (buttons & 32) !== 0;
 	}
 
-	const cursor = $derived(controller ? controller.effectiveTool : 'text');
+	const cursor = $derived(controller.effectiveTool);
 	const created = $derived(
 		new Date(page.created_at).toLocaleDateString(undefined, {
 			weekday: 'long',
@@ -256,6 +210,7 @@
 	);
 
 	const title = (input: HTMLInputElement) => {
+		heading = input;
 		if (untrack(() => naming)) input.focus({ preventScroll: true });
 	};
 </script>
@@ -264,10 +219,10 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <div
-	class="page {controller?.paper ? 'on-desk' : page.template}"
+	class="page {controller.paper ? 'on-desk' : page.template}"
 	data-cursor={penErases ? 'eraser' : cursor === 'zoom' && altHeld ? 'zoom-out' : cursor}
 	data-pen={penNear || undefined}
-	data-snap={controller?.snap?.does}
+	data-snap={controller.snap?.does}
 	role="application"
 	aria-label="Page canvas"
 	bind:this={root}
@@ -276,110 +231,125 @@
 	onpointermove={watchPen}
 	onpointerdown={watchPen}
 	onpointerup={watchPen}
-	onclick={(e) => controller?.tap(e)}
-	oncontextmenu={(e) => controller?.contextMenu(e)}
+	onclick={(e) => controller.tap(e)}
+	oncontextmenu={(e) => controller.contextMenu(e)}
 >
-	{#if failed}
-		<div class="notice" role="alert" data-ui>
-			<p>InkFlow couldn’t open this page. Nothing in it was changed.</p>
-			<p>{failed}</p>
-		</div>
-	{/if}
+	<div class="glass"></div>
 	{#each sheets as sheet (sheet.n)}
 		<div class="sheet {page.template}" style={sheet.style}>
-			{#if controller?.paper?.h !== Infinity && (controller?.camera.z ?? 0) >= 0.5}
+			{#if controller.paper?.h !== Infinity && controller.camera.z >= 0.5}
 				<span>{sheet.n + 1}</span>
 			{/if}
 		</div>
 	{/each}
-	{#if controller}
-		<div class="world" style={world}>
-			{#each controller.placed as item (item.id)}
-				{#if item.object.t === 'text'}
-					<TextBox id={item.id} object={item.object} {controller} shift={shiftOf(item.id)} />
-				{:else if item.object.t === 'question'}
-					<div class="placed" data-object={item.id} style={frameOf(item.object, shiftOf(item.id))}>
-						<Question id={item.id} object={item.object} {controller} />
-					</div>
-				{:else}
-					{const object = $derived(shown(item.id, item.object))}
-					<div class="placed" data-object={item.id} style={frameOf(object, shiftOf(item.id))}>
-						{#if object.t === 'image'}
-							<!-- crossorigin lets the picture be part of what Claude is shown. -->
-							<img
-								src={assetUrl(object.asset)}
-								style={pictureStyle(object)}
-								alt=""
-								crossorigin="anonymous"
-								draggable="false"
-								decoding="async"
-							/>
-						{:else}
-							<PdfPage {object} {controller} />
-						{/if}
-					</div>
-				{/if}
-			{/each}
-			{#if controller.pointedAt}
-				{#key controller.pointedAt}
-					<div
-						class="pointed"
-						style={outline(controller.pointedAt.box)}
-						onanimationend={() => controller && (controller.pointedAt = null)}
-					></div>
-				{/key}
+	<div class="world" style={world}>
+		{#each controller.placed as item (item.id)}
+			{#if item.object.t === 'text'}
+				<TextBox id={item.id} object={item.object} {controller} shift={shiftOf(item.id)} />
+			{:else if item.object.t === 'question'}
+				<div class="placed" data-object={item.id} style={frameOf(item.object, shiftOf(item.id))}>
+					<Question id={item.id} object={item.object} {controller} />
+				</div>
+			{:else}
+				{const object = $derived(shown(item.id, item.object))}
+				<div class="placed" data-object={item.id} style={frameOf(object, shiftOf(item.id))}>
+					{#if object.t === 'image'}
+						<!-- crossorigin lets the picture be part of what Claude is shown. -->
+						<img
+							src={assetUrl(object.asset)}
+							style={pictureStyle(object)}
+							alt=""
+							crossorigin="anonymous"
+							draggable="false"
+							decoding="async"
+						/>
+					{:else}
+						<PdfPage {object} {controller} />
+					{/if}
+				</div>
 			{/if}
-			<div class={['heading', { reachable: tools.current === 'text' }]}>
+		{/each}
+		{#if controller.pointedAt}
+			{#key controller.pointedAt}
+				<div
+					class="pointed"
+					style={outline(controller.pointedAt.box)}
+					onanimationend={() => (controller.pointedAt = null)}
+				></div>
+			{/key}
+		{/if}
+		{#if controller.found}
+			{#each controller.found.boxes as box, i (i)}
+				<div
+					class="found"
+					style="width:{box.w}px;height:{box.h}px;transform:translate({box.x}px,{box.y}px)"
+					in:fadeIn|global
+					out:fadeOut|global
+				></div>
+			{/each}
+		{/if}
+		<div class={['heading', { reachable: tools.current === 'text' }]}>
+			<!-- A press beside a short title is meant for it too. -->
+			<label data-ui={tools.current === 'text' ? '' : undefined}>
 				<input
 					{@attach title}
-					data-ui={tools.current === 'text' ? '' : undefined}
+					bind:offsetWidth={controller.titleWidth}
+					style="max-width:{controller.paper ? roomOn(controller.paper) : 1200}px"
 					value={page.title}
 					placeholder="Untitled page"
 					aria-label="Page title"
 					spellcheck="true"
+					oninput={(e) => onnaming(e.currentTarget.value.trim())}
 					onchange={(e) => onrename(id, e.currentTarget.value.trim())}
+					onblur={() => onnaming(null)}
 					onkeydown={(e) => {
-						if (e.key === 'Enter') e.currentTarget.blur();
+						// Enter can also end a word that takes several keys, as in Vietnamese.
+						if (e.isComposing) return;
+						if (e.key === 'Enter') {
+							e.preventDefault();
+							e.currentTarget.blur();
+							// The notes come next. Without a place to type, their letters would pick tools.
+							if (controller.empty) controller.typeNext();
+						}
 						if (e.key === 'Escape') {
 							e.currentTarget.value = page.title;
 							e.currentTarget.blur();
 						}
 					}}
 				/>
-				<time datetime={new Date(page.created_at).toISOString()}>{created}</time>
-				{#if controller.empty}
-					<!-- Stays large enough to press where paper is zoomed out to fit, as on a phone. -->
-					<div
-						class="kind"
-						role="radiogroup"
-						aria-label="Kind of page"
-						style="scale:{Math.max(1, 1 / controller.camera.z)}"
-						data-ui
-					>
-						<PaperSizes current={page.paper_size} onpick={(size) => onresize(id, size)} />
-					</div>
-				{/if}
-			</div>
+			</label>
+			<time datetime={new Date(page.created_at).toISOString()}>{created}</time>
+			{#if controller.empty}
+				<!-- Stays large enough to press where paper is zoomed out to fit, as on a phone. -->
+				<div
+					class="kind"
+					role="radiogroup"
+					aria-label="Kind of page"
+					style="scale:{Math.max(1, 1 / controller.camera.z)}"
+					data-ui
+				>
+					<PaperSizes current={page.paper_size} onpick={(size) => onresize(id, size)} />
+				</div>
+			{/if}
 		</div>
-	{/if}
-	<canvas bind:this={ink} class={{ ready: controller }}></canvas>
+	</div>
+	<canvas bind:this={ink}></canvas>
 	<canvas bind:this={active}></canvas>
 	<canvas bind:this={wet}></canvas>
-	{#if controller}
-		{#if controller.cropping}
-			<CropFrame {controller} cropping={controller.cropping} />
-		{:else}
-			<SelectionFrame {controller} />
-		{/if}
-		{#if controller.editing && controller.tableEditor}
-			<TableBar {controller} editor={controller.tableEditor} />
-		{:else if controller.editing && controller.textEditor && settings.largeButtons && controller.width >= PHONE}
-			<TextBar {controller} editor={controller.textEditor} />
-		{/if}
-		{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}
-		<PinnedStem {controller} />
-		{#if controller.snap}<SnapMark {controller} snap={controller.snap} />{/if}
+	{#if controller.cropping}
+		<CropFrame {controller} cropping={controller.cropping} />
+	{:else}
+		<SelectionFrame {controller} />
 	{/if}
+	{#if controller.editing && controller.tableEditor}
+		<TableBar {controller} editor={controller.tableEditor} />
+	{:else if controller.editing && controller.textEditor && settings.largeButtons && !frame.phone}
+		<TextBar {controller} editor={controller.textEditor} />
+	{/if}
+	{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}
+	<PinnedStem {controller} />
+	{#if controller.snap}<SnapMark {controller} snap={controller.snap} />{/if}
+	<PageScrollbar {controller} />
 </div>
 
 <style>
@@ -390,6 +360,20 @@
 		overflow: clip;
 		contain: strict;
 		background-color: var(--paper);
+	}
+	/*
+	 * A pen or finger must never scroll the page, or its stroke would be cut off. But Windows
+	 * writes by hand only into fields with no `touch-action: none` around them, so the page
+	 * itself can't have it. Everything on it does instead, apart from the fields.
+	 */
+	.glass {
+		position: absolute;
+		inset: 0;
+	}
+	.page > :global(:not(.world, [role='toolbar'])),
+	.page > :global([role='toolbar'] button),
+	.world > :global(:not(.editing, .heading)),
+	.heading > :not(label) {
 		touch-action: none;
 	}
 	.page.on-desk {
@@ -487,11 +471,6 @@
 		height: 0;
 		transform-origin: 0 0;
 	}
-	/* A page fades in without moving. The canvases for ink on its way from the pen are left alone. */
-	.world,
-	canvas.ready {
-		animation: fade-in 160ms;
-	}
 	.pointed {
 		position: absolute;
 		top: 0;
@@ -508,6 +487,23 @@
 		100% {
 			opacity: 0;
 		}
+	}
+	/* Like a highlighter over the words, which stay as dark as they were. */
+	.found {
+		position: absolute;
+		top: 0;
+		left: 0;
+		box-sizing: content-box;
+		margin: -1px -2px;
+		padding: 1px 2px;
+		border-radius: 3px;
+		background: rgb(255 227 112);
+		mix-blend-mode: multiply;
+		pointer-events: none;
+	}
+	:global([data-theme='dark']) .found {
+		background: rgb(104 82 0);
+		mix-blend-mode: screen;
 	}
 	.placed {
 		position: absolute;
@@ -536,22 +532,33 @@
 		margin: 14px 0 0 -6px;
 		transform-origin: 0 0;
 		pointer-events: auto;
-		animation: fade-in 160ms;
 	}
-	.heading.reachable input {
+	.heading label {
+		display: block;
+		cursor: text;
+	}
+	.heading.reachable :is(label, input) {
 		pointer-events: auto;
 	}
+	/* As wide as what is in it, so that a long title is not cut off. */
 	.heading input {
-		width: 100%;
+		display: block;
 		padding: 0 0 4px;
+		field-sizing: content;
 		border: 0;
 		background: none;
 		font-size: 28px;
 		font-weight: 650;
 		line-height: 1.25;
 		letter-spacing: -0.02em;
+		text-overflow: ellipsis;
 		outline: none;
 		pointer-events: none;
+	}
+	@supports not (field-sizing: content) {
+		.heading input {
+			width: 100%;
+		}
 	}
 	.heading input::placeholder {
 		color: var(--ink-faint);
@@ -559,12 +566,5 @@
 	.heading time {
 		color: var(--ink-faint);
 		font-size: 13px;
-	}
-	.notice {
-		position: absolute;
-		inset: 30% 0 auto;
-		width: min(420px, 90%);
-		margin: 0 auto;
-		text-align: center;
 	}
 </style>

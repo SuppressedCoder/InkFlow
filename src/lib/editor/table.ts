@@ -6,7 +6,7 @@ import { TableMap } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import * as Y from 'yjs';
 
-const NEW_COLUMN = 140;
+export const NEW_COLUMN = 140;
 const LEAST_COLUMN = 40;
 /** How close to a line between columns a press takes hold of it, in screen pixels. */
 const REACH = { mouse: 5, pen: 8, touch: 12 };
@@ -19,11 +19,11 @@ export const tableNodes = [
 	TableCell
 ];
 
-/** The content of a text box that holds an empty table. */
-export function emptyTable(rows: number, columns: number): Record<string, unknown> {
+/** The content of a text box that holds an empty table, with columns this wide. */
+export function emptyTable(rows: number, columns: number, width = NEW_COLUMN): Record<string, unknown> {
 	const cell = (type: string) => ({
 		type,
-		attrs: { colwidth: [NEW_COLUMN] },
+		attrs: { colwidth: [width] },
 		content: [{ type: 'paragraph' }]
 	});
 	const row = (type: string) => ({
@@ -33,8 +33,6 @@ export function emptyTable(rows: number, columns: number): Record<string, unknow
 	const rest = Array.from({ length: rows - 1 }, () => row('tableCell'));
 	return { type: 'doc', content: [{ type: 'table', content: [row('tableHeader'), ...rest] }] };
 }
-
-export const tableWidth = (columns: number) => columns * NEW_COLUMN;
 
 export const hasTable = (body: Y.XmlFragment) =>
 	body.toArray().some((block) => block instanceof Y.XmlElement && block.nodeName === 'table');
@@ -65,6 +63,12 @@ function columnWidths(table: Node): number[] {
 	return widths;
 }
 
+/** Makes columns narrower that are wider than `room` together. */
+export function fitColumns(widths: number[], room: number): number[] {
+	const total = widths.reduce((sum, w) => sum + w, 0);
+	return total <= room ? widths : widths.map((w) => Math.max(LEAST_COLUMN, Math.floor((w * room) / total)));
+}
+
 function setColumnWidths(tr: Transaction, tablePos: number, widths: number[]): void {
 	const table = tr.doc.nodeAt(tablePos)!;
 	const map = TableMap.get(table);
@@ -79,7 +83,8 @@ function setColumnWidths(tr: Transaction, tablePos: number, widths: number[]): v
 /** What the buttons beside a table do. Taking away the only row or column takes the table. */
 export const tableActions = {
 	addRow: (editor: Editor) => editor.chain().focus().addRowAfter().run(),
-	addColumn: (editor: Editor) =>
+	/** On paper, which leaves `room` for the table, the other columns make place for the new one. */
+	addColumn: (editor: Editor, room: number) =>
 		editor
 			.chain()
 			.focus()
@@ -89,9 +94,11 @@ export const tableActions = {
 				for (let depth = $from.depth; depth > 0; depth--) {
 					if ($from.node(depth).type.name !== 'table') continue;
 					const widths = columnWidths($from.node(depth));
+					const set = widths.filter((w) => w > 0);
 					// Where columns have set widths, a new one has too. Elsewhere all fit their content.
-					if (widths.some((w) => w > 0)) {
-						setColumnWidths(tr, $from.before(depth), widths.map((w) => w || NEW_COLUMN));
+					if (set.length > 0) {
+						const usual = Math.min(NEW_COLUMN, Math.round(set.reduce((a, b) => a + b) / set.length));
+						setColumnWidths(tr, $from.before(depth), fitColumns(widths.map((w) => w || usual), room));
 					}
 					break;
 				}

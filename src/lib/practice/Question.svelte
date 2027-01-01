@@ -290,7 +290,7 @@
 		border-radius: 50%;
 		font: 600 14px var(--font);
 	}
-	.choice button:hover:not(:disabled) {
+	.choice button:hover:not(:disabled, [aria-checked='true']) {
 		background: var(--hover);
 	}
 	.choice button[aria-checked='true'] {
@@ -452,6 +452,10 @@
 		gap: 8px;
 		padding: 0 20px 6px;
 	}
+	footer button,
+	footer strong {
+		flex: none;
+	}
 	footer button {
 		height: 34px;
 		padding: 0 13px;
@@ -465,6 +469,9 @@
 	footer .main:not(:disabled) {
 		background: var(--accent);
 		color: var(--on-accent);
+	}
+	footer .main:hover:not(:disabled) {
+		background: var(--accent-over);
 	}
 	footer button:disabled {
 		opacity: 0.45;
