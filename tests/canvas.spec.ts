@@ -115,15 +115,18 @@ test('ink stays sharp and in place after zooming and panning', async ({ app }) =
 	await expect.poll(() => app.inkIn(490, 380, 120, 40)).toBeGreaterThan(before * 0.8);
 });
 
-test('copied objects paste as objects', async ({ app, context }) => {
+test('copied objects paste as objects, each where there is room', async ({ app, context }) => {
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await app.page.keyboard.press('b');
 	await app.pen(line(300, 300, 100, 40));
+	const one = await app.inkIn(290, 290, 130, 60);
 	await app.page.keyboard.press('Control+a');
 	await app.page.keyboard.press('Control+c');
-	await app.page.keyboard.press('Control+v');
-	await expect.poll(() => app.inkIn(560, 370, 200, 100)).toBeGreaterThan(100);
-	expect(await app.inkIn(290, 290, 130, 60)).toBeGreaterThan(100);
+	for (let copies = 1; copies <= 3; copies++) {
+		await app.page.keyboard.press('Control+v');
+		await expect.poll(() => app.inkIn(0, 0, 1280, 800)).toBeGreaterThan(one * (copies + 0.9));
+	}
+	expect(await app.inkIn(290, 290, 130, 60)).toBe(one);
 });
 
 test('the pen test reports how fast ink is drawn', async ({ app }) => {

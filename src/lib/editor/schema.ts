@@ -24,10 +24,12 @@ export const textExtensions: Extensions = [
 export const textSchema = getSchema(textExtensions);
 const serializer = DOMSerializer.fromSchema(textSchema);
 
+export const textHtml = (body: XmlFragment) =>
+	serializer.serializeFragment(yXmlFragmentToProseMirrorRootNode(body, textSchema).content);
+
 /** Fills `host` with the finished text. Much lighter than keeping an editor open. */
 export function renderText(body: XmlFragment, host: HTMLElement): void {
-	const root = yXmlFragmentToProseMirrorRootNode(body, textSchema);
-	host.replaceChildren(serializer.serializeFragment(root.content));
+	host.replaceChildren(textHtml(body));
 	typesetBlocks(host);
 	for (const block of host.querySelectorAll('p:empty')) block.append(document.createElement('br'));
 }

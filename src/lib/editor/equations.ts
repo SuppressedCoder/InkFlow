@@ -4,6 +4,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/s
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap';
 import { findEquations } from '#lib/math/equations.ts';
+import { keepMath } from '#lib/math/pasted.ts';
 import { isLatex, mathElement } from '#lib/math/render.ts';
 import { findTypedMath, isFinished, toLatex } from '#lib/math/typed.ts';
 import { settings } from '#lib/settings.svelte.ts';
@@ -145,6 +146,7 @@ const typesetMath = () => {
 	let last: { state: EditorState; set: DecorationSet } | null = null;
 	return new Plugin({
 		props: {
+			transformPastedHTML: keepMath,
 			decorations(state) {
 				if (!last || !last.state.doc.eq(state.doc) || !last.state.selection.eq(state.selection)) {
 					last = { state, set: decorate(state) };

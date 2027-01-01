@@ -606,10 +606,6 @@ export class PageController {
 		return this.canvases.root.getBoundingClientRect();
 	}
 
-	get center(): Point {
-		return toPage(this.camera, { x: this.clear / 2, y: this.height / 2 });
-	}
-
 	private wheel(e: WheelEvent): void {
 		e.preventDefault();
 		if (this.gesture) return;
@@ -1715,6 +1711,8 @@ export class PageController {
 
 	select(ids: Iterable<string>): void {
 		this.selection = new Set(ids);
+		// What was added in the middle of typing is in hand now.
+		if (this.selection.size > 0) this.stopEditing();
 		this.heldByButton = false;
 		this.measureSelection();
 	}
@@ -1923,7 +1921,19 @@ export class PageController {
 				content: line ? [{ type: 'text', text: line }] : []
 			}))
 		};
-		const w = text.length > 60 ? Math.min(560, this.widest) : null;
+		this.insertContent(content, text.length > 60 ? 560 : null, at);
+	}
+
+	/** Adds formatted text in a new box: around a place, or in free room if none is given. */
+	insertHtml(html: string, w: number | null = 520, at?: Point): void {
+		const holder = document.createElement('div');
+		holder.innerHTML = html;
+		const content = ProseMirrorParser.fromSchema(textSchema).parse(holder).toJSON();
+		this.insertContent(content, w, at);
+	}
+
+	private insertContent(content: Record<string, unknown>, wanted: number | null, at?: Point): void {
+		const w = wanted && Math.min(wanted, this.widest);
 		if (!at) return this.insertInRoom(content, w);
 		const copy = { t: 'text' as const, z: 0, x: at.x - (w ?? 120) / 2, y: at.y - 40, w, content };
 		this.insertCopies([copy], { x: 0, y: 0 });
@@ -1934,7 +1944,8 @@ export class PageController {
 		const column = Math.min(NEW_COLUMN, Math.floor(this.widest / columns));
 		const size = { w: columns * column, h: rows * 34 };
 		// The bar of the table is above it while someone types there, and would hide what it lies on.
-		const at = this.placeFor(size, 14 + ((settings.largeButtons ? 52 : 38) + 10) / this.camera.z);
+		const above = 14 + ((settings.largeButtons ? 52 : 38) + 10) / this.camera.z;
+		const at = this.placeFor(size, { above });
 		const copy = { t: 'text' as const, z: 0, ...at, w: null, content: emptyTable(rows, columns, column) };
 		const id = this.page.step(() => pasteObject(this.page, copy, { x: 0, y: 0 }));
 		this.select([]);
@@ -1943,14 +1954,6 @@ export class PageController {
 		this.bringIntoSight({ ...at, ...size });
 		this.draw();
 		this.startEditing(id);
-	}
-
-	/** Adds formatted text in a new box, in free room. */
-	insertHtml(html: string, w: number | null = 520): void {
-		const holder = document.createElement('div');
-		holder.innerHTML = html;
-		const content = ProseMirrorParser.fromSchema(textSchema).parse(holder).toJSON();
-		this.insertInRoom(content, w && Math.min(w, this.widest));
 	}
 
 	/** Adds text where there is room for it, and selects it. */
@@ -1963,7 +1966,7 @@ export class PageController {
 		this.draw();
 		flushSync();
 		this.measureTexts();
-		page.patch(id, this.placeFor(scene.bounds(id)!, 24, id));
+		page.patch(id, this.placeFor(scene.bounds(id)!, { self: id }));
 		page.undo.stopCapturing();
 		tools.current = 'select';
 		this.select([id]);
@@ -1985,29 +1988,31 @@ export class PageController {
 	 * Where something new goes that nobody pointed out a place for: at the caret if nothing is
 	 * typed there yet, below the text that is being typed, or else in the first free place in view,
 	 * in line with the text there. It covers no text, picture, or ink, and a PDF page or a question
-	 * only if nothing else is in view. `self` is the new thing, if it is on the page already.
+	 * only if nothing else is in view. `self` is the new thing, if it is on the page already. With
+	 * `after`, it goes below that.
 	 */
-	placeFor(size: { w: number; h: number }, above = 24, self?: string): Point {
+	placeFor(
+		size: { w: number; h: number },
+		{ above = 24, self, after }: { above?: number; self?: string; after?: string } = {}
+	): Point {
 		this.measureTexts();
-		const { scene, paper, titleWidth, editing } = this;
-		const typed = editing ? scene.bounds(editing) : undefined;
-		if (typed && this.textEditor?.isEmpty && !this.tableEditor) return { x: typed.x, y: typed.y };
+		const { scene, paper, editing } = this;
+		const typed = scene.bounds(after ?? editing ?? '');
+		if (typed && !after && this.textEditor?.isEmpty && !this.tableEditor) return { x: typed.x, y: typed.y };
 		const view = viewRect(this.camera, this.clear, this.height);
 		const { z } = this.camera;
 		const texts = scene.placedIn(view).filter((p) => p.object.t === 'text' && p.id !== self);
 		const margin = paper || contains(view, { x: 0, y: view.y }) ? 0 : view.x + 60 / z;
 		const left = typed?.x ?? (texts.length > 0 ? Math.min(...texts.map((p) => p.box.x)) : margin);
 		const [first, end] = paper ? [0, LEFT + paper.w] : [view.x + 12 / z, view.x + view.w];
+		// What is too wide for the view stays in line with the text.
+		const last = end - 24 - size.w;
 		const from = {
-			x: Math.max(first, Math.min(end - 24 - size.w, left)),
-			y: typed ? typed.y + typed.h : view.y + this.covered.top / z
+			x: Math.max(first, last < first ? left : Math.min(left, last)),
+			y: Math.max(TITLE_HEIGHT, typed ? typed.y + typed.h : view.y + this.covered.top / z)
 		};
-		const title = { x: 0, y: 0, w: titleWidth, h: TITLE_HEIGHT };
 		const find = (sheets: boolean) =>
-			findRoom(from, size, above, paper, (area) => {
-				const lowest = scene.lowestIn(area, sheets, self);
-				return intersects(area, title) ? Math.max(lowest ?? 0, TITLE_HEIGHT) : lowest;
-			});
+			findRoom(from, size, above, paper, (area) => scene.lowestIn(area, sheets, self));
 		// What is typed on a PDF page goes on there.
 		const free = find(!typed);
 		return typed || free.y + size.h <= view.y + view.h ? free : find(false);
@@ -2122,10 +2127,13 @@ export class PageController {
 		if (this.canWriteAt(at)) this.typeAt({ x: at.x, y: at.y - 12 });
 	}
 
-	/** Starts the first line of text on an empty page, below its title. */
-	typeFirstLine(): void {
+	/** Goes on with a new line of text: the first of the page, or the next after something on it. */
+	typeNext(after?: string): void {
+		const line = { w: 1, h: 24 };
+		const place = this.placeFor(line, { above: after ? 12 : 24, after });
 		this.caret = null;
-		this.typeAt(this.placeFor({ w: 1, h: 24 }));
+		this.typeAt(place);
+		this.bringIntoSight({ ...place, ...line });
 	}
 
 	private typeAt(at: Point): void {

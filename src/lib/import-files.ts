@@ -56,9 +56,8 @@ async function addFiles(files: readonly File[], controller: PageController, at?:
 				readUnreadText(controller.pageId, page);
 			} else {
 				const offset = images.length * 24;
-				images.push(
-					await addImage(file, name, mime, controller, at && { x: at.x + offset, y: at.y + offset })
-				);
+				const place = at && { x: at.x + offset, y: at.y + offset };
+				images.push(await addImage(file, name, mime, controller, place, images.at(-1)));
 			}
 		} catch (e) {
 			toasts.error(e);
@@ -66,12 +65,13 @@ async function addFiles(files: readonly File[], controller: PageController, at?:
 			toasts.dismiss(progress);
 		}
 	}
-	if (images.length > 0) {
-		tools.current = 'select';
-		controller.select(images);
-		const first = controller.scene.bounds(images[0]!);
-		if (!at && first) controller.bringIntoSight(first);
-	}
+	const [first] = images;
+	if (!first) return;
+	// Whoever pasted them while typing goes on below.
+	if (!at && controller.textEditor?.isFocused) return controller.typeNext(images.at(-1));
+	tools.current = 'select';
+	controller.select(images);
+	if (!at) controller.bringIntoSight(controller.scene.bounds(first)!);
 }
 
 async function addPdf(file: File, name: string, controller: PageController): Promise<void> {
@@ -101,12 +101,15 @@ async function addImage(
 	name: string,
 	mime: string,
 	controller: PageController,
-	at?: Point
+	at?: Point,
+	last?: string
 ): Promise<string> {
 	const asset = await importAsset(name, mime, await file.arrayBuffer());
 	const size = await imageSize(file, name, mime, Math.min(640, controller.widest));
 	const { page } = controller;
-	const place = at ? { x: at.x - size.w / 2, y: at.y - size.h / 2 } : controller.placeFor(size);
+	const place = at
+		? { x: at.x - size.w / 2, y: at.y - size.h / 2 }
+		: controller.placeFor(size, { after: last });
 	return page.step(() =>
 		page.add({ t: 'image', z: page.nextZ(), asset: asset.hash, ...place, ...size })
 	);
