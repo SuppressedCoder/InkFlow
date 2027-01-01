@@ -184,7 +184,7 @@ export class PageController {
 
 	attach(canvases: Canvases): () => void {
 		this.canvases = canvases;
-		this.wet = new WetInk(canvases.wet);
+		this.wet = new WetInk(canvases.wet, canvases.root);
 		const { root } = canvases;
 		const observer = new ResizeObserver(() => this.resize());
 		observer.observe(root);
@@ -1015,11 +1015,14 @@ export class PageController {
 	private startInk(e: PointerEvent): void {
 		const pen = this.penStyle;
 		const color = this.scene.dark ? inkOnDark(pen.color) : pen.color;
-		this.gesture = { kind: 'ink' };
+		const gesture: Gesture = { kind: 'ink' };
+		this.gesture = gesture;
 		this.simulated = e.pointerType !== 'pen';
 		this.letGo();
 		this.wet.begin({ ...pen, color }, this.simulated, this.camera, this.dpr);
 		latency.strokeStarted(e.timeStamp);
+		latency.help = this.wet.help;
+		latency.watchFrames(() => this.gesture === gesture);
 		this.extendInk(e, true);
 	}
 
@@ -1045,16 +1048,14 @@ export class PageController {
 		}
 		if (keep) {
 			const events = coalesced(e);
-			this.wet.add(events.map((c) => this.inkPoint(c)));
+			this.wet.add(events.map((c) => ({ at: this.inkPoint(c), time: c.timeStamp })));
 			this.lastAt = this.local(e);
-			this.wet.paint();
+			this.wet.paint(e.type !== 'pointerrawupdate');
 			latency.record(e.timeStamp, started, performance.now(), events.length);
 			this.watchForHold();
-		}
-		if (e.type === 'pointermove') {
-			const ahead = e.getPredictedEvents?.().slice(0, 2) ?? [];
-			if (ahead.length > 0) this.wet.paint(ahead.map((p) => this.inkPoint(p)));
-		}
+		} else this.wet.paint(true);
+		// This event comes right before each frame.
+		if (e.type === 'pointermove') this.wet.lead(e);
 	}
 
 	private hold: { at: Point; timer: ReturnType<typeof setTimeout> } | null = null;
