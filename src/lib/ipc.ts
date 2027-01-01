@@ -362,6 +362,14 @@ export interface HandMath {
 }
 /** Reads the handwriting in `image` as LaTeX. */
 export const readMath = (make: Make) => claude<HandMath>('read_math', { make });
+export interface HandText {
+	/** Plain text, with math between dollar signs. */
+	text: string;
+	/** What Claude could not read for certain, or empty. */
+	unsure: string;
+}
+/** Reads the handwriting in `image` as words. */
+export const readText = (make: Make) => claude<HandText>('read_text', { make });
 /** Mirrors `Wanted` in `crates/inkflow-core/src/exam.rs`. */
 export interface Wanted {
 	/** A topic, or a whole question that was pasted. */
@@ -439,6 +447,23 @@ export interface TidyPart {
 export const tidyWork = (make: OnWork) => claude<{ parts: TidyPart[] }>('tidy_work', { make });
 /** Checks a key with Claude and stores it, or forgets the stored one. */
 export const setClaudeKey = (key: string | null) => claude<null>('set_key', { key });
+
+async function handwriting<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+	try {
+		if (desktop) return await invoke<T>(`handwriting_${name}`, args);
+		return (await bridge(`/handwriting/${name}`, {
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(args)
+		})) as T;
+	} catch (e) {
+		throw toError(e);
+	}
+}
+/** Whether this computer can read handwriting by itself, as Windows can. */
+export const canReadStrokes = () => handwriting<boolean | null>('on');
+/** The words in pen strokes, read without Claude and without a network. */
+export const readStrokes = (strokes: [x: number, y: number][][]) =>
+	handwriting<string>('read', { strokes });
 
 /** Runs a command that only the desktop app has. */
 async function native<T>(name: string): Promise<T> {

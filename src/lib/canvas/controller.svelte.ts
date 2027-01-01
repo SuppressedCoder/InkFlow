@@ -22,7 +22,7 @@ import { keepOnPaper, LEFT, onPaper, TOP, zoomToFit, type Paper } from './paper.
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
-import { anchorsOf, asInk, inkBounds, inkLayers, layersOf, packPoints, pencilPressure, type Ink, type InkPoint } from './stroke.ts';
+import { anchorsOf, asInk, inkBounds, inkLayers, layersOf, packPoints, pencilPressure, unpackPoints, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
 import { fillInk } from './grain.ts';
 import { WetInk, type PenStyle } from './wet-ink.ts';
@@ -1733,6 +1733,14 @@ export class PageController {
 		});
 	}
 
+	/** The selected strokes that can be writing, in the order they were written. */
+	get selectedWriting(): [x: number, y: number][][] {
+		return this.selectedInks
+			.filter(([, ink]) => ink.tool !== 'highlighter' && !ink.clean && !ink.knots && !ink.anchors)
+			.sort(([, a], [, b]) => a.z - b.z)
+			.map(([, ink]) => unpackPoints(ink).map(([x, y]) => [x, y]));
+	}
+
 	selectionHas(type: PageObject['t']): boolean {
 		return [...this.selection].some((id) => this.scene.get(id)?.t === type);
 	}
@@ -1864,15 +1872,15 @@ export class PageController {
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
 
-	/** Puts equations under the selected handwriting, or in its place. One undo takes both back. */
-	insertMath(equations: string[], replace: boolean): void {
+	/** Puts what was read under the selected handwriting, or in its place. One undo takes both back. */
+	insertRead(lines: string[], replace: boolean): void {
 		const box = this.selectionBox;
 		if (!box) return;
 		const content = {
 			type: 'doc',
-			content: equations.map((tex) => ({
+			content: lines.map((text) => ({
 				type: 'paragraph',
-				content: [{ type: 'text', text: `$$${tex}$$` }]
+				content: text ? [{ type: 'text', text }] : []
 			}))
 		};
 		const y = replace ? box.y : box.y + box.h + 12;

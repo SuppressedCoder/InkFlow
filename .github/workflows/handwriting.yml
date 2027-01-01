@@ -1,10 +1,11 @@
 name: Handwriting
 
-# Reading handwriting uses a part of Windows, so it is tested there when it changes.
+# Reading handwriting uses a part of Windows, so it is tested there when it changes, along
+# with the desktop app that calls it.
 on:
   pull_request:
     branches: [latest]
-    paths: [crates/inkflow-handwriting/**, .github/workflows/handwriting.yml]
+    paths: [crates/inkflow-handwriting/**, src-tauri/**, .github/workflows/handwriting.yml]
 
 permissions:
   contents: read
@@ -26,3 +27,6 @@ jobs:
         shell: powershell
         run: Get-WindowsCapability -Online -Name 'Language.Handwriting~~~en-US*' | Add-WindowsCapability -Online
       - run: cargo test -p inkflow-handwriting --locked -- --nocapture
+      # The app looks for the built interface, which this check has no use for.
+      - run: mkdir build
+      - run: cargo check -p inkflow --locked

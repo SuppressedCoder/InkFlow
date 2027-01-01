@@ -21,7 +21,7 @@ declare module 'web-preview' {
 		static tidy_prompt(work: string): string;
 		static tidied(work: string, reply: string): string;
 		static mend_latex(text: string): string;
-		static prompt(kind: 'answer' | 'cards' | 'quiz' | 'math'): string;
+		static prompt(kind: 'answer' | 'cards' | 'quiz' | 'math' | 'text'): string;
 	}
 	export class WebSync {
 		status(): string;

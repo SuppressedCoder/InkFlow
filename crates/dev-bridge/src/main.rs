@@ -12,7 +12,9 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use inkflow_ai::{Ai, Ask, CardDraft, HandMath, KeyStore, Make, OnWork, Practice, QuizDraft};
+use inkflow_ai::{
+    Ai, Ask, CardDraft, HandMath, HandText, KeyStore, Make, OnWork, Practice, QuizDraft,
+};
 use inkflow_core::{assets, exam, Core, Error, Request};
 use inkflow_sync::{Project, Sync};
 use serde_json::json;
@@ -186,6 +188,13 @@ async fn ai_read_math(
     ai.read_math(make).await.map(Json).map_err(AiFailure)
 }
 
+async fn ai_read_text(
+    State(ai): State<Arc<Ai>>,
+    Json(make): Json<Make>,
+) -> Result<Json<HandText>, AiFailure> {
+    ai.read_text(make).await.map(Json).map_err(AiFailure)
+}
+
 async fn ai_make_practice(
     State(ai): State<Arc<Ai>>,
     Json(make): Json<Practice>,
@@ -254,6 +263,7 @@ async fn serve(root: String, port: u16) -> Result<(), Box<dyn std::error::Error>
         .route("/ai/make_cards", post(ai_make_cards))
         .route("/ai/make_quiz", post(ai_make_quiz))
         .route("/ai/read_math", post(ai_read_math))
+        .route("/ai/read_text", post(ai_read_text))
         .route("/ai/make_practice", post(ai_make_practice))
         .route("/ai/check_work", post(ai_check_work))
         .route("/ai/tidy_work", post(ai_tidy_work))
@@ -264,6 +274,8 @@ async fn serve(root: String, port: u16) -> Result<(), Box<dyn std::error::Error>
         .route("/invoke", post(invoke))
         .route("/asset", post(upload))
         .route("/asset/{hash}", get(asset))
+        // Only the desktop app has a reader of its own. Tests put one here.
+        .route("/handwriting/on", post(|| async { Json(false) }))
         .route("/sync/{name}", post(sync_command))
         .with_state(core)
         .merge(ai_routes)

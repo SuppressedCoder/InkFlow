@@ -7,9 +7,11 @@
 	import Ruler from '@lucide/svelte/icons/ruler';
 	import Sigma from '@lucide/svelte/icons/sigma';
 	import Spline from '@lucide/svelte/icons/spline-pointer';
+	import TextInitial from '@lucide/svelte/icons/text-initial';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { pressCopy } from '#lib/ui/clipboard.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
+	import { ownReader } from '#lib/claude/own-reader.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { INK_COLORS } from '#lib/tools.svelte.ts';
 	import { toScreen } from './camera.ts';
@@ -30,7 +32,10 @@
 	const kinds = $derived(
 		new Set([...controller.selection].map((id) => controller.scene.get(id)?.t))
 	);
-	let readingMath = $state(false);
+	let reading = $state<'text' | 'math' | null>(null);
+	$effect(() => {
+		if (kinds.has('ink')) ownReader.ask();
+	});
 	let sizing = $state(false);
 	let barWidth = $state(0);
 	let barHeight = $state(38);
@@ -126,10 +131,15 @@
 						></button>
 					{/each}
 					<span class="rule"></span>
+					{#if settings.get('ai.on') || ownReader.on}
+						<button title="Turn handwriting into typed text" onclick={() => (reading = 'text')}>
+							<TextInitial size={17} /> Text
+						</button>
+					{/if}
 					{#if settings.get('ai.on')}
 						<button
 							title="Turn handwritten math into an equation"
-							onclick={() => (readingMath = true)}
+							onclick={() => (reading = 'math')}
 						>
 							<Sigma size={17} /> Equation
 						</button>
@@ -182,10 +192,16 @@
 		</div>
 	{/if}
 {/if}
-{#if readingMath}
+{#if reading === 'math'}
 	<div data-ui>
 		{#await import('#lib/claude/HandMath.svelte') then { default: HandMath }}
-			<HandMath {controller} onclose={() => (readingMath = false)} />
+			<HandMath {controller} onclose={() => (reading = null)} />
+		{/await}
+	</div>
+{:else if reading === 'text'}
+	<div data-ui>
+		{#await import('#lib/claude/HandText.svelte') then { default: HandText }}
+			<HandText {controller} onclose={() => (reading = null)} />
 		{/await}
 	</div>
 {/if}
