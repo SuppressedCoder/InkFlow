@@ -1,13 +1,14 @@
 use windows::core::{Interface, Result};
 use windows::Foundation::Point;
 use windows::UI::Input::Inking::Analysis::{
-    IInkAnalysisNode, InkAnalysisLine, InkAnalysisNodeKind, InkAnalysisStrokeKind, InkAnalyzer,
+    IInkAnalysisNode, InkAnalysisInkBullet, InkAnalysisLine, InkAnalysisNodeKind,
+    InkAnalysisStrokeKind, InkAnalyzer,
 };
 use windows::UI::Input::Inking::{InkPoint, InkRecognizerContainer, InkStrokeBuilder};
 use windows_collections::IIterable;
 use windows_numerics::Matrix3x2;
 
-use crate::lines::{join, Line};
+use crate::lines::{is_letters, join, mark, Line};
 use crate::Stroke;
 
 pub fn can_read() -> Result<bool> {
@@ -40,21 +41,30 @@ pub fn read(strokes: &[Stroke]) -> Result<String> {
     Ok(paragraphs.join("\n"))
 }
 
-/// Lines stand in paragraphs, or in the items of a list in them.
+/// Lines stand in paragraphs, or in the items of a list in them, after the bullet.
 fn collect(node: &IInkAnalysisNode, lines: &mut Vec<Line>) -> Result<()> {
+    let mut bullet = String::new();
     for child in node.Children()? {
-        if child.Kind()? == InkAnalysisNodeKind::Line {
-            let bounds = child.BoundingRect()?;
-            lines.push(Line {
-                text: child
-                    .cast::<InkAnalysisLine>()?
+        match child.Kind()? {
+            InkAnalysisNodeKind::InkBullet => {
+                bullet = child
+                    .cast::<InkAnalysisInkBullet>()?
                     .RecognizedText()?
-                    .to_string(),
-                left: bounds.X,
-                right: bounds.X + bounds.Width,
-            });
-        } else {
-            collect(&child, lines)?;
+                    .to_string();
+            }
+            InkAnalysisNodeKind::Line => {
+                let bounds = child.BoundingRect()?;
+                let text = child.cast::<InkAnalysisLine>()?.RecognizedText()?;
+                let item = !is_letters(&bullet);
+                lines.push(Line {
+                    text: format!("{}{text}", mark(&bullet)),
+                    left: bounds.X,
+                    right: bounds.X + bounds.Width,
+                    item,
+                });
+                bullet.clear();
+            }
+            _ => collect(&child, lines)?,
         }
     }
     Ok(())

@@ -33,6 +33,7 @@ fn letter(c: char) -> Vec<Vec<[f32; 2]>> {
             vec![[0.15, 0.6], [0.55, 0.6]],
         ],
         'N' => vec![vec![[0.0, 1.0], [0.0, 0.0], [0.7, 1.0], [0.7, 0.0]]],
+        '-' => vec![vec![[0.1, 0.5], [0.5, 0.5]]],
         _ => panic!("no strokes for {c}"),
     }
 }
@@ -65,6 +66,16 @@ fn windows_reads_lines_in_order() {
     let text = read(&strokes).unwrap();
     println!("read: {text:?}");
     assert_eq!(text.to_uppercase().replace('\n', " "), "THE CAT HELLO");
+}
+
+#[test]
+fn items_of_a_list_keep_their_dashes() {
+    let mut strokes = write("- CAT", 100.0, 100.0);
+    strokes.extend(write("- HEN", 100.0, 170.0));
+    strokes.extend(write("- COLT", 100.0, 240.0));
+    let text = read(&strokes).unwrap();
+    println!("read: {text:?}");
+    assert_eq!(text.to_uppercase(), "- CAT\n- HEN\n- COLT");
 }
 
 #[test]

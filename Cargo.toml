@@ -11,7 +11,6 @@ publish = false
 [workspace.dependencies]
 inkflow-core = { path = "crates/inkflow-core" }
 inkflow-ai = { path = "crates/inkflow-ai" }
-inkflow-handwriting = { path = "crates/inkflow-handwriting" }
 inkflow-mcp = { path = "crates/inkflow-mcp" }
 inkflow-sync = { path = "crates/inkflow-sync" }
 serde = { version = "1", features = ["derive"] }
