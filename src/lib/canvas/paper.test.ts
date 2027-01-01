@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { fitOnSheet, GAP, keepOnPaper, LEFT, MARGIN, onPaper, paperOf, sheetsIn, TOP } from './paper.ts';
+import { fitOnSheet, GAP, keepOnPaper, LEFT, MARGIN, onPaper, paperOf, sheetsIn, startOf, TOP } from './paper.ts';
 
 const letter = paperOf('letter')!;
 const scroll = paperOf('scroll')!;
@@ -56,4 +56,18 @@ test('paper stays in the middle, and pans sideways only when it is wider than th
 test('work beside the paper can still be reached', () => {
 	const extent = { x: 0, y: -900, w: 4000, h: 100 };
 	expect(keepOnPaper({ x: 3000, y: -800, z: 1 }, letter, extent, 1280, 0)).toEqual({ x: 2732, y: -800, z: 1 });
+});
+
+test('a window over the view moves nothing, and what it covers can be moved out', () => {
+	const middle = keepOnPaper({ x: 0, y: 0, z: 1 }, letter, null, 1180, 0);
+	expect(keepOnPaper(middle, letter, null, 1180, 0, 400)).toEqual(middle);
+	// As far as the right side of the paper, and not back past the middle.
+	const moved = keepOnPaper({ x: 5000, y: 0, z: 1 }, letter, null, 1180, 0, 400);
+	expect(LEFT + letter.w - moved.x).toBe(1180 - 400 - 12);
+	expect(keepOnPaper({ x: -5000, y: 0, z: 1 }, letter, null, 1180, 0, 400)).toEqual(middle);
+	expect(keepOnPaper(moved, letter, null, 1180, 0)).toEqual(middle);
+	// With more room, the paper can stand in the middle beside the window.
+	const beside = { x: startOf(letter, 1500, 1), y: 0, z: 1 };
+	expect(beside.x + 750).toBe(LEFT + letter.w / 2);
+	expect(keepOnPaper(beside, letter, null, 1900, 0, 400)).toEqual(beside);
 });

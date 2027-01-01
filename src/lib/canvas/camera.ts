@@ -43,3 +43,16 @@ export function zoomAt(camera: Camera, at: Point, zoom: number): Camera {
 export function pan(camera: Camera, dx: number, dy: number): Camera {
 	return { ...camera, x: camera.x - dx / camera.z, y: camera.y - dy / camera.z };
 }
+
+/**
+ * A view on the way from one to another, where `t` goes from 0 to 1. While the zoom changes, one
+ * point of the page keeps its place, as if someone pinched there.
+ */
+export function between(from: Camera, to: Camera, t: number): Camera {
+	if (t >= 1) return to;
+	const z = from.z * (to.z / from.z) ** t;
+	const grown = 1 / from.z - 1 / to.z;
+	// How much of the way is done. Without zooming, every part of it takes the same time.
+	const done = Math.abs(to.z / from.z - 1) < 0.001 ? t : (1 / from.z - 1 / z) / grown;
+	return { x: from.x + (to.x - from.x) * done, y: from.y + (to.y - from.y) * done, z };
+}
