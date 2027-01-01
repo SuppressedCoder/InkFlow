@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { coveredBy, PHONE_PLACE, placeAt, roomForDrawer } from './bar-place.ts';
+import { AT_BOTTOM, coveredBy, placeAt, roomForDrawer } from './bar-place.ts';
 
 const bar = { width: 500, height: 48 };
 const view = { width: 1016, height: 800 };
@@ -20,7 +20,7 @@ test('a view with no room to spare still gives a place', () => {
 });
 
 test('typing is kept clear of the end of the page where the toolbar is', () => {
-	expect(coveredBy(PHONE_PLACE, 800)).toEqual({ top: 12, bottom: 84 });
+	expect(coveredBy(AT_BOTTOM, 800)).toEqual({ top: 12, bottom: 84 });
 	expect(coveredBy({ x: 0.5, y: 0 }, 800)).toEqual({ top: 74, bottom: 24 });
 	// Above the page it covers nothing.
 	expect(coveredBy(null, 800)).toEqual({ top: 12, bottom: 24 });

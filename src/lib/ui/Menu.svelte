@@ -156,9 +156,6 @@
 		button[role='menuitem'] {
 			min-height: 44px;
 		}
-		.colors button {
-			padding: 11px 0;
-		}
 	}
 	button:hover,
 	button:focus-visible {
@@ -195,5 +192,13 @@
 	}
 	.colors button[aria-checked='true'] {
 		background: var(--pressed);
+	}
+	:global(:where([data-large])) {
+		.menu {
+			min-width: 240px;
+		}
+		.colors button {
+			padding: 10px 0;
+		}
 	}
 </style>

@@ -18,7 +18,9 @@
 	import { sync } from '#lib/sync.svelte.ts';
 	import { updates } from '#lib/updates.svelte.ts';
 	import WebSettings from '#lib/web/WebSettings.svelte';
+	import { AT_BOTTOM, type BarPlace } from './bar-place.ts';
 	import Dialog from './Dialog.svelte';
+	import { frame } from './frame.svelte.ts';
 	import { fadeOver } from './motion.ts';
 	import Papers from './Papers.svelte';
 	import PaperSizes from './PaperSizes.svelte';
@@ -74,6 +76,15 @@
 
 	const CAPS = [1, 2, 5, 10, 20, 50];
 
+	const isAt = (place: BarPlace | null) => {
+		const now = settings.get('ui.toolbar');
+		return now === place || (!!now && !!place && now.x === place.x && now.y === place.y);
+	};
+
+	const TOOLBAR = [
+		{ name: 'At the top', place: null },
+		{ name: 'At the bottom', place: AT_BOTTOM }
+	];
 	const THEMES = [
 		{ id: 'system', name: 'Match system' },
 		{ id: 'light', name: 'Light' },
@@ -128,6 +139,28 @@
 					{/each}
 				</div>
 			</section>
+			{#if !frame.phone}
+				<section class="row">
+					<div>
+						<h4 id="{uid}-toolbar">Toolbar</h4>
+						<p id="{uid}-toolbar-about">Drag its dots to put it anywhere else.</p>
+					</div>
+					<div
+						class="choices"
+						role="radiogroup"
+						aria-labelledby="{uid}-toolbar"
+						aria-describedby="{uid}-toolbar-about"
+					>
+						{#each TOOLBAR as { name, place } (name)}
+							<button
+								role="radio"
+								aria-checked={isAt(place)}
+								onclick={() => settings.set('ui.toolbar', place)}>{name}</button
+							>
+						{/each}
+					</div>
+				</section>
+			{/if}
 			{#if web}
 				<section>
 					<h4>On this device</h4>
@@ -440,13 +473,15 @@
 
 	.choices {
 		display: inline-flex;
+		flex: none;
 		gap: 2px;
 		padding: 3px;
 		border-radius: 10px;
 		background: var(--hover);
 	}
 	.choices button {
-		padding: 5px 14px;
+		min-height: var(--press-inner);
+		padding: 0 14px;
 		border-radius: 7px;
 	}
 	.choices button[aria-checked='true'] {
@@ -455,15 +490,15 @@
 		font-weight: 550;
 	}
 	select {
-		height: 34px;
-		padding: 0 8px;
+		height: var(--press);
 		border: 1px solid var(--line);
 		border-radius: 8px;
-		background: var(--paper);
+		background-color: var(--paper);
 	}
 	.plain {
 		flex: none;
-		padding: 7px 13px;
+		min-height: var(--press);
+		padding: 0 13px;
 		border-radius: 8px;
 		background: var(--hover);
 		font-weight: 500;

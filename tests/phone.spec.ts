@@ -31,6 +31,14 @@ test('every button on the page fits a finger, and none covers another', async ({
 	await expect(page.getByRole('navigation', { name: 'Notebooks' })).toBeVisible();
 });
 
+test('a page opens close to the edge of the screen', async ({ app }) => {
+	const left = async () => (await app.page.getByLabel('Page title').boundingBox())?.x;
+	await expect.poll(left).toBeCloseTo(20, 0);
+	await app.page.keyboard.press('Control+n');
+	await expect(app.page.getByLabel('Page title')).toBeFocused();
+	await expect.poll(left).toBeCloseTo(20, 0);
+});
+
 test('one finger draws with a pen in hand, and two move the page', async ({ app }) => {
 	const { page } = app;
 	const touch = await fingers(app);

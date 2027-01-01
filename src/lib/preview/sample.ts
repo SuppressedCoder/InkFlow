@@ -90,6 +90,7 @@ const START = `Everything here is the real app: write, draw, search, and move th
 
 ## Try this
 - Pick a pen above the page and draw. A pen writes at once; a mouse works too.
+- Drag the dots at the left end of the tools to put them anywhere you like. Double-click the dots to bring them back.
 - Drop a PDF or a picture anywhere on the page, then write on it.
 - Move or resize a picture with the Select tool (the arrow): press it and drag, or pull its corner. Lasso is for drawing a loop around handwriting.
 - Select a picture and press Crop to keep only a part of it.
@@ -102,7 +103,7 @@ const START = `Everything here is the real app: write, draw, search, and move th
 - Press Z and click to zoom in, or Alt+click to zoom out. Ctrl and the mouse wheel zoom too, and Ctrl+1 goes back to 100%.
 - Click any empty spot and type. Math such as y = x^2 - 3 turns into an equation.
 - Press Ctrl+F and search for a word, even one inside your PDF.
-- Open the Biology notebook and press Flashcards or Ask Claude.
+- Open the Biology notebook and press a tab on the right edge, such as Flashcards or Ask Claude.
 - Press Practice for AP-style questions: name a topic, paste a question, or attach a PDF. Then write your work in the box under each part.
 
 ## Only in the desktop app

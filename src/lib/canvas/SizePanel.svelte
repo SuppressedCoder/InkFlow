@@ -138,15 +138,19 @@
 	}
 	input,
 	select {
-		height: 28px;
-		padding: 0 6px;
+		height: var(--press-inner);
 		border: 1px solid var(--line);
 		border-radius: 6px;
-		background: var(--paper);
+		background-color: var(--paper);
 		color: var(--ink);
+	}
+	select {
+		padding: 0 24px 0 8px;
+		background-position: right 6px center;
 	}
 	input {
 		width: 58px;
+		padding: 0 6px;
 		font-variant-numeric: tabular-nums;
 	}
 	input:disabled {
@@ -155,15 +159,9 @@
 	button {
 		display: grid;
 		place-items: center;
-		width: 28px;
-		height: 28px;
+		width: var(--press-inner);
+		height: var(--press-inner);
 		border-radius: 6px;
-	}
-	:global(:where([data-large])) {
-		button {
-			width: 40px;
-			height: 40px;
-		}
 	}
 	button:hover {
 		background: var(--hover);

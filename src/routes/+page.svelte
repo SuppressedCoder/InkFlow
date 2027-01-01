@@ -692,7 +692,8 @@
 		padding: 0 7px;
 		border-radius: 11px;
 		background: var(--accent-soft);
-		color: var(--accent);
+		/* The accent alone is too light here to read well. */
+		color: color-mix(in srgb, var(--accent) 80%, var(--ink));
 		font-size: 12px;
 		font-weight: 600;
 		line-height: 20px;

@@ -6,8 +6,8 @@ import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
 import { emptyTable, hasTable, NEW_COLUMN, scaleTables } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
-import { coveredBy, PHONE_PLACE } from '#lib/ui/bar-place.ts';
-import { frame } from '#lib/ui/frame.svelte.ts';
+import { AT_BOTTOM, coveredBy } from '#lib/ui/bar-place.ts';
+import { frame, PHONE } from '#lib/ui/frame.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import {
 	between, isSameView, MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera
@@ -525,7 +525,7 @@ export class PageController {
 	/** How much of the top and bottom of the view to leave free, for the toolbar and for some air. */
 	get covered(): { top: number; bottom: number } {
 		// On a phone the toolbar stays at the bottom.
-		return coveredBy(frame.phone ? PHONE_PLACE : settings.get('ui.toolbar'), this.height);
+		return coveredBy(frame.phone ? AT_BOTTOM : settings.get('ui.toolbar'), this.height);
 	}
 
 	/** How much of the right side of the view lies behind an open window. */
@@ -578,7 +578,8 @@ export class PageController {
 				right = Math.max(right, object.x + this.scene.bounds(id)!.w);
 			}
 		}
-		const margin = frame.phone ? 20 : 48;
+		// By the width, as the page is measured before the window around it knows that it is a phone's.
+		const margin = this.width < PHONE ? 20 : 48;
 		const z = Math.max(0.5, Math.min(1, (this.width - margin - 16) / right));
 		return { x: -margin / z, y: -top / z, z };
 	}

@@ -144,7 +144,8 @@
 		border-radius: 8px;
 	}
 	.add {
-		margin-top: 5px;
+		/* Its words start where the answer does. */
+		margin: 5px 0 0 -9px;
 		padding: 4px 9px;
 		border-radius: 7px;
 		color: var(--ink-soft);

@@ -31,6 +31,9 @@
 	--font: 'Inter Variable', system-ui, sans-serif;
 	--mono: ui-monospace, 'Cascadia Code', 'SF Mono', monospace;
 
+	/* The arrow of a list, in the color of soft ink. */
+	--chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23535a6b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
 	--tab-blue: #4a78e0;
 	--tab-teal: #2f9a98;
 	--tab-amber: #d99a1c;
@@ -59,16 +62,19 @@
 	--ink: #eceae6;
 	--ink-soft: #a6abb8;
 	--ink-faint: #8c92a3;
-	--line: #2f3544;
+	/* See-through, as one color would be lost on raised things or too strong on the paper. */
+	--line: rgb(222 228 245 / 0.13);
 	--hover: rgb(236 234 230 / 0.07);
 	--pressed: rgb(236 234 230 / 0.13);
 	--accent: #7ea2ff;
-	--accent-soft: rgb(126 162 255 / 0.18);
+	--accent-soft: rgb(126 162 255 / 0.16);
 	--on-accent: #10131a;
 	--danger: #ff8a80;
 	--right: #7bc484;
 	--grid: rgb(236 234 230 / 0.12);
 	--shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.4);
+
+	--chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a6abb8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
 	--tab-blue: #7ea2ff;
 	--tab-teal: #55c0bc;
@@ -121,6 +127,13 @@ select,
 textarea {
 	font: inherit;
 	color: inherit;
+}
+
+/* One arrow for all of them, and not right at the edge. */
+select {
+	padding: 0 30px 0 10px;
+	background: var(--chevron) right 9px center / 14px no-repeat;
+	appearance: none;
 }
 
 button {

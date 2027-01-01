@@ -319,14 +319,14 @@
 	}
 	mark {
 		border-radius: 2px;
-		background: rgb(242 196 0 / 0.4);
-		color: inherit;
+		background: rgb(242 196 0 / 0.32);
+		color: var(--ink);
 	}
 	.where {
 		flex: none;
 		max-width: 40%;
 		overflow: hidden;
-		color: var(--ink-faint);
+		color: var(--ink-soft);
 		font-size: 12px;
 		text-overflow: ellipsis;
 		white-space: nowrap;

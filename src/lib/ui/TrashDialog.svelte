@@ -66,7 +66,8 @@
 	button {
 		grid-row: 1 / 3;
 		grid-column: 2;
-		padding: 5px 12px;
+		min-height: var(--press-inner);
+		padding: 0 12px;
 		border-radius: 7px;
 		background: var(--hover);
 	}

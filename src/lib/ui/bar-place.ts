@@ -4,8 +4,8 @@ export interface BarPlace {
 	y: number;
 }
 
-/** On a phone, thumbs reach the bottom. */
-export const PHONE_PLACE: BarPlace = { x: 0.5, y: 1 };
+/** In the middle of the lower edge, where the thumbs that hold a phone reach. */
+export const AT_BOTTOM: BarPlace = { x: 0.5, y: 1 };
 
 /** Room kept free around the toolbar. */
 export const BAR_ROOM = { side: 8, top: 8, bottom: 16 };
