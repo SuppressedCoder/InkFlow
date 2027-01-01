@@ -136,6 +136,52 @@ test('the tools work on every page that is opened after another', async ({ app }
 	}
 });
 
+test('a section that is pressed stays in place, and shows its pages and the one that was open last', async ({ app }) => {
+	const { page } = app;
+	const { notebook } = await app.call<{ notebook: { id: string }[] }>('tree_load');
+	const make = (table: string, fields: object) => app.call<{ id: string }>('node_create', { table, fields });
+	for (let n = 10; n < 40; n++) {
+		const fields = { notebook_id: notebook[0]!.id, name: `Week ${n}`, color: 'rose', sort_key: `x${n}` };
+		const { id } = await make('section', fields);
+		for (const k of [1, 2, 3, 4]) await make('page', { section_id: id, title: `Week ${n}, day ${k}`, sort_key: `a${k}` });
+	}
+	await page.reload();
+	const press = (name: string) => row(app, name).locator('.main').click();
+	const top = async (name: string) => (await row(app, name).boundingBox())!.y;
+	await press('Week 24');
+	await press('Week 24, day 3');
+	await expect(page.getByLabel('Page title')).toHaveValue('Week 24, day 3');
+
+	// The pages that fold away are in sight, above the section that is pressed.
+	await row(app, 'Week 26').scrollIntoViewIfNeeded();
+	const before = await top('Week 26');
+	await press('Week 26');
+	await expect(row(app, 'Week 24, day 3')).toHaveCount(0);
+	await expect(row(app, 'Week 26, day 4')).toBeInViewport();
+	expect(Math.abs((await top('Week 26')) - before)).toBeLessThan(1.5);
+
+	// At the lower edge of the list, a section makes room for its pages.
+	await press('Week 39');
+	const list = (await page.locator('nav .list').boundingBox())!;
+	await expect.poll(async () => (await top('Week 39, day 4')) + 32).toBeLessThanOrEqual(list.y + list.height);
+	await press('Week 24');
+	await expect(page.getByLabel('Page title')).toHaveValue('Week 24, day 3');
+});
+
+test('a page that is found shows up in the sidebar, even in a notebook that is folded shut', async ({ app }) => {
+	const { page } = app;
+	await newPage(app, 'Osmosis');
+	await row(app, 'Untitled page').click();
+	await row(app, 'My notebook').locator('.main').click();
+	await expect(row(app, 'Osmosis')).toHaveCount(0);
+	await page.keyboard.press('Control+f');
+	await page.keyboard.type('osmo');
+	await expect(page.getByRole('option', { name: /Osmosis/ })).toBeVisible();
+	await page.keyboard.press('Enter');
+	await expect(row(app, 'Osmosis')).toBeInViewport();
+	await expect(row(app, 'Osmosis')).toHaveAttribute('aria-selected', 'true');
+});
+
 test('only the first look at a new page starts in its title', async ({ app }) => {
 	const title = app.page.getByLabel('Page title');
 	await newPage(app, 'One');

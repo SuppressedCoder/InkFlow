@@ -95,6 +95,33 @@ export function reorder(items: () => HTMLElement[]): () => void {
 	};
 }
 
+/**
+ * Scrolls a list while its items unfold, so that everything from `first` to `last` can be seen, or
+ * as much of it as fits. With `top`, `first` also keeps that place in the window if it can. It ends
+ * once the rows are still, or when someone scrolls.
+ */
+export function keepInSight(list: HTMLElement, first: Element, last = first, top?: number): () => void {
+	// Rows start to move a moment after they were added.
+	const soon = performance.now() + 100;
+	const step = () => {
+		const [view, a, b] = [list, first, last].map((el) => el.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+		const still = a.top - (top ?? a.top);
+		const below = b.bottom - still - view.bottom;
+		list.scrollTop += Math.min(still + Math.max(0, below), a.top - view.top);
+		const moving = list.getAnimations({ subtree: true }).length > 0;
+		if (moving || performance.now() < soon) frame = requestAnimationFrame(step);
+	};
+	let frame = requestAnimationFrame(step);
+	const stop = () => {
+		cancelAnimationFrame(frame);
+		list.removeEventListener('wheel', stop);
+		list.removeEventListener('pointerdown', stop);
+	};
+	list.addEventListener('wheel', stop, { passive: true });
+	list.addEventListener('pointerdown', stop);
+	return stop;
+}
+
 /** In pixels. What comes from further away than this fades in on the last part of its way. */
 const NEAR = 32;
 

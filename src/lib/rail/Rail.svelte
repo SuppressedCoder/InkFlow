@@ -8,11 +8,11 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Star from '@lucide/svelte/icons/star';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { tick, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { library, SECTION_COLORS } from '#lib/library.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import Menu, { type MenuAt, type MenuItem } from '#lib/ui/Menu.svelte';
-	import { reorder, slideIn, slideOut, unfold } from '#lib/ui/motion.ts';
+	import { keepInSight, reorder, slideIn, slideOut, unfold } from '#lib/ui/motion.ts';
 	import Scrollbar from '#lib/ui/Scrollbar.svelte';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import { buildRows, dropOn, nextAfter, type Drop, type Row } from './rows.ts';
@@ -52,6 +52,26 @@
 		if (list) void tick().then(reorder(rowElements));
 	});
 
+	const rowOf = (id: string | null) => list.querySelector(`[data-row="${id}"]`);
+	/** Where the section that was pressed is in the window. */
+	let pressedAt: number | undefined;
+	// The section that was open folds away as another one unfolds, often above it. The one that was
+	// pressed stays under the pen meanwhile. A page opened from somewhere else comes into sight.
+	$effect(() => {
+		const { dashboard, pageId, sectionId } = library;
+		const top = pressedAt;
+		pressedAt = undefined;
+		if (dashboard || !list) return;
+		return untrack(() => {
+			const [section, page] = [rowOf(sectionId), rowOf(pageId)];
+			if (section && top !== undefined) {
+				const end = list.querySelector(`[data-row="${sectionId}"] ~ .add-page`);
+				return keepInSight(list, section, end ?? section, top);
+			}
+			if (page) return keepInSight(list, page);
+		});
+	});
+
 	let menu = $state.raw<MenuAt | null>(null);
 	let renaming = $state<string | null>(null);
 
@@ -65,8 +85,10 @@
 
 	function press(row: Row) {
 		if (row.table === 'page') library.open(row.id);
-		else if (row.table === 'section') library.showSection(row.id);
-		else fold(row.id);
+		else if (row.table === 'section') {
+			pressedAt = rowOf(row.id)?.getBoundingClientRect().top;
+			library.showSection(row.id);
+		} else fold(row.id);
 	}
 
 	function rename(row: Row, value: string) {
