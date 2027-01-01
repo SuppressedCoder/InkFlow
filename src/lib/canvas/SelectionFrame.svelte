@@ -96,9 +96,9 @@
 		{#if !kinds.has('question')}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
-			class={['handle', { idle: ['pan', 'zoom'].includes(controller.effectiveTool) }]}
+			class={['handle', { idle: ['pan', 'zoom'].includes(controller.effectiveTool), across: controller.oneText }]}
 			data-ui
-			title="Drag to resize"
+			title={controller.oneText ? 'Drag to change the width' : 'Drag to resize'}
 			onpointerdown={(e) => controller.startResize(e)}
 		></div>
 		{/if}
@@ -255,6 +255,9 @@
 		pointer-events: auto;
 		cursor: nwse-resize;
 		touch-action: none;
+	}
+	.handle.across {
+		cursor: ew-resize;
 	}
 	.handle::after {
 		content: '';

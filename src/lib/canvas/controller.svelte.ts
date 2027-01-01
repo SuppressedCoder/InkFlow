@@ -82,6 +82,8 @@ type Gesture =
 const editedOn = new Map<string, ReadonlySet<string>>();
 
 const HOME: Camera = { x: -72, y: -56, z: 1 };
+/** The least width of a text box. */
+export const NARROWEST = 60;
 /** How long the page takes to get somewhere by itself. */
 const GLIDE_MS = 220;
 /** The same for one step of a mouse wheel. */
@@ -367,6 +369,12 @@ export class PageController {
 	}
 
 	textMeasured(id: string, w: number, h: number): void {
+		if (this.shift && this.selection.has(id)) {
+			// A pull goes by the size that the text had before it.
+			this.laidOut.set(id, { w, h });
+			if (this.oneText) this.pulled = { w, h };
+			return;
+		}
 		this.scene.setTextSize(id, w, h);
 		this.extent = undefined;
 		// The bar beside a text goes by its size.
@@ -1028,19 +1036,24 @@ export class PageController {
 				break;
 			case 'resize': {
 				const { box, from, side } = gesture;
-				const grownX = (box.w + (at.x - from.x) * side.x) / box.w;
-				const grownY = (box.h + (at.y - from.y) * side.y) / box.h;
+				/** How far it was pulled outwards. */
+				const out = { x: (at.x - from.x) * side.x, y: (at.y - from.y) * side.y };
 				const origin = {
 					x: side.x < 0 ? box.x + box.w : box.x,
 					y: side.y < 0 ? box.y + box.h : box.y
 				};
 				const least = 0.05;
-				if (side.x && side.y) {
-					const scale = Math.max(least, grownX, grownY);
+				if (this.oneText) {
+					// Its lines decide how tall it gets.
+					this.preview({ ...STILL, sx: Math.max(NARROWEST, box.w + out.x) / box.w, origin });
+				} else if (side.x && side.y) {
+					// The corner stays on its diagonal, as near to the pointer as it gets there.
+					const far = (out.x * box.w + out.y * box.h) / (box.w ** 2 + box.h ** 2);
+					const scale = Math.max(least, 1 + far);
 					this.preview({ ...STILL, sx: scale, sy: scale, origin });
 				} else {
-					const sx = side.x ? Math.max(least, grownX) : 1;
-					const sy = side.y ? Math.max(least, grownY) : 1;
+					const sx = side.x ? Math.max(least, 1 + out.x / box.w) : 1;
+					const sy = side.y ? Math.max(least, 1 + out.y / box.h) : 1;
 					this.preview({ ...STILL, sx, sy, origin });
 				}
 				break;
@@ -1174,7 +1187,7 @@ export class PageController {
 		return false;
 	}
 
-	/** Drops what a finger started, as if it had not touched the page. */
+	/** Drops what a press started, as if nothing had touched the page. */
 	private abandon(): void {
 		const { gesture } = this;
 		this.stopWaiting();
@@ -1930,21 +1943,45 @@ export class PageController {
 
 	private preview(shift: Shift, copy = false): void {
 		if (!this.shift && !copy) {
-			for (const id of this.selection) {
-				if (this.scene.get(id)?.t === 'ink') this.hideInk(id);
-			}
+			this.lifted = [...this.selection].filter((id) => this.scene.get(id)?.t === 'ink');
+			for (const id of this.lifted) this.hideInk(id);
 		}
 		this.shift = shift;
 		this.redraw();
 	}
+	/** Ink that is shown where it is being moved to, and no longer where it was. */
+	private lifted: string[] = [];
 
 	private dropShift(): void {
-		for (const id of this.selection) this.unhide(id);
+		// The selection may have changed since.
+		for (const id of this.lifted) this.unhide(id);
+		this.lifted = [];
 		this.shift = null;
+		this.pulled = null;
+		this.laidOut = new Map();
+	}
+
+	/** Takes back a drag that is still going on, and says whether there was one. */
+	dropDrag(): boolean {
+		// A stroke can only be taken back once it is there.
+		if (!this.gesture || this.gesture.kind === 'ink') return false;
+		this.abandon();
+		return true;
+	}
+
+	/** Sizes of texts that were laid out anew while they were pulled. */
+	private laidOut = new Map<string, { w: number; h: number }>();
+	/** The size of the one text that is being pulled. */
+	private pulled = $state.raw<{ w: number; h: number } | null>(null);
+
+	/** Whether a text box is selected and nothing else. Only its width can be pulled. */
+	get oneText(): boolean {
+		const [id] = this.selection;
+		return this.selection.size === 1 && this.scene.get(id!)?.t === 'text';
 	}
 
 	private commitShift(copy = false): void {
-		const shift = this.shift;
+		const { shift, laidOut } = this;
 		if (!shift) return;
 		const { sx, sy, turn } = shift;
 		this.dropShift();
@@ -1963,15 +2000,16 @@ export class PageController {
 				else if (object.t === 'ink') this.page.add(shiftInk(object, shift), id);
 				else if (object.t === 'text') {
 					scaleTables(object.body, sx);
-					// A box that fits its table keeps doing so.
-					if (object.w === null && hasTable(object.body)) this.page.patch(id, at);
+					// A box that fits its table keeps doing so, and a label among other things its words.
+					if (object.w === null && (hasTable(object.body) || !this.oneText)) this.page.patch(id, at);
 					else {
-						const w = Math.max(60, (this.scene.bounds(id)?.w ?? 240) * sx);
+						const w = Math.max(NARROWEST, (this.scene.bounds(id)?.w ?? 240) * sx);
 						this.page.patch(id, { ...at, w });
 					}
 				} else this.page.patch(id, { ...at, w: object.w * sx, h: object.h * sy });
 			}
 		});
+		for (const [id, { w, h }] of laidOut) this.textMeasured(id, w, h);
 		this.redraw();
 	}
 
@@ -2395,7 +2433,8 @@ export class PageController {
 		const s = this.shift ?? STILL;
 		const p = toScreen(this.camera, shifted(s, box));
 		const { z } = this.camera;
-		return { x: p.x, y: p.y, w: box.w * s.sx * z, h: box.h * s.sy * z };
+		const { w, h } = this.pulled ?? { w: box.w * s.sx, h: box.h * s.sy };
+		return { x: p.x, y: p.y, w: w * z, h: h * z };
 	}
 }
 
