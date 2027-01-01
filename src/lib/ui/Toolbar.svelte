@@ -3,6 +3,11 @@
 	import Dots from '@lucide/svelte/icons/ellipsis';
 	import Eraser from '@lucide/svelte/icons/eraser';
 	import Grip from '@lucide/svelte/icons/grip-vertical';
+	import Hand from '@lucide/svelte/icons/hand';
+	import Maximize from '@lucide/svelte/icons/maximize';
+	import ActualSize from '@lucide/svelte/icons/search';
+	import ZoomIn from '@lucide/svelte/icons/zoom-in';
+	import ZoomOut from '@lucide/svelte/icons/zoom-out';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Lasso from '@lucide/svelte/icons/lasso';
 	import MousePointer from '@lucide/svelte/icons/mouse-pointer-2';
@@ -46,6 +51,7 @@
 	/** On a phone the tools used most stay in reach of a thumb, and the others are in a list. */
 	const small = $derived(room > 0 && room < PHONE);
 	let more = $state(false);
+	let viewing = $state(false);
 	const KEYS = { pen: 'B', pencil: 'N', highlighter: 'Shift+B' };
 	const NAMES = { pen: 'Pen', pencil: 'Pencil', highlighter: 'Highlighter' };
 
@@ -72,7 +78,7 @@
 	const row = $derived(settings.largeButtons ? 56 : 48);
 	/** The least width for every tool and the first pens to be in sight. */
 	const needed = $derived(
-		settings.largeButtons ? 490 + 38 * Math.min(7, tools.pens.length) : 400 + 30 * Math.min(7, tools.pens.length)
+		settings.largeButtons ? 536 + 38 * Math.min(7, tools.pens.length) : 438 + 30 * Math.min(7, tools.pens.length)
 	);
 	const oneRow = $derived(before + needed + after + 24 <= room);
 	$effect.pre(() => {
@@ -136,7 +142,7 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (e.key === 'Escape') pickingTable = false;
+		if (e.key === 'Escape') pickingTable = viewing = false;
 	}}
 	onpointerdown={(e) => {
 		const { target } = e;
@@ -144,7 +150,7 @@
 		if (e.pointerType === 'touch' && settings.get('ink.penSeen')) return;
 		if (!(target as Element).closest('.toolbar')) editingPen = null;
 		if (!(target as Element).closest('.table')) pickingTable = false;
-		if (!(target as Element).closest('.more')) more = false;
+		if (!(target as Element).closest('.more')) more = viewing = false;
 	}}
 />
 
@@ -279,6 +285,7 @@
 		</div>
 	{:else}
 		{@render otherTools()}
+		{@render view()}
 		<span class="rule"></span>
 		{@render history()}
 	{/if}
@@ -348,6 +355,42 @@
 	>
 		<ImagePlus size={19} />
 	</button>
+{/snippet}
+
+{#snippet view()}
+	<div class="more">
+		<button
+			class="tool"
+			title="Move and zoom the page"
+			aria-label="Move and zoom"
+			aria-expanded={viewing}
+			aria-pressed={tools.current === 'pan' || tools.current === 'zoom'}
+			disabled={!controller}
+			onclick={() => {
+				viewing = !viewing;
+				pickingTable = false;
+				editingPen = null;
+			}}
+		>
+			<Hand size={19} />
+		</button>
+		{#if viewing && controller}
+			<div class="list" role="group" aria-label="Move and zoom">
+				<button
+					aria-pressed={tools.current === 'pan'}
+					onclick={() => {
+						viewing = false;
+						tools.current = 'pan';
+					}}><Hand size={19} /> Move the page</button
+				>
+				<!-- These stay open, as they are often pressed more than once. -->
+				<button onclick={() => controller.zoomTo(controller.camera.z * 1.25)}><ZoomIn size={19} /> Zoom in</button>
+				<button onclick={() => controller.zoomTo(controller.camera.z / 1.25)}><ZoomOut size={19} /> Zoom out</button>
+				<button onclick={() => controller.zoomTo(1)}><ActualSize size={19} /> Actual size</button>
+				<button onclick={() => controller.fitAll()}><Maximize size={19} /> Show whole page</button>
+			</div>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet history()}
@@ -553,6 +596,15 @@
 		height: 44px;
 		padding: 0 12px;
 		border-radius: 9px;
+	}
+	.below .list {
+		top: calc(100% + 10px);
+		bottom: auto;
+		transform-origin: 100% 0;
+	}
+	.list [aria-pressed='true'] {
+		background: var(--accent-soft);
+		color: var(--accent);
 	}
 	.list button:active {
 		background: var(--pressed);
