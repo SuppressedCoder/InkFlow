@@ -18,14 +18,22 @@ const tree: Tree = {
 		{ page: page('p3'), depth: 0 }
 	]
 };
-const rows = buildRows(tree, 's1', new Set());
+const open = new Set(['s1']);
+const rows = buildRows(tree, open, new Set());
 const row = (id: string) => rows.find((r) => r.id === id) as Row;
 
 describe('the rail', () => {
 	test('lists only the open section’s pages and hides what is folded', () => {
 		expect(rows.map((r) => r.id)).toEqual(['n1', 's1', 'p1', 'p2', 'p3', 's2', 'g1', 's3']);
-		expect(buildRows(tree, 's1', new Set(['g1'])).map((r) => r.id)).not.toContain('s3');
-		expect(buildRows(tree, 's1', new Set(['n1'])).map((r) => r.id)).toEqual(['n1']);
+		expect(buildRows(tree, open, new Set(['g1'])).map((r) => r.id)).not.toContain('s3');
+		expect(buildRows(tree, open, new Set(['n1'])).map((r) => r.id)).toEqual(['n1']);
+	});
+
+	test('knows where each open section ends', () => {
+		const ends = (tree: Tree, ...sections: string[]) =>
+			buildRows(tree, new Set(sections), new Set()).flatMap((r) => (r.ends ? [[r.ends.id, r.id]] : []));
+		expect(ends(tree, 's1')).toEqual([['s1', 'p3']]);
+		expect(ends({ ...tree, pagesOf: () => [] }, 's1', 's3')).toEqual([['s1', 's1'], ['s3', 's3']]);
 	});
 
 	test('a page drops beside a page, under it, or into another section', () => {
