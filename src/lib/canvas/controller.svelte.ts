@@ -671,10 +671,10 @@ export class PageController {
 
 		const tool = this.toolFor(e);
 		const at = this.at(e);
-		if (this.editing) {
-			this.editing = null;
-			(document.activeElement as HTMLElement | null)?.blur();
-		}
+		this.editing = null;
+		// The keys are for the page now. The browser would leave them with what was pressed before: in
+		// the sidebar, Delete puts the whole page in the trash.
+		(document.activeElement as HTMLElement | null)?.blur();
 		const looking = tool === 'pan' || tool === 'zoom';
 		if (this.curve && tool !== 'curve' && !looking) this.finishCurve();
 		if (this.pen.path && tool !== 'path' && !looking) this.finishPath();

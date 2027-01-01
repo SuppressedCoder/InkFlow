@@ -202,6 +202,56 @@ test('a page that is found shows up in the sidebar, even in a notebook that is f
 	await expect(row(app, 'Osmosis')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('a page that was chosen here takes the keys, so Delete removes what is selected on it', async ({ app }) => {
+	const { page } = app;
+	await newPage(app, 'Cells');
+	await page.keyboard.press('t');
+	await page.mouse.click(700, 400);
+	await page.keyboard.type('Ribosome');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('v');
+	await row(app, 'Untitled page').click();
+	await expect(page.getByLabel('Page title')).toHaveValue('');
+	await row(app, 'Cells').click();
+	const text = page.locator('[data-object]');
+	await expect(text).toHaveText('Ribosome');
+	await text.click();
+	await expect(page.getByRole('toolbar', { name: 'Selection' })).toBeVisible();
+	await page.keyboard.press('Delete');
+	await expect(text).toHaveCount(0);
+	await expect(row(app, 'Cells')).toBeVisible();
+
+	// Without a press on the page, too.
+	await row(app, 'Untitled page').click();
+	await expect(page.getByLabel('Page title')).toHaveValue('');
+	await row(app, 'Cells').click();
+	await expect(page.getByLabel('Page title')).toHaveValue('Cells');
+	await page.keyboard.press('Control+z');
+	await page.keyboard.press('e');
+	await expect(page.getByRole('button', { name: 'Eraser', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('Delete');
+	await expect(row(app, 'Cells')).toBeVisible();
+});
+
+test('the page takes the keys as soon as a search is left', async ({ app }) => {
+	const { page } = app;
+	const search = page.getByRole('dialog', { name: 'Search' });
+	const eraser = page.getByRole('button', { name: 'Eraser', exact: true });
+	for (const leave of [() => page.keyboard.press('Escape'), () => page.mouse.click(1200, 760)]) {
+		await page.keyboard.press('t');
+		await expect(eraser).toHaveAttribute('aria-pressed', 'false');
+		await page.getByRole('button', { name: 'Search', exact: true }).click();
+		await expect(search).toBeVisible();
+		await leave();
+		await page.keyboard.press('e');
+		await expect(eraser).toHaveAttribute('aria-pressed', 'true');
+		await page.keyboard.press('Control+f');
+		await expect(search).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(search).toHaveCount(0);
+	}
+});
+
 test('only the first look at a new page starts in its title', async ({ app }) => {
 	const title = app.page.getByLabel('Page title');
 	await newPage(app, 'One');

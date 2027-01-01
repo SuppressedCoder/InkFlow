@@ -316,11 +316,17 @@
 	let width = $state(settings.get('ui.railWidth'));
 </script>
 
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <nav
 	aria-label="Notebooks"
 	style="width:{width}px"
 	onpointerenter={() => (pointed = true)}
 	onpointerleave={() => (pointed = false)}
+	onclick={(e) => {
+		// After a press the keys are for the page. Enter and Space, which have no `detail`, leave them here.
+		const { activeElement } = document;
+		if (e.detail > 0 && activeElement?.matches('nav button')) (activeElement as HTMLElement).blur();
+	}}
 	in:slideIn
 	out:slideOut
 >
