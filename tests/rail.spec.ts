@@ -50,6 +50,50 @@ test('pages reorder, nest, and stay that way', async ({ app }) => {
 	expect(find('Two').parent_page_id).toBe(find('Three').id);
 });
 
+test('Undo puts back what was moved, and nothing moves to where it is already', async ({ app }) => {
+	const { page } = app;
+	for (const title of ['One', 'Two', 'Three']) await newPage(app, title);
+	const before = await names(app);
+	await drag(app, 'Two', 'One', 0.9);
+	await expect(page.locator('.ghost')).toHaveCount(0);
+	expect(await names(app)).toEqual(before);
+	await drag(app, 'One', 'Three', 0.9);
+	await expect.poll(() => names(app)).toEqual(['My notebook', 'Notes', 'Untitled page', 'Two', 'Three', 'One']);
+	await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+	await expect.poll(() => names(app)).toEqual(before);
+});
+
+test('the pen drags up and down, and the list goes on near its ends', async ({ app }) => {
+	const { page } = app;
+	const titles = Array.from({ length: 12 }, (_, i) => `Page ${i + 1}`);
+	for (const title of titles) await newPage(app, title);
+	await page.setViewportSize({ width: 1280, height: 400 });
+	const list = page.locator('nav .list');
+	await list.hover();
+	// The list goes to a new page by itself, until someone scrolls.
+	await page.mouse.wheel(0, -2000);
+	await expect.poll(() => list.evaluate((l) => l.scrollTop)).toBe(0);
+	const cdp = await page.context().newCDPSession(page);
+	const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number, buttons = 1) =>
+		cdp.send('Input.dispatchMouseEvent', {
+			type, x, y, force: buttons ? 0.4 : 0, pointerType: 'pen', button: buttons || type !== 'mouseMoved' ? 'left' : 'none', buttons, clickCount: 1
+		});
+	const from = (await row(app, 'Untitled page').boundingBox())!;
+	const [x, y] = [from.x + 60, from.y + from.height / 2];
+	await pen('mouseMoved', x, y, 0);
+	// Otherwise the browser takes the pen to scroll, as it does with a finger.
+	await expect(row(app, 'Untitled page').locator('.main')).toHaveCSS('touch-action', 'none');
+	const end = (await list.boundingBox())!;
+	await pen('mousePressed', x, y);
+	await pen('mouseMoved', x, end.y + end.height - 8);
+	const last = page.getByLabel('New page in Notes');
+	await expect(last).toBeInViewport({ ratio: 1 });
+	const add = (await last.boundingBox())!;
+	await pen('mouseMoved', x, add.y + 4);
+	await pen('mouseReleased', x, add.y + 4, 0);
+	await expect.poll(() => names(app)).toEqual(['My notebook', 'Notes', ...titles, 'Untitled page']);
+});
+
 test('a page moves to a section in another notebook with its content', async ({ app }) => {
 	await newPage(app, 'Travels');
 	await app.page.mouse.click(700, 400);

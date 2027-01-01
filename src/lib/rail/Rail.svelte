@@ -216,6 +216,8 @@
 	let ghost = $state.raw({ x: 0, y: 0 });
 	let drop = $state.raw<Drop | null>(null);
 	let justDragged = false;
+	/** A finger scrolls the list, so it has to pull sideways first to drag. A pen can go anywhere. */
+	let pen = $state(false);
 
 	function pointerdown(e: PointerEvent, row: Row) {
 		if (e.button !== 0 || renaming === row.id) return;
@@ -223,34 +225,55 @@
 		justDragged = false;
 	}
 	function pointermove(e: PointerEvent) {
+		// It comes near before it presses, and only then can the browser still be told not to scroll.
+		pen = e.pointerType === 'pen';
 		if (!start || e.pointerId !== start.id) return;
 		if (!dragged) {
-			// A finger scrolls the list, so it has to pull sideways first to drag.
 			const far = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-			if (far < 6) return;
+			// The tip of a pen slides a little while it presses.
+			if (far < (e.pointerType === 'mouse' ? 6 : 12)) return;
 			dragged = start.row;
 			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		}
 		ghost = { x: e.clientX, y: e.clientY };
+		aim();
+	}
+	/** Finds where what is dragged would land now. */
+	function aim() {
+		const { x, y } = ghost;
 		const target = document
-			.elementsFromPoint(e.clientX, e.clientY)
-			.find((el) => el instanceof HTMLElement && el.dataset.row) as HTMLElement | undefined;
-		const row = target && rows.find((r) => r.id === target.dataset.row);
-		if (!row || !target) {
+			.elementsFromPoint(x, y)
+			.find((el) => el instanceof HTMLElement && (el.dataset.row ?? el.dataset.end)) as HTMLElement | undefined;
+		const row = target && rows.find((r) => r.id === (target.dataset.row ?? target.dataset.end));
+		if (!row || !target || !dragged || !start) {
 			drop = null;
 			return;
 		}
 		const box = target.getBoundingClientRect();
-		const indent = e.clientX - start.x > 18;
-		drop = dropOn(rows, dragged, row, (e.clientY - box.top) / box.height, indent);
+		const fraction = target.dataset.end ? 1 : (y - box.top) / box.height;
+		const to = dropOn(rows, dragged, row, fraction, x - start.x > 18);
+		drop = to && moves(dragged, spotAt(to)) ? to : null;
 	}
+	// The list goes on near its ends, to reach what is out of sight.
+	$effect(() => {
+		if (!dragged) return;
+		let frame = requestAnimationFrame(function step() {
+			const { top, bottom } = list.getBoundingClientRect();
+			const past = Math.min(0, ghost.y - top - 36) || Math.max(0, ghost.y - bottom + 36);
+			const before = list.scrollTop;
+			list.scrollTop += Math.max(-9, Math.min(9, past / 4));
+			if (list.scrollTop !== before) aim();
+			frame = requestAnimationFrame(step);
+		});
+		return () => cancelAnimationFrame(frame);
+	});
 	function pointerup() {
 		const [row, target] = [dragged, drop];
 		justDragged = dragged !== null;
 		start = null;
 		dragged = null;
 		drop = null;
-		if (row && target) attempt(land(row, target));
+		if (row && target) attempt(land(row, spotAt(target)));
 	}
 	function pointercancel() {
 		start = null;
@@ -258,37 +281,47 @@
 		drop = null;
 	}
 
-	async function land(row: Row, { row: target, edge }: Drop) {
-		const before = (siblings: readonly { id: string }[]) =>
-			edge === 'before' ? target.id : nextAfter(siblings, target.id);
+	/** A place for something: the ids of what it is in, and what comes after it. */
+	interface Spot {
+		in: [string, string | null];
+		before: string | null;
+	}
+	function spotOf(row: Row): Spot {
+		const after = (siblings: readonly { id: string }[]) => nextAfter(siblings, row.id);
 		if (row.table === 'page') {
-			if (target.table === 'section') {
-				await library.movePage(row.id, { section: target.id, parent: null, before: null });
-			} else if (target.table === 'page') {
-				const { section_id: section, parent_page_id } = target.item;
-				const place =
-					edge === 'inside'
-						? { parent: target.id, before: null }
-						: { parent: parent_page_id, before: before(library.siblings(target.item)) };
-				await library.movePage(row.id, { section, ...place });
-			}
-		} else if (row.table === 'section') {
-			if (target.table === 'section') {
-				const { notebook_id: notebook, group_id: group } = target.item;
-				const place = before(library.sectionsIn(notebook, group));
-				await library.moveSection(row.id, { notebook, group, before: place });
-			} else if (target.table === 'section_group') {
-				const notebook = target.item.notebook_id;
-				await library.moveSection(row.id, { notebook, group: target.id, before: null });
-			} else {
-				await library.moveSection(row.id, { notebook: target.id, group: null, before: null });
-			}
-		} else if (row.table === 'section_group') {
-			if (target.table === 'section_group') {
-				const notebook = target.item.notebook_id;
-				await library.moveGroup(row.id, { notebook, before: before(library.groupsOf(notebook)) });
-			} else await library.moveGroup(row.id, { notebook: target.id, before: null });
-		} else await library.moveNotebook(row.id, before(library.notebooks));
+			const { section_id, parent_page_id } = row.item;
+			return { in: [section_id, parent_page_id], before: after(library.siblings(row.item)) };
+		}
+		if (row.table === 'notebook') return { in: ['', null], before: after(library.notebooks) };
+		const { notebook_id } = row.item;
+		if (row.table === 'section_group') return { in: [notebook_id, null], before: after(library.groupsOf(notebook_id)) };
+		const { group_id } = row.item;
+		return { in: [notebook_id, group_id], before: after(library.sectionsIn(notebook_id, group_id)) };
+	}
+	function spotAt({ row, edge }: Drop): Spot {
+		if (edge === 'before') return { ...spotOf(row), before: row.id };
+		if (edge === 'after') return spotOf(row);
+		if (row.table === 'page') return { in: [row.item.section_id, row.id], before: null };
+		if (row.table === 'section_group') return { in: [row.item.notebook_id, row.id], before: null };
+		return { in: [row.id, null], before: null };
+	}
+	/** Whether something would be somewhere else than now. */
+	function moves(row: Row, to: Spot): boolean {
+		const now = spotOf(row);
+		return String(to.in) !== String(now.in) || ![now.before, row.id].includes(to.before);
+	}
+	function move({ table, id }: Row, { in: [first, second], before }: Spot): Promise<void> {
+		if (table === 'page') return library.movePage(id, { section: first, parent: second, before });
+		if (table === 'section') return library.moveSection(id, { notebook: first, group: second, before });
+		if (table === 'section_group') return library.moveGroup(id, { notebook: first, before });
+		return library.moveNotebook(id, before);
+	}
+	async function land(row: Row, to: Spot) {
+		const from = spotOf(row);
+		await move(row, to);
+		toasts.show(`${NOUN[row.table]} “${nameOf(row)}” moved`, {
+			action: { label: 'Undo', run: () => attempt(move(row, from)) }
+		});
 	}
 
 	function keydown(e: KeyboardEvent, row: Row) {
@@ -350,6 +383,7 @@
 			role="tree"
 			tabindex="-1"
 			aria-label="Notebooks, sections, and pages"
+			class={{ pen }}
 			onpointerdown={() => (held = [...open])}
 			onpointermove={pointermove}
 			onpointerup={pointerup}
@@ -436,6 +470,7 @@
 					{const { id, name, color } = $derived(row.ends)}
 					<button
 						class="add-page"
+						data-end={row.id}
 						style="--tab:var(--tab-{color})"
 						title="New page (Ctrl+N)"
 						aria-label="New page in {name || 'Untitled'}"
@@ -484,7 +519,7 @@
 </nav>
 
 {#if dragged}
-	<div class="ghost" style="left:{ghost.x + 12}px;top:{ghost.y + 8}px">{nameOf(dragged)}</div>
+	<div class="ghost" style="left:{ghost.x + 14}px;top:{ghost.y + 20}px">{nameOf(dragged)}</div>
 {/if}
 {#if menu}
 	<Menu at={menu} onclose={() => (menu = null)} />
@@ -550,6 +585,9 @@
 		height: 100%;
 		text-align: left;
 		touch-action: pan-y;
+	}
+	.pen .main {
+		touch-action: none;
 	}
 	.main:focus-visible {
 		outline-offset: -2px;
