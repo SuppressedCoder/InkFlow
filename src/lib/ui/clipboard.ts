@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import { fromClipboard, toClipboard } from '#lib/canvas/clipboard.ts';
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
 import type { Point } from '#lib/canvas/geometry.ts';
+import { keepMath } from '#lib/math/pasted.ts';
 
 /** What can be pasted onto a page, wherever it came from. */
 export interface Clip {
@@ -62,7 +63,13 @@ export async function readClip(): Promise<Clip | null> {
 	return kept;
 }
 
-/** Puts a clip on the page, around `at` or the middle of the view. Returns false if it holds nothing to add. */
+/** Whether a text can't take this: it is a picture, or more than text was copied from a page. */
+export function isForPage({ html, text, files }: Clip): boolean {
+	const copies = fromClipboard(html)?.copies;
+	return copies ? copies.some((c) => c.t !== 'text') : files.length > 0 && !text.trim();
+}
+
+/** Puts a clip on the page, around `at` or where there is room. Returns false if it holds nothing to add. */
 export function pasteClip(
 	clip: Clip,
 	controller: PageController,
@@ -72,22 +79,23 @@ export function pasteClip(
 	const text = clip.text.trim();
 	const found = fromClipboard(clip.html);
 	if (found) {
-		const { x, y } = at ?? controller.center;
 		const { copies, box } = found;
-		controller.insertCopies(copies, { x: x - box.x - box.w / 2, y: y - box.y - box.h / 2 });
+		const to = at ? { x: at.x - box.w / 2, y: at.y - box.h / 2 } : controller.placeFor(box);
+		controller.insertCopies(copies, { x: to.x - box.x, y: to.y - box.y });
+		if (!at) controller.bringIntoSight({ ...box, ...to });
 	}
 	// Office apps put a picture of copied text next to the text, which is worth more.
 	else if (clip.files.length > 0 && !text) addFiles(clip.files);
 	else if (!text) return false;
-	else if (!pasteTable(clip.html, controller)) controller.insertText(text, at);
+	else pasteText(clip.html, text, controller, at);
 	return true;
 }
 
-/** Pastes text with a table in it, such as cells from Excel. Returns false for anything else. */
-function pasteTable(html: string, controller: PageController): boolean {
+function pasteText(html: string, text: string, controller: PageController, at?: Point): void {
 	const holder = document.createElement('div');
-	holder.innerHTML = DOMPurify.sanitize(html);
-	if (holder.querySelectorAll('table :is(td, th)').length < 2) return false;
-	controller.insertHtml(holder.innerHTML, null);
-	return true;
+	holder.innerHTML = DOMPurify.sanitize(keepMath(html));
+	const cells = holder.querySelectorAll('table :is(td, th)').length;
+	// One copied cell is only its text.
+	if (!holder.textContent?.trim() || cells === 1) controller.insertText(text, at);
+	else controller.insertHtml(holder.innerHTML, cells > 1 || text.length <= 60 ? null : 560, at);
 }

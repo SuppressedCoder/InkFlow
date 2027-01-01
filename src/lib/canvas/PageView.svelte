@@ -297,7 +297,7 @@
 							e.preventDefault();
 							e.currentTarget.blur();
 							// The notes come next. Without a place to type, their letters would pick tools.
-							if (controller.empty) controller.typeFirstLine();
+							if (controller.empty) controller.typeNext();
 						}
 						if (e.key === 'Escape') {
 							e.currentTarget.value = page.title;

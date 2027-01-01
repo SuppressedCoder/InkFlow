@@ -34,7 +34,7 @@
 	import { frame, PHONE } from '#lib/ui/frame.svelte.ts';
 	import SettingsDialog, { type SettingsPart } from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
-	import { copySelection, pasteClip } from '#lib/ui/clipboard.ts';
+	import { copySelection, isForPage, pasteClip } from '#lib/ui/clipboard.ts';
 	import PageMenu from '#lib/ui/PageMenu.svelte';
 	import { canvasKey, typing } from '#lib/ui/shortcuts.ts';
 	import { makeRoomForKeyboard } from '#lib/ui/keyboard.ts';
@@ -306,9 +306,11 @@
 	}
 
 	function paste(e: ClipboardEvent) {
-		if (!clipboardPage(e) || !controller || typing(e.target) || !e.clipboardData) return;
+		if (!clipboardPage(e) || !controller || !e.clipboardData) return;
 		const data = e.clipboardData;
 		const clip = { html: data.getData('text/html'), text: data.getData('text/plain'), files: [...data.files] };
+		// What a text can't take goes on the page, even while someone types.
+		if (typing(e.target) && !isForPage(clip)) return;
 		if (pasteClip(clip, controller, (files) => add(files))) e.preventDefault();
 	}
 
@@ -360,7 +362,7 @@
 	onblur={() => controller?.holdSpace(false)}
 	oncopy={(e) => copy(e, false)}
 	oncut={(e) => copy(e, true)}
-	onpaste={paste}
+	onpastecapture={paste}
 	ondragover={(e) => hasFiles(e) && e.preventDefault()}
 	ondrop={(e) => hasFiles(e) && e.preventDefault()}
 />
