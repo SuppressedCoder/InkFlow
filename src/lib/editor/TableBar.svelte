@@ -4,13 +4,16 @@
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import type { Editor } from '@tiptap/core';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
+	import { roomOn } from '#lib/canvas/paper.ts';
 	import { tableActions } from './table.ts';
 	import TypingBar from './TypingBar.svelte';
 
 	let { controller, editor }: { controller: PageController; editor: Editor } = $props();
 
-	const run = (action: keyof typeof tableActions) =>
-		controller.page.step(() => tableActions[action](editor));
+	const run = (action: keyof typeof tableActions) => {
+		const room = controller.paper ? roomOn(controller.paper) : Infinity;
+		controller.page.step(() => tableActions[action](editor, room));
+	};
 </script>
 
 <TypingBar {controller} label="Table">
