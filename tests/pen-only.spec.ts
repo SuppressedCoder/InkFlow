@@ -48,3 +48,45 @@ test('a bar formats the text that is being typed', async ({ app }) => {
 	await expect(bar).toHaveCount(0);
 	await expect(page.locator('.box h2 u')).toHaveText('Mitosis');
 });
+
+/**
+ * Whether Windows may turn handwriting into text here. Chromium allows it in a field that
+ * could be scrolled both ways by touch, which every element around it has a say in.
+ */
+const takesHandwriting = (field: Locator) =>
+	field.evaluate((element) => {
+		const around = [];
+		for (let e: Element | null = element; e; e = e.parentElement) around.unshift(getComputedStyle(e));
+		let [x, y] = [true, true];
+		for (const { touchAction, overflowX, overflowY } of around) {
+			const all = touchAction === 'auto' || touchAction === 'manipulation';
+			x = (x || /auto|scroll/.test(overflowX)) && (all || touchAction.includes('pan-x'));
+			y = (y || /auto|scroll/.test(overflowY)) && (all || touchAction.includes('pan-y'));
+		}
+		return x && y;
+	});
+
+test.describe('with the sidebar', () => {
+	test.use({ rail: true });
+
+	test('text boxes and names take handwriting, and the page around them takes ink', async ({ app }) => {
+		const { page } = app;
+		await page.keyboard.press('t');
+		expect(await takesHandwriting(page.getByLabel('Page title'))).toBe(true);
+		await app.pen([[700, 400]]);
+		const box = page.getByLabel('Text box');
+		expect(await takesHandwriting(box)).toBe(true);
+		const { width, height } = (await box.boundingBox())!;
+		expect(width).toBeGreaterThan(250);
+		expect(height).toBeGreaterThan(44);
+		await page.keyboard.type('Cells');
+		await page.keyboard.press('Escape');
+		expect(await takesHandwriting(page.locator('[data-object]'))).toBe(false);
+
+		const under = await page.evaluateHandle(() => document.elementFromPoint(900, 600));
+		expect(await under.evaluate((e) => getComputedStyle(e!).touchAction)).toBe('none');
+
+		await page.getByRole('treeitem').last().locator('.main').press('F2');
+		expect(await takesHandwriting(page.getByLabel('Name', { exact: true }))).toBe(true);
+	});
+});

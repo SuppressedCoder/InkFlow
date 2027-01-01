@@ -279,6 +279,7 @@
 	onclick={(e) => controller?.tap(e)}
 	oncontextmenu={(e) => controller?.contextMenu(e)}
 >
+	<div class="glass"></div>
 	{#if failed}
 		<div class="notice" role="alert" data-ui>
 			<p>InkFlow couldn’t open this page. Nothing in it was changed.</p>
@@ -390,6 +391,20 @@
 		overflow: clip;
 		contain: strict;
 		background-color: var(--paper);
+	}
+	/*
+	 * A pen or finger must never scroll the page, or its stroke would be cut off. But Windows
+	 * writes by hand only into fields with no `touch-action: none` around them, so the page
+	 * itself can't have it. Everything on it does instead, apart from the fields.
+	 */
+	.glass {
+		position: absolute;
+		inset: 0;
+	}
+	.page > :global(:not(.world, [role='toolbar'])),
+	.page > :global([role='toolbar'] button),
+	.world > :global(:not(.editing, .heading)),
+	.heading > :not(input) {
 		touch-action: none;
 	}
 	.page.on-desk {
