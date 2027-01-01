@@ -1,4 +1,4 @@
-import { getStroke } from 'perfect-freehand';
+import { getStroke, type StrokeOptions } from 'perfect-freehand';
 import { distanceToSegment, type Point, type Rect } from './geometry.ts';
 
 export type InkTool = 'pen' | 'pencil' | 'highlighter';
@@ -27,6 +27,8 @@ export interface Ink {
 	anchors?: [x: number, y: number, inX: number, inY: number, outX: number, outY: number][];
 	/** Whether the line through `knots` or `anchors` ends where it starts. */
 	closed?: boolean;
+	/** True for pencil with the grain of paper in it. Older pencil strokes are smooth. */
+	grain?: boolean;
 	/** Scale applied to the points and the width when a stroke has been resized. */
 	s: number;
 }
@@ -102,8 +104,8 @@ export function anchorsOf(ink: Ink): Point[] {
 }
 
 /** The widest a stroke can get, so nothing outside `inkBounds` needs repainting. */
-export function reach(ink: Pick<Ink, 'width' | 's'>): number {
-	return ink.width * ink.s + 1;
+export function reach(ink: Pick<Ink, 'width' | 's' | 'grain'>): number {
+	return ink.width * ink.s * (ink.grain ? Math.max(1, WIDEST / 2) : 1) + 1;
 }
 
 export function inkBounds(ink: Ink): Rect {
@@ -127,17 +129,11 @@ const FEEL: Record<InkTool, { thinning: number; smoothing: number; streamline: n
 	highlighter: { thinning: 0, smoothing: 0.6, streamline: 0.4 }
 };
 
-export const OPACITY: Record<InkTool, number> = { pen: 1, pencil: 0.8, highlighter: 0.35 };
+const OPACITY: Record<InkTool, number> = { pen: 1, pencil: 0.8, highlighter: 0.35 };
 
-/** Turns points into a filled shape. The same function draws wet and finished ink. */
-export function strokePath(
-	points: readonly InkPoint[],
-	tool: InkTool,
-	size: number,
-	simulatePressure: boolean,
-	last: boolean
-): Path2D {
-	const outline = getStroke(points as InkPoint[], { ...FEEL[tool], size, simulatePressure, last });
+/** Turns points into a filled shape. */
+function strokePath(points: readonly InkPoint[], options: StrokeOptions): Path2D {
+	const outline = getStroke(points as InkPoint[], options);
 	const path = new Path2D();
 	const first = outline[0];
 	if (!first) return path;
@@ -153,7 +149,7 @@ export function strokePath(
 }
 
 /** A line of one width through every point, with round corners and ends. */
-export function cleanPath(points: readonly InkPoint[], size: number): Path2D {
+function cleanPath(points: readonly InkPoint[], size: number): Path2D {
 	const path = new Path2D();
 	const r = size / 2;
 	for (const [i, [x, y]] of points.entries()) {
@@ -174,20 +170,84 @@ export function cleanPath(points: readonly InkPoint[], size: number): Path2D {
 	return path;
 }
 
-export function inkPath(ink: Ink): Path2D {
-	if (ink.clean) return cleanPath(unpackPoints(ink), ink.width * ink.s);
-	return strokePath(unpackPoints(ink), ink.tool, ink.width * ink.s, ink.sim, true);
+// Pencil. A point's pressure byte holds how hard the pencil was pressed, up to `UPRIGHT`, and
+// beyond that how far it was laid on its side.
+
+const UPRIGHT = 0.7;
+/** How many times its width a pencil on its side draws. */
+const WIDEST = 6;
+/** Degrees from upright where shading starts and where the pencil is flat. Writing stays below. */
+const LEAN = { from: 48, to: 68 };
+
+/** The pressure to keep for a pencil that leans this many degrees from upright. */
+export function pencilPressure(pressure: number, lean: number): number {
+	const side = Math.max(0, Math.min(1, (lean - LEAN.from) / (LEAN.to - LEAN.from)));
+	const pressed = pressure * UPRIGHT;
+	// How hard it is pressed fades out first, so the line widens without a jump.
+	if (side < 0.25) return pressed + (UPRIGHT - pressed) * side * 4;
+	return UPRIGHT + ((1 - UPRIGHT) * (side - 0.25)) / 0.75;
 }
+
+/** How wide a pencil line is at this pressure, in widths of the pencil. */
+export function pencilWidth(p: number): number {
+	if (p <= UPRIGHT) return 0.75 + (0.5 * p) / UPRIGHT;
+	return 1.25 + ((WIDEST - 1.25) * (p - UPRIGHT)) / (1 - UPRIGHT);
+}
+
+/** How wide the dark middle of the line is. Pressing harder darkens it, and shading has none. */
+function coreWidth(p: number): number {
+	if (p <= UPRIGHT) return (1.05 * p) / UPRIGHT;
+	return Math.max(0, 1.05 * (1 - (p - UPRIGHT) / (1 - UPRIGHT) * 4));
+}
+
+/** Shapes that are filled one over the other, each with its own opacity. */
+export type InkLayers = { path: Path2D; opacity: number }[];
+
+export interface InkLook {
+	tool: InkTool;
+	/** Width on the page. */
+	size: number;
+	/** True when the device has no pressure. */
+	sim: boolean;
+	clean?: boolean;
+	grain?: boolean;
+}
+
+/** The shapes of a stroke. The same function draws wet and finished ink. */
+export function layersOf(points: readonly InkPoint[], look: InkLook, last = true): InkLayers {
+	const { tool, size, sim, clean, grain } = look;
+	if (!grain) {
+		const path = clean
+			? cleanPath(points, size)
+			: strokePath(points, { ...FEEL[tool], size, simulatePressure: sim, last });
+		return [{ path, opacity: OPACITY[tool] }];
+	}
+	const layer = (width: (p: number) => number, opacity: number) => ({
+		path: clean
+			? cleanPath(points, size * width(0.5))
+			: strokePath(points, {
+					...FEEL[tool], size, simulatePressure: sim, last, thinning: 1,
+					// Speed makes up the pressure of a mouse, and must never shade.
+					easing: (p) => width(sim ? 0.25 + 0.4 * p : p) / 2
+				}),
+		opacity
+	});
+	return [layer(pencilWidth, 0.6), layer(coreWidth, 0.8)];
+}
+
+export const inkLayers = (ink: Ink): InkLayers =>
+	layersOf(unpackPoints(ink), { ...ink, size: ink.width * ink.s });
 
 /** Whether a circle at `at` touches the stroke. */
 export function inkTouches(ink: Ink, at: Point, radius: number): boolean {
 	const points = unpackPoints(ink);
-	const limit = radius + (ink.width * ink.s) / 2;
+	const size = ink.width * ink.s;
 	let previous = points[0];
 	if (!previous) return false;
 	for (const point of points) {
 		const a = { x: previous[0], y: previous[1] };
-		if (distanceToSegment(at, a, { x: point[0], y: point[1] }) <= limit) return true;
+		const width = ink.grain ? size * pencilWidth(ink.sim ? 0.5 : point[2]) : size;
+		if (distanceToSegment(at, a, { x: point[0], y: point[1] }) <= radius + width / 2) return true;
 		previous = point;
 	}
 	return false;

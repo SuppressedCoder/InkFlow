@@ -159,19 +159,29 @@
 				onclick={() => pressPen(i)}
 			>
 				<svg viewBox="0 0 22 44" aria-hidden="true">
+					<!-- Light comes from the left, so each has a bright strip there and a dark right side. -->
 					{#if pen.tool === 'pen'}
-						<path class="ink" d="M11 2 7.6 11h6.8z" />
-						<path class="body" d="M7.6 11h6.8L17 19v25H5V19z" />
-						<path class="band" d="M5 23h12v4H5z" />
+						<path class="ink" d="M11 1.5c.5 0 .8.4.9.8l1.3 5.2H8.8l1.3-5.2c.1-.4.4-.8.9-.8z" />
+						<path class="metal" d="M8.8 7.5h4.4L17 17H5z" />
+						<path class="shade" d="M12 7.5h1.2L17 17h-3.4z" />
+						<path class="ink" d="M4.5 17h13v27h-13z" />
+						<path class="metal" d="M4.5 19.5h13V22h-13z" />
+						<path class="shine" d="M6.5 17h2.2v27H6.5z" />
+						<path class="shade" d="M14 17h3.5v27H14z" />
 					{:else if pen.tool === 'pencil'}
-						<path class="ink" d="m11 2-2.6 6.5h5.2z" />
-						<path class="wood" d="M8.4 8.5h5.2L17 18H5z" />
-						<path class="band" d="M5 18h12v26H5z" />
-						<path class="facet" d="M9 18h4v26H9z" />
+						<path class="wood" d="M8.7 8h4.6L17.5 20l-2.2 1.6-2.2-1.6-2.1 1.6L8.9 20l-2.2 1.6L4.5 20z" />
+						<path class="shade" d="M12 8h1.3L17.5 20l-2.2 1.6-1.6-1.2z" />
+						<path class="ink" d="M11 1.5c.4 0 .7.3.8.7L13.3 8c-.8.7-1.5-.2-2.3.3S9.4 8.7 8.7 8l1.5-5.8c.1-.4.4-.7.8-.7z" />
+						<path class="ink" d="m4.5 20 2.2 1.600L8.9 20l2.1 1.6 2.1-1.6 2.2 1.6 2.2-1.600v24h-13z" />
+						<path class="shine" d="m4.5 20 2.2 1.600L8.9 20v24H4.500z" />
+						<path class="shade" d="m13.1 20 2.2 1.6 2.2-1.600v24h-4.400z" />
 					{:else}
-						<path class="ink" d="M7.5 9 14.5 4v7h-7z" />
-						<path class="body" d="M6.5 11h9l2 8v25h-13V19z" />
-						<path class="band" d="M4.5 25h13v19h-13z" />
+						<path class="ink" d="M7.5 9V5.800L14 2.200c.3-.2.5 0 .5.300V9z" />
+						<path class="metal" d="M6.5 9h9l2 9h-13z" />
+						<path class="shade" d="M13 9h2.500l2 9H14z" />
+						<path class="ink" d="M4 18h14v26H4z" />
+						<path class="shine" d="M6 18h2.500v26H6z" />
+						<path class="shade" d="M14.5 18H18v26h-3.500z" />
 					{/if}
 				</svg>
 			</button>
@@ -549,18 +559,20 @@
 	.pen[aria-pressed='true'] {
 		transform: translateY(-4px);
 	}
-	.pen .ink,
-	.pen .band {
+	.pen .ink {
 		fill: var(--ink-color);
 	}
-	.pen .body {
-		fill: color-mix(in srgb, var(--ink) 16%, var(--raised));
+	.pen .metal {
+		fill: color-mix(in srgb, #8d93a1 38%, #fff);
 	}
 	.pen .wood {
-		fill: #dcb98a;
+		fill: #e6c596;
 	}
-	.pen .facet {
-		fill: rgb(255 255 255 / 0.22);
+	.pen .shine {
+		fill: rgb(255 255 255 / 0.3);
+	}
+	.pen .shade {
+		fill: rgb(0 0 0 / 0.16);
 	}
 	.rule {
 		flex: none;

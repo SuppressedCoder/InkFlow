@@ -21,8 +21,9 @@ import { keepOnPaper, LEFT, onPaper, TOP, zoomToFit, type Paper } from './paper.
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
-import { anchorsOf, asInk, cleanPath, inkBounds, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
+import { anchorsOf, asInk, inkBounds, inkLayers, layersOf, packPoints, pencilPressure, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
+import { fillInk } from './grain.ts';
 import { WetInk, type PenStyle } from './wet-ink.ts';
 
 export interface Canvases {
@@ -274,9 +275,9 @@ export class PageController {
 			context.translate(-origin.x, -origin.y);
 		}
 		for (const ink of inks) {
-			context.globalAlpha = OPACITY[ink.tool];
-			context.fillStyle = this.scene.dark ? inkOnDark(ink.color) : ink.color;
-			context.fill(inkPath(exact ? shiftInk(ink, shift) : ink));
+			const shown = exact ? shiftInk(ink, shift) : ink;
+			const color = this.scene.dark ? inkOnDark(ink.color) : ink.color;
+			fillInk(context, inkLayers(shown), color, ink.grain ? shown : null);
 		}
 	}
 
@@ -928,8 +929,14 @@ export class PageController {
 	/** A mouse or finger has no pressure, so thickness follows speed instead. */
 	private simulated = false;
 
+	/** How the pen in hand draws. */
+	private get penStyle(): PenStyle {
+		const { pen } = tools;
+		return { ...pen, grain: pen.tool === 'pencil' };
+	}
+
 	private startInk(e: PointerEvent): void {
-		const pen = tools.pen;
+		const pen = this.penStyle;
 		const color = this.scene.dark ? inkOnDark(pen.color) : pen.color;
 		this.gesture = { kind: 'ink' };
 		this.simulated = e.pointerType !== 'pen';
@@ -942,13 +949,12 @@ export class PageController {
 	private inkPoint(e: PointerEvent): InkPoint {
 		const { x, y } = this.at(e);
 		if (e.pointerType !== 'pen') return [x, y, 0.5];
-		let pressure = Math.max(0.03, e.pressure);
-		if (tools.pen.tool === 'pencil') {
-			// Laying a pencil on its side widens the line, as on paper.
-			const tilt = Math.hypot(e.tiltX, e.tiltY) / 90;
-			pressure = Math.min(1, pressure * 0.7 + tilt * 0.6);
-		}
-		return [x, y, pressure];
+		const pressure = Math.max(0.03, e.pressure);
+		if (tools.pen.tool !== 'pencil') return [x, y, pressure];
+		// Laying a pencil on its side shades, as on paper.
+		const slope = (degrees: number) => Math.tan((degrees * Math.PI) / 180);
+		const lean = (Math.atan(Math.hypot(slope(e.tiltX), slope(e.tiltY))) * 180) / Math.PI;
+		return [x, y, pencilPressure(pressure, lean)];
 	}
 
 	private extendInk(e: PointerEvent, keep: boolean): void {
@@ -1014,6 +1020,7 @@ export class PageController {
 				width: pen.width,
 				sim: this.simulated,
 				...(clean && { clean }),
+				...(pen.tool === 'pencil' && { grain: true }),
 				s: 1,
 				...packPoints(points)
 			};
@@ -1269,7 +1276,7 @@ export class PageController {
 			closed: !!ink.closed,
 			active: -1,
 			changed: false,
-			style: { tool: ink.tool, color: ink.color, width: ink.width * ink.s }
+			style: { tool: ink.tool, color: ink.color, width: ink.width * ink.s, grain: ink.grain }
 		};
 		this.redraw();
 	}
@@ -1325,10 +1332,11 @@ export class PageController {
 		points: (at: Point) => Pick<Ink, 'knots' | 'anchors'>
 	): void {
 		const packed = packPoints(asInk(line));
-		const { tool, color, width } = style ?? tools.pen;
+		const { tool, color, width, grain } = style ?? this.penStyle;
 		const z = (id && this.scene.get(id)?.z) || this.page.nextZ();
 		const ink: Ink = {
 			t: 'ink', z, tool, color, width, sim: false, clean: true, s: 1, ...packed, closed,
+			...(grain && { grain }),
 			...points(packed)
 		};
 		this.page.step(() => this.makeRoom(inkBounds(ink), this.page.add(ink, id ?? undefined)));
@@ -1354,10 +1362,10 @@ export class PageController {
 	private drawLine(
 		context: CanvasRenderingContext2D, line: Point[], style: PenStyle | null, strength: number
 	): void {
-		const { tool, color, width } = style ?? tools.pen;
-		context.fillStyle = this.scene.dark ? inkOnDark(color) : color;
-		context.globalAlpha = OPACITY[tool] * strength;
-		context.fill(cleanPath(asInk(line), width));
+		const { tool, color, width, grain } = style ?? this.penStyle;
+		const layers = layersOf(asInk(line), { tool, size: width, sim: false, clean: true, grain });
+		const from = grain && line[0] ? line[0] : null;
+		fillInk(context, layers, this.scene.dark ? inkOnDark(color) : color, from, strength);
 	}
 
 	// Paths of the Pen tool
@@ -1401,7 +1409,7 @@ export class PageController {
 			this.curveToPath();
 			return;
 		}
-		const { x, y, s, tool, color, width } = ink;
+		const { x, y, s, tool, color, width, grain } = ink;
 		this.hideInk(id);
 		this.pen.open({
 			id,
@@ -1412,7 +1420,7 @@ export class PageController {
 			active: -1,
 			growing: false,
 			changed: false,
-			style: { tool, color, width: width * s }
+			style: { tool, color, width: width * s, grain }
 		});
 	}
 

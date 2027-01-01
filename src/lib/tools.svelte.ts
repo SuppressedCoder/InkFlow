@@ -9,7 +9,7 @@ const STARTER_PENS: PenPreset[] = [
 	{ tool: 'pen', color: '#1c2230', width: USUAL_WIDTH.pen },
 	{ tool: 'pen', color: '#2459e0', width: USUAL_WIDTH.pen },
 	{ tool: 'pen', color: '#c62f3b', width: USUAL_WIDTH.pen },
-	{ tool: 'pencil', color: '#5b6272', width: USUAL_WIDTH.pencil },
+	{ tool: 'pencil', color: '#1c2230', width: USUAL_WIDTH.pencil },
 	{ tool: 'highlighter', color: '#f2c400', width: USUAL_WIDTH.highlighter }
 ];
 

@@ -168,3 +168,23 @@ test('a pen shows a small dot where a mouse shows a crosshair', async ({ app }) 
 	await page.mouse.move(500, 400);
 	await expect.poll(cursor).toBe('crosshair');
 });
+
+test('pencil has the grain of paper in it, and looks the same after a reload', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('n');
+	await app.pen(line(300, 400, 300, 40));
+	/** How many different strengths of color there are in the ink. */
+	const look = () =>
+		page.evaluate(() => {
+			const canvas = document.querySelector<HTMLCanvasElement>('.page > canvas')!;
+			const box = canvas.getBoundingClientRect();
+			const { data } = canvas.getContext('2d')!.getImageData(290 - box.x, 390 - box.y, 320, 60);
+			return [...data.filter((_, i) => i % 4 === 3)].join();
+		});
+	await expect.poll(() => app.inkIn(290, 390, 320, 60)).toBeGreaterThan(200);
+	const before = await look();
+	expect(new Set(before.split(',')).size).toBeGreaterThan(40);
+	await app.saved();
+	await app.open();
+	await expect.poll(look).toBe(before);
+});

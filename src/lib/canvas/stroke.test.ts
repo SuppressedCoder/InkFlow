@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { inkBounds, inkTouches, packPoints, unpackPoints, type Ink, type InkPoint } from './stroke.ts';
+import { inkBounds, inkTouches, packPoints, pencilPressure, pencilWidth, unpackPoints, type Ink, type InkPoint } from './stroke.ts';
 
 function ink(points: InkPoint[], extra: Partial<Ink> = {}): Ink {
 	return {
@@ -47,4 +47,33 @@ test('the eraser touches a stroke between its points, and misses it from afar', 
 	expect(inkTouches(line, { x: 50, y: 3 }, 4)).toBe(true);
 	expect(inkTouches(line, { x: 50, y: 30 }, 4)).toBe(false);
 	expect(inkTouches(ink([[5, 5, 0.5]]), { x: 6, y: 5 }, 2)).toBe(true);
+});
+
+describe('pencil', () => {
+	test('writes finer than it shades, however hard it is pressed', () => {
+		const writing = pencilWidth(pencilPressure(1, 40));
+		const shading = pencilWidth(pencilPressure(0.2, 70));
+		expect(writing).toBeLessThan(1.5);
+		expect(shading).toBeGreaterThan(5);
+		expect(pencilWidth(pencilPressure(0.2, 40))).toBeLessThan(writing);
+	});
+
+	test('widens without a jump as it is laid down', () => {
+		let before = pencilWidth(pencilPressure(0.4, 40));
+		for (let lean = 41; lean <= 90; lean++) {
+			const now = pencilWidth(pencilPressure(0.4, lean));
+			expect(now).toBeGreaterThanOrEqual(before);
+			expect(now - before).toBeLessThan(0.5);
+			before = now;
+		}
+	});
+
+	test('shading stays inside its bounds and can be erased at its edge', () => {
+		const points: InkPoint[] = [[0, 0, 1], [50, 0, 1]];
+		const shade = ink(points, { tool: 'pencil', grain: true });
+		const edge = pencilWidth(1);
+		expect(inkBounds(shade).y).toBeLessThanOrEqual(-edge);
+		expect(inkTouches(shade, { x: 25, y: edge - 0.5 }, 1)).toBe(true);
+		expect(inkTouches(ink(points, { tool: 'pencil' }), { x: 25, y: edge - 0.5 }, 1)).toBe(false);
+	});
 });
