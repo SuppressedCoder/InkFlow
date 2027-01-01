@@ -69,7 +69,10 @@ test('the pen drags up and down, and the list goes on near its ends', async ({ a
 	for (const title of titles) await newPage(app, title);
 	await page.setViewportSize({ width: 1280, height: 400 });
 	const list = page.locator('nav .list');
-	await list.evaluate((l) => l.scrollTo(0, 0));
+	await list.hover();
+	// The list goes to a new page by itself, until someone scrolls.
+	await page.mouse.wheel(0, -2000);
+	await expect.poll(() => list.evaluate((l) => l.scrollTop)).toBe(0);
 	const cdp = await page.context().newCDPSession(page);
 	const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number, buttons = 1) =>
 		cdp.send('Input.dispatchMouseEvent', {
