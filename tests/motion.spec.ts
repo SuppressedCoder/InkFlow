@@ -140,6 +140,43 @@ test('the pen draws while a dialog is still fading out', async ({ app }) => {
 	await expect(dialog).toHaveCount(0);
 });
 
+test('the window fades to its other colors, also when they change back at once', async ({ app }) => {
+	const { page } = app;
+	const root = page.locator('html');
+	const fading = () => document.getAnimations().some((a) => (a.effect as KeyframeEffect).pseudoElement?.startsWith('::view-transition'));
+	await page.getByRole('button', { name: 'Switch to dark' }).click();
+	await expect.poll(() => page.evaluate(fading)).toBe(true);
+	await expect(root).toHaveAttribute('data-theme', 'dark');
+	await expect.poll(() => page.evaluate(fading)).toBe(false);
+	await page.evaluate(async () => {
+		const flip = () => document.querySelector<HTMLElement>('nav [aria-label^="Switch to"]')!.click();
+		flip();
+		await new Promise(requestAnimationFrame);
+		flip();
+		await new Promise(requestAnimationFrame);
+		flip();
+	});
+	await expect(root).toHaveAttribute('data-theme', 'light');
+});
+
+test('a toolbar that goes back above the page comes from where it was', async ({ app }) => {
+	const { page } = app;
+	const tools = page.getByRole('toolbar', { name: 'Tools' });
+	const row = (await tools.boundingBox())!;
+	const handle = page.getByRole('button', { name: 'Move the toolbar' });
+	const from = (await handle.boundingBox())!;
+	await app.drag([[from.x + 9, from.y + 20], [from.x + 40, from.y + 380]]);
+	expect((await tools.boundingBox())!.y).toBeGreaterThan(row.y + 200);
+	const moved = handle.evaluate(async (handle) => {
+		const tools = handle.closest<HTMLElement>('[role="toolbar"]')!;
+		handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+		await new Promise(requestAnimationFrame);
+		return tools.getAnimations().length;
+	});
+	expect(await moved).toBe(1);
+	await expect.poll(() => tools.boundingBox()).toEqual(row);
+});
+
 test('a dialog opens again while it is leaving, and one can follow another', async ({ app }) => {
 	const { page } = app;
 	const settings = page.getByRole('dialog', { name: 'Settings' });

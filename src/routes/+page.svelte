@@ -45,7 +45,7 @@
 	import { link } from '#lib/web/link.svelte.ts';
 	import { install } from '#lib/web/install.svelte.ts';
 	import { tab } from '#lib/web/tab.svelte.ts';
-	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
+	import { fadeIn, fadeOut, fadeOver } from '#lib/ui/motion.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
 	import StudyTabs from '#lib/ui/StudyTabs.svelte';
@@ -178,7 +178,7 @@
 		if (object) goal = { page, object };
 	}
 
-	const flipTheme = () => settings.set('theme', settings.dark ? 'light' : 'dark');
+	const flipTheme = () => fadeOver(() => settings.set('theme', settings.dark ? 'light' : 'dark'));
 	/** What can be done with a page. */
 	const aboutPage = $derived<Command[]>([
 		...(claude

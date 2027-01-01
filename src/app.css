@@ -192,6 +192,12 @@ textarea {
 	scale: 0.95;
 }
 
+/* For `fadeOver`. */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 160ms;
+}
+
 dialog {
 	position: fixed;
 	z-index: 45;
