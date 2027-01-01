@@ -41,6 +41,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import TableBar from '#lib/editor/TableBar.svelte';
+	import TextBar from '#lib/editor/TextBar.svelte';
 	import TextBox from '#lib/editor/TextBox.svelte';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { tools } from '#lib/tools.svelte.ts';
@@ -49,8 +50,11 @@
 	import PinnedStem from '#lib/practice/PinnedStem.svelte';
 	import Question from '#lib/practice/Question.svelte';
 	import type { QuestionObject } from '#lib/practice/question.ts';
+	import PaperSizes from '#lib/ui/PaperSizes.svelte';
+	import { viewRect } from './camera.ts';
 	import type { Rect } from './geometry.ts';
-	import { PageController } from './controller.svelte.ts';
+	import { paperOf, sheetsIn, type PaperSize } from './paper.ts';
+	import { PageController, PHONE } from './controller.svelte.ts';
 	import { shifted, STILL, type Shift } from './shift.ts';
 	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
@@ -63,6 +67,7 @@
 		naming = false,
 		opened = $bindable(null),
 		onrename,
+		onresize,
 		onerror
 	}: {
 		page: Page;
@@ -71,6 +76,7 @@
 		/** The page's controller while it is open, for the toolbar and shortcuts. */
 		opened?: PageController | null;
 		onrename: (id: string, title: string) => void;
+		onresize: (id: string, size: PaperSize | null) => void;
 		onerror: (message: string | null) => void;
 	} = $props();
 
@@ -93,6 +99,7 @@
 				};
 				const made = new PageController(doc, id);
 				own = made;
+				made.setPaper(paperOf(page.paper_size));
 				doc.onleave = () => made.finishOpen();
 				const view = views.get(id);
 				if (view) own.setCameraSilently(view);
@@ -156,6 +163,17 @@
 		});
 	});
 
+	$effect(() => {
+		const paper = paperOf(page.paper_size);
+		const target = controller;
+		untrack(() => target?.setPaper(paper));
+	});
+	$effect(() => {
+		void controller?.behind;
+		const target = controller;
+		untrack(() => target?.settle());
+	});
+
 	const world = $derived.by(() => {
 		if (!controller) return '';
 		const { x, y, z } = controller.camera;
@@ -169,7 +187,19 @@
 		let gap = page.template === 'lined' ? 32 : 24;
 		while (gap * z < 12) gap *= 2;
 		const step = gap * z;
-		return `--step:${step}px;background-position:${-x * z}px ${-y * z}px`;
+		const at = controller.paper ? '' : `background-position:${-x * z}px ${-y * z}px`;
+		return `--step:${step}px;${at}`;
+	});
+
+	const sheets = $derived.by(() => {
+		if (!controller?.paper) return [];
+		const { camera, width, height } = controller;
+		const { x, y, z } = camera;
+		return sheetsIn(controller.paper, viewRect(camera, width, height)).map(({ n, box }) => ({
+			n,
+			// Lines follow the title, as they do on an infinite canvas.
+			style: `width:${box.w * z}px;height:${box.h * z}px;transform:translate(${(box.x - x) * z}px,${(box.y - y) * z}px);background-position:${-box.x * z}px ${-box.y * z}px`
+		}));
 	});
 
 	const shiftOf = (id: string) => (controller?.selection.has(id) ? controller.shift : null);
@@ -207,8 +237,12 @@
 
 	/** Whether a pen is what points at the page. A finger or a resting hand has no cursor. */
 	let penNear = $state(false);
-	function watchPen({ pointerType }: PointerEvent) {
-		if (pointerType !== 'touch') penNear = pointerType === 'pen';
+	/** Whether a pen is erasing with its other end, whatever tool is in hand. */
+	let penErases = $state(false);
+	function watchPen({ pointerType, buttons }: PointerEvent) {
+		if (pointerType === 'touch') return;
+		penNear = pointerType === 'pen';
+		penErases = penNear && (buttons & 32) !== 0;
 	}
 
 	const cursor = $derived(controller ? controller.effectiveTool : 'text');
@@ -230,8 +264,8 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <div
-	class="page {page.template}"
-	data-cursor={cursor === 'zoom' && altHeld ? 'zoom-out' : cursor}
+	class="page {controller?.paper ? 'on-desk' : page.template}"
+	data-cursor={penErases ? 'eraser' : cursor === 'zoom' && altHeld ? 'zoom-out' : cursor}
 	data-pen={penNear || undefined}
 	data-snap={controller?.snap?.does}
 	role="application"
@@ -240,8 +274,10 @@
 	style={paper}
 	onpointerenter={watchPen}
 	onpointermove={watchPen}
+	onpointerdown={watchPen}
+	onpointerup={watchPen}
 	onclick={(e) => controller?.tap(e)}
-	oncontextmenu={(e) => e.preventDefault()}
+	oncontextmenu={(e) => controller?.contextMenu(e)}
 >
 	{#if failed}
 		<div class="notice" role="alert" data-ui>
@@ -249,6 +285,13 @@
 			<p>{failed}</p>
 		</div>
 	{/if}
+	{#each sheets as sheet (sheet.n)}
+		<div class="sheet {page.template}" style={sheet.style}>
+			{#if controller?.paper?.h !== Infinity && (controller?.camera.z ?? 0) >= 0.5}
+				<span>{sheet.n + 1}</span>
+			{/if}
+		</div>
+	{/each}
 	{#if controller}
 		<div class="world" style={world}>
 			{#each controller.placed as item (item.id)}
@@ -304,6 +347,18 @@
 					}}
 				/>
 				<time datetime={new Date(page.created_at).toISOString()}>{created}</time>
+				{#if controller.empty}
+					<!-- Stays large enough to press where paper is zoomed out to fit, as on a phone. -->
+					<div
+						class="kind"
+						role="radiogroup"
+						aria-label="Kind of page"
+						style="scale:{Math.max(1, 1 / controller.camera.z)}"
+						data-ui
+					>
+						<PaperSizes current={page.paper_size} onpick={(size) => onresize(id, size)} />
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}
@@ -318,6 +373,8 @@
 		{/if}
 		{#if controller.editing && controller.tableEditor}
 			<TableBar {controller} editor={controller.tableEditor} />
+		{:else if controller.editing && controller.textEditor && settings.largeButtons && controller.width >= PHONE}
+			<TextBar {controller} editor={controller.textEditor} />
 		{/if}
 		{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}
 		<PinnedStem {controller} />
@@ -335,17 +392,41 @@
 		background-color: var(--paper);
 		touch-action: none;
 	}
-	.page.lined {
+	.page.on-desk {
+		background-color: var(--desk);
+	}
+	.sheet {
+		position: absolute;
+		top: 0;
+		left: 0;
+		background-color: var(--paper);
+		box-shadow:
+			0 0 0 1px var(--line),
+			0 2px 10px rgb(0 0 0 / 0.08);
+		pointer-events: none;
+	}
+	/* The number of a sheet stands below it, so it never meets what is written. */
+	.sheet span {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		right: 0;
+		color: var(--ink-soft);
+		font-size: 11px;
+		line-height: 16px;
+		text-align: center;
+	}
+	.lined {
 		background-image: linear-gradient(var(--grid) 1px, transparent 1px);
 		background-size: 100% var(--step);
 	}
-	.page.grid {
+	.grid {
 		background-image:
 			linear-gradient(var(--grid) 1px, transparent 1px),
 			linear-gradient(90deg, var(--grid) 1px, transparent 1px);
 		background-size: var(--step) var(--step);
 	}
-	.page.dotted {
+	.dotted {
 		background-image: radial-gradient(circle at 1px 1px, var(--ink-faint) 1px, transparent 1.4px);
 		background-size: var(--step) var(--step);
 	}
@@ -449,6 +530,13 @@
 		left: 0;
 		width: 640px;
 		pointer-events: none;
+	}
+	.kind {
+		width: max-content;
+		margin: 14px 0 0 -6px;
+		transform-origin: 0 0;
+		pointer-events: auto;
+		animation: fade-in 160ms;
 	}
 	.heading.reachable input {
 		pointer-events: auto;

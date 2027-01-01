@@ -32,6 +32,8 @@ export function pasteObject(page: PageDoc, copy: ObjectCopy, offset: Point): str
 }
 
 const MARK = 'data-inkflow';
+/** Where the copied things were, all together. */
+const BOX = 'data-inkflow-box';
 
 export function toClipboard(scene: Scene, ids: Iterable<string>): { html: string; text: string } {
 	const list = [...ids];
@@ -45,6 +47,8 @@ export function toClipboard(scene: Scene, ids: Iterable<string>): { html: string
 		.join('\n\n');
 	const element = document.createElement('div');
 	element.setAttribute(MARK, json);
+	const box = union(list.map((id) => scene.bounds(id)).filter((b) => !!b));
+	if (box) element.setAttribute(BOX, JSON.stringify(box));
 	element.textContent = text;
 	return { html: element.outerHTML, text };
 }
@@ -52,10 +56,8 @@ export function toClipboard(scene: Scene, ids: Iterable<string>): { html: string
 const KINDS = new Set(['ink', 'image', 'pdf', 'text', 'question']);
 
 export function fromClipboard(html: string): { copies: ObjectCopy[]; box: Rect } | null {
-	const json = new DOMParser()
-		.parseFromString(html, 'text/html')
-		.querySelector(`[${MARK}]`)
-		?.getAttribute(MARK);
+	const element = new DOMParser().parseFromString(html, 'text/html').querySelector(`[${MARK}]`);
+	const json = element?.getAttribute(MARK);
 	if (!json) return null;
 	try {
 		const copies = (
@@ -65,8 +67,11 @@ export function fromClipboard(html: string): { copies: ObjectCopy[]; box: Rect }
 					: value
 			) as ObjectCopy[]
 		).filter((c) => KINDS.has(c.t) && Number.isFinite(c.x) && Number.isFinite(c.y));
-		const box = union(copies.map((c) => ({ x: c.x, y: c.y, w: 0, h: 0 })));
-		return box && { copies, box };
+		const known = JSON.parse(element?.getAttribute(BOX) ?? 'null') as Rect | null;
+		const whole = known && [known.x, known.y, known.w, known.h].every(Number.isFinite);
+		// Copied by an older InkFlow, only the corners are known.
+		const box = whole ? known : union(copies.map((c) => ({ x: c.x, y: c.y, w: 0, h: 0 })));
+		return box && copies.length > 0 ? { copies, box } : null;
 	} catch {
 		return null;
 	}

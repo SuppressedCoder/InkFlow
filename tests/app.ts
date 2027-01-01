@@ -48,7 +48,7 @@ export class App {
 		const cdp = await this.page.context().newCDPSession(this.page);
 		const send = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', [x, y]: Point, force: number) =>
 			cdp.send('Input.dispatchMouseEvent', {
-				type, x, y, force, pointerType: 'pen', button: 'left',
+				type, x, y, force, pointerType: 'pen', button: options.buttons === 2 ? 'right' : 'left',
 				buttons: type === 'mouseReleased' ? 0 : (options.buttons ?? 1), clickCount: 1
 			});
 		await send('mousePressed', points[0]!, 0.3);

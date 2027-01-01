@@ -9,6 +9,7 @@
 	import WebSettings from '#lib/web/WebSettings.svelte';
 	import Dialog from './Dialog.svelte';
 	import Papers from './Papers.svelte';
+	import PaperSizes from './PaperSizes.svelte';
 	import SyncSettings from './SyncSettings.svelte';
 	import { TOOL_KEYS } from './shortcuts.ts';
 	import { attempt } from './toast.svelte.ts';
@@ -55,6 +56,19 @@
 		</div>
 	</section>
 	<section>
+		<h3 id="layout">New pages</h3>
+		<div role="radiogroup" aria-labelledby="layout">
+			<PaperSizes
+				current={settings.get('page.size')}
+				onpick={(size) => settings.set('page.size', size)}
+			/>
+		</div>
+		<p>
+			An infinite canvas grows in every direction. The others keep one width and scroll down for as
+			long as you like, with or without separate sheets.
+		</p>
+	</section>
+	<section>
 		<h3 id="paper">Paper for new pages</h3>
 		<div role="radiogroup" aria-labelledby="paper">
 			<Papers
@@ -62,7 +76,7 @@
 				onpick={(paper) => settings.set('page.template', paper)}
 			/>
 		</div>
-		<p>Right-click a page in the sidebar, or press its dots, to change its paper.</p>
+		<p>Right-click a page in the sidebar, or press its dots, to change its kind or paper.</p>
 	</section>
 	<section>
 		<h3>Drawing</h3>

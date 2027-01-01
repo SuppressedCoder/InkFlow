@@ -3,7 +3,8 @@ import type { PageController } from '#lib/canvas/controller.svelte.ts';
 import { WHOLE } from '#lib/canvas/crop.ts';
 import { grow, union } from '#lib/canvas/geometry.ts';
 import { plainText, type PageObject } from '#lib/canvas/page-doc.ts';
-import { inkPath, OPACITY } from '#lib/canvas/stroke.ts';
+import { fillInk } from '#lib/canvas/grain.ts';
+import { inkLayers } from '#lib/canvas/stroke.ts';
 import { monthStart } from '#lib/claude/page.ts';
 import { assetUrl, checkWork, CoreError, tidyWork, type OnWork, type Work } from '#lib/ipc.ts';
 import { measured } from './measure.ts';
@@ -37,9 +38,7 @@ async function picture(controller: PageController, q: QuestionObject, part: numb
 	drawn.sort(([, a], [, b]) => layer(a) - layer(b) || a.z - b.z);
 	for (const [, object] of drawn) {
 		if (object.t === 'ink') {
-			context.globalAlpha = OPACITY[object.tool];
-			context.fillStyle = object.color;
-			context.fill(inkPath(object));
+			fillInk(context, inkLayers(object), object.color, object.grain ? object : null);
 		} else if (object.t === 'image') {
 			const image = new Image();
 			image.crossOrigin = 'anonymous';

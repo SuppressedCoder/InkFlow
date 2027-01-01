@@ -4,7 +4,8 @@ import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
 import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
-import { coveredBy, HOME_PLACE, PHONE_PLACE } from '#lib/ui/bar-place.ts';
+import { coveredBy, coveredByDock, PHONE_PLACE } from '#lib/ui/bar-place.ts';
+import { dock } from '#lib/ui/dock.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
@@ -17,11 +18,13 @@ import { isSheet, Scene, type Placed } from './scene.ts';
 import { answerArea, digest, heightOf, partAt, shiftAt, type QuestionObject } from '#lib/practice/question.ts';
 import { corner, flatten, length } from './bezier.ts';
 import { anchorsThrough, segmentAt, smooth } from './curve.ts';
+import { keepOnPaper, LEFT, onPaper, TOP, zoomToFit, type Paper } from './paper.ts';
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
-import { anchorsOf, asInk, cleanPath, inkBounds, inkPath, OPACITY, packPoints, type Ink, type InkPoint } from './stroke.ts';
+import { anchorsOf, asInk, inkBounds, inkLayers, layersOf, packPoints, pencilPressure, type Ink, type InkPoint } from './stroke.ts';
 import { TileCache } from './tiles.ts';
+import { fillInk } from './grain.ts';
 import { WetInk, type PenStyle } from './wet-ink.ts';
 
 export interface Canvases {
@@ -76,6 +79,8 @@ const ERASER_RADIUS = 9;
 /** Up to this many strokes keep their thickness on screen while a side is pulled. */
 const MOST_EXACT = 60;
 const TAP_DISTANCE = 5;
+/** How long a press stays in one place to open the menu, in milliseconds. */
+const MENU_MS = 550;
 /** How close to an anchor the pointer snaps to it, in pixels of the screen. */
 const SNAP_DISTANCE = 9;
 /** How long a pen rests at the end of a rough shape before it becomes a clean one. */
@@ -107,6 +112,8 @@ export class PageController {
 	private canvases!: Canvases;
 
 	camera = $state.raw<Camera>(HOME);
+	/** What the page is laid out on, or null for an infinite canvas. */
+	paper = $state.raw<Paper | null>(null);
 	/** False until the page has a view to go back to, or someone moves around. */
 	private viewed = false;
 	placed = $state.raw<{ id: string; object: Placed; box: Rect }[]>([]);
@@ -115,6 +122,13 @@ export class PageController {
 	/** A move or resize that has been started but not saved yet. */
 	shift = $state.raw<Shift | null>(null);
 	lasso = $state.raw<Point[] | null>(null);
+	/** Whether the lasso is drawn by hand, and not a box pulled open with Select. */
+	looping = $state(false);
+	/** Whether the selection was made with the button of the pen, which can then also move it. */
+	heldByButton = $state(false);
+	/** The menu for the selection or an empty place: where it opens in the window, and on the page. */
+	menu = $state.raw<{ x: number; y: number; at: Point } | null>(null);
+	private waiting: ReturnType<typeof setTimeout> | undefined;
 	editing = $state<string | null>(null);
 	/** A picture being cropped: all of it, and the part to keep. Both are in page coordinates. */
 	cropping = $state.raw<{ id: string; full: Rect; keep: Rect } | null>(null);
@@ -122,6 +136,8 @@ export class PageController {
 	caret: Point | 'start' | null = null;
 	/** The open text box's editor, while the caret is in a table. */
 	tableEditor = $state.raw<Editor | null>(null);
+	/** The open text box's editor. */
+	textEditor = $state.raw<Editor | null>(null);
 	eraser = $state.raw<Point | null>(null);
 	curve = $state.raw<OpenCurve | null>(null);
 	/** Where the next point of a curve would go. */
@@ -222,6 +238,7 @@ export class PageController {
 			if (canvas.width !== w) canvas.width = w;
 			if (canvas.height !== h) canvas.height = h;
 		}
+		this.camera = this.keep(this.camera);
 		this.placedStale = true;
 		this.showCaret();
 		// Drawn now, not on the next frame, because resizing a canvas clears it.
@@ -270,9 +287,9 @@ export class PageController {
 			context.translate(-origin.x, -origin.y);
 		}
 		for (const ink of inks) {
-			context.globalAlpha = OPACITY[ink.tool];
-			context.fillStyle = this.scene.dark ? inkOnDark(ink.color) : ink.color;
-			context.fill(inkPath(exact ? shiftInk(ink, shift) : ink));
+			const shown = exact ? shiftInk(ink, shift) : ink;
+			const color = this.scene.dark ? inkOnDark(ink.color) : ink.color;
+			fillInk(context, inkLayers(shown), color, ink.grain ? shown : null);
 		}
 	}
 
@@ -288,6 +305,7 @@ export class PageController {
 
 	private contentChanged(ids: Set<string>): void {
 		this.version++;
+		this.extent = undefined;
 		const { ink, added, placed } = this.scene.refresh(ids);
 		for (const area of ink) this.tiles.invalidate(area);
 		for (const entry of added) {
@@ -326,6 +344,7 @@ export class PageController {
 
 	textMeasured(id: string, w: number, h: number): void {
 		this.scene.setTextSize(id, w, h);
+		this.extent = undefined;
 		if (this.selection.has(id)) this.measureSelection();
 		if (this.editing === id) this.makeRoom(this.scene.bounds(id)!, id);
 	}
@@ -337,10 +356,46 @@ export class PageController {
 			this.zoomedAt = performance.now();
 			setTimeout(() => this.redraw(), 160);
 		}
-		this.camera = camera;
+		this.camera = this.keep(camera);
 		this.viewed = true;
 		this.placedStale = true;
 		this.redraw();
+	}
+
+	/** The box around everything on the page, worked out again after a change. */
+	private extent: Rect | null | undefined;
+
+	/** The nearest view that shows the paper. On an infinite canvas, every view will do. */
+	private keep(camera: Camera): Camera {
+		if (!this.paper || this.width === 0) return camera;
+		if (this.extent === undefined) this.extent = this.scene.extent;
+		return keepOnPaper(camera, this.paper, this.extent, this.clear, this.covered.top);
+	}
+
+	/** Lays the page out anew. What is on it stays where it is. */
+	setPaper(paper: Paper | null): void {
+		if (paper === this.paper) return;
+		this.paper = paper;
+		if (this.width === 0) return;
+		if (this.scene.size === 0) return this.goHome();
+		if (!paper) return;
+		this.setCamera({ ...this.camera, z: Math.min(this.camera.z, zoomToFit(paper, this.clear)) });
+	}
+
+	/** Brings paper back into view after a window opened over a part of it. */
+	settle(): void {
+		if (this.paper && this.width > 0) this.setCamera(this.camera);
+	}
+
+	/** Moves what is in sight down with a toolbar that has grown, or back up. */
+	pushDown(by: number): void {
+		if (this.width > 0 && !this.gesture) this.setCamera(pan(this.camera, 0, by));
+	}
+
+	/** Whether nothing is on the page yet. */
+	get empty(): boolean {
+		void this.version;
+		return this.scene.size === 0;
 	}
 
 	/** Restores a view before the page is on screen. */
@@ -363,7 +418,9 @@ export class PageController {
 		const all = this.scene.extent;
 		if (!all) return this.goHome();
 		// The title at the top left belongs to the page too.
-		const { x, y, w, h } = union([all, { x: 0, y: 0, w: 1, h: 1 }])!;
+		const { paper } = this;
+		const start = paper ? { x: LEFT, y: TOP, w: paper.w, h: 1 } : { x: 0, y: 0, w: 1, h: 1 };
+		const { x, y, w, h } = union([all, start])!;
 		const { covered } = this;
 		const [left, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
 		const fit = Math.min((this.clear - 2 * left) / w, (this.height - top - bottom) / h);
@@ -396,10 +453,10 @@ export class PageController {
 	}
 
 	/** How much of the top and bottom of the view is behind the toolbar. */
-	private get covered(): { top: number; bottom: number } {
+	get covered(): { top: number; bottom: number } {
 		// On a phone the toolbar stays at the bottom.
-		const place = this.width < PHONE ? PHONE_PLACE : (settings.get('ui.toolbar') ?? HOME_PLACE);
-		return coveredBy(place, this.height);
+		const place = this.width < PHONE ? PHONE_PLACE : settings.get('ui.toolbar');
+		return place ? coveredBy(place, this.height) : coveredByDock(dock.height);
 	}
 
 	/** How much of the right side of the view lies behind an open window. */
@@ -417,6 +474,10 @@ export class PageController {
 
 	goHome(): void {
 		const { top } = this.covered;
+		if (this.paper) {
+			const z = zoomToFit(this.paper, this.clear);
+			return this.setCamera({ x: LEFT, y: TOP - top / z, z });
+		}
 		if (this.width >= NARROW) return this.setCamera({ ...HOME, y: -top });
 		let right = 1;
 		for (const [id, object] of this.scene.all()) {
@@ -496,11 +557,11 @@ export class PageController {
 		if (e.pointerType === 'pen') {
 			// Whatever a resting hand was doing ends when the pen comes down.
 			this.penSeenAt = performance.now();
-			if (!settings.get('ink.penSeen')) settings.set('ink.penSeen', true);
 			this.touches.clear();
 			this.tapAt = null;
 			if (this.pointer !== null && this.pointerType === 'touch') this.abandon();
 		}
+		this.lastButton = e.pointerType === 'mouse' ? e.button : null;
 		if (e.pointerType === 'touch' && !this.touchDown(e)) return;
 		if (this.pointer !== null) return;
 		if (e.pointerType === 'mouse' && e.button === 2) return;
@@ -523,6 +584,8 @@ export class PageController {
 		if (e.cancelable) e.preventDefault();
 		window.getSelection()?.removeAllRanges();
 		this.capture(e);
+		// Only these tools have no other use for a press that stays where it is.
+		if (tool === 'select' || tool === 'lasso' || e.pointerType === 'touch') this.waitForMenu(e);
 
 		if (tool === 'zoom') {
 			this.gesture = { kind: 'zoom', from: this.local(e), start: this.camera, moved: false };
@@ -530,8 +593,11 @@ export class PageController {
 		}
 		if (this.grab(e, tool, at)) return;
 		if (this.selection.size > 0 && !(tool === 'select' && e.shiftKey)) this.select([]);
-		switch (tool) {
+		// Beside the paper there is nothing to write on, so a press there moves the page.
+		const writes = tool === 'ink' || (tool === 'text' && !this.scene.placedAt(at));
+		switch (writes && !this.canWriteAt(at) ? 'pan' : tool) {
 			case 'select':
+				this.looping = false;
 				this.gesture = { kind: 'marquee', from: at };
 				break;
 			case 'ink':
@@ -547,10 +613,11 @@ export class PageController {
 				break;
 			case 'eraser':
 				this.gesture = { kind: 'erase', ids: new Set(), last: at };
-				this.eraser = this.local(e);
+				this.showEraser(e);
 				this.eraseAlong(at, at);
 				break;
 			case 'lasso':
+				this.looping = true;
 				this.gesture = { kind: 'lasso' };
 				this.lasso = [at];
 				break;
@@ -563,9 +630,13 @@ export class PageController {
 		}
 	}
 
+	private canWriteAt(at: Point): boolean {
+		return !this.paper || onPaper(this.paper, at);
+	}
+
 	/** Takes hold of what was pressed, so one drag selects and moves it. */
 	private grab(e: PointerEvent, tool: ToolName, at: Point): boolean {
-		const held = !!this.selectionBox && this.inBox(this.selectionBox, at);
+		const held = this.onSelection(at, e.pointerType);
 		const under = this.scene.objectAt(at, 6 / this.camera.z);
 		if (tool === 'select' && e.shiftKey) {
 			if (!under || isSheet(under.object)) return false;
@@ -575,7 +646,7 @@ export class PageController {
 			return true;
 		}
 		// A finger never types or draws here, so it can always move what is selected.
-		const free = tool === 'select' || tool === 'lasso' || e.pointerType === 'touch';
+		const free = tool === 'select' || tool === 'lasso' || e.pointerType === 'touch' || this.heldByButton;
 		if (!(held && free && tool !== 'pan')) {
 			const type = under?.object.t;
 			// A drag that starts on a PDF page or a question picks up the notes written on it.
@@ -590,11 +661,54 @@ export class PageController {
 		return true;
 	}
 
+	/** Opens the menu if the press stays where it is. */
+	private waitForMenu(e: PointerEvent): void {
+		this.pressedAt = this.local(e);
+		this.stopWaiting();
+		this.waiting = setTimeout(() => {
+			if (this.pointer !== e.pointerId) return;
+			this.abandon();
+			this.openMenu(e);
+		}, MENU_MS);
+	}
+	private pressedAt: Point = { x: 0, y: 0 };
+	private stopWaiting(): void {
+		clearTimeout(this.waiting);
+		this.waiting = undefined;
+	}
+
+	/** Opens the menu on what was pressed, which becomes selected, or on an empty place. */
+	private openMenu(e: { clientX: number; clientY: number }): void {
+		const at = this.at(e);
+		if (!this.onSelection(at, this.pointerType)) this.selectAt(at, false);
+		this.menu = { x: e.clientX, y: e.clientY, at };
+	}
+
+	/** The right button of a mouse. A pen or finger opens the menu by staying in one place. */
+	contextMenu(e: MouseEvent): void {
+		// Text being typed keeps the menu of the browser, with its spelling corrections.
+		if ((e.target as Element).closest('[contenteditable="true"], input')) return;
+		e.preventDefault();
+		if ((e.target as Element).closest('[data-ui]')) return;
+		if (this.pointer !== null || this.lastButton !== 2 || this.cropping || this.curve || this.pen.path) return;
+		this.rect = this.canvases.root.getBoundingClientRect();
+		this.editing = null;
+		this.openMenu(e);
+	}
+	/** The button of the last press if it was a mouse's. */
+	private lastButton: number | null = null;
+
 	private capture(e: PointerEvent): void {
 		this.pointer = e.pointerId;
 		this.pointerType = e.pointerType;
 		this.lastAt = this.local(e);
 		this.canvases.root.setPointerCapture(e.pointerId);
+	}
+
+	/** A pen or finger may also press a little beside the selection, as a line of writing is thin. */
+	private onSelection(at: Point, pointerType: string): boolean {
+		const slack = pointerType === 'mouse' ? 0 : 10 / this.camera.z;
+		return !!this.selectionBox && this.inBox(grow(this.selectionBox, slack), at);
 	}
 
 	private inBox(box: Rect, at: Point): boolean {
@@ -611,23 +725,29 @@ export class PageController {
 		return tools.current;
 	}
 
+	/** A ring marks the eraser under a mouse or finger. A pen shows where it is by itself. */
+	private showEraser(e: PointerEvent): void {
+		this.eraser = e.pointerType === 'pen' ? null : this.local(e);
+	}
+
 	private move(e: PointerEvent): void {
 		if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
 			this.touchMove(e);
 			return;
 		}
-		if (tools.current === 'eraser' && !this.spaceHeld) this.eraser = this.local(e);
+		if (tools.current === 'eraser' && !this.spaceHeld) this.showEraser(e);
 		if (!this.gesture) this.hover(e);
 		if (e.pointerId !== this.pointer || !this.gesture) return;
 		const at = this.at(e);
 		this.lastAt = this.local(e);
 		const gesture = this.gesture;
+		if (this.waiting && distance(this.pressedAt, this.lastAt) > TAP_DISTANCE) this.stopWaiting();
 		switch (gesture.kind) {
 			case 'ink':
 				this.extendInk(e, !RAW);
 				break;
 			case 'erase': {
-				this.eraser = this.local(e);
+				this.showEraser(e);
 				let last = gesture.last;
 				for (const event of coalesced(e)) {
 					const next = this.at(event);
@@ -655,7 +775,9 @@ export class PageController {
 			}
 			case 'move':
 				if (!gesture.moved) {
-					if (distance(gesture.from, at) * this.camera.z < 3) break;
+					// A pen or finger never stays quite still.
+					const slack = this.pointerType === 'mouse' ? 3 : TAP_DISTANCE;
+					if (distance(gesture.from, at) * this.camera.z < slack) break;
 					gesture.moved = true;
 					gesture.copy = e.altKey;
 					gesture.anchor = this.anchorHeld(gesture.from);
@@ -711,11 +833,14 @@ export class PageController {
 	}
 
 	private up(e: PointerEvent): void {
+		// Makes the buttons larger, which moves the page, so not in the middle of the first stroke.
+		if (e.pointerType === 'pen' && !settings.get('ink.penSeen')) queueMicrotask(() => settings.set('ink.penSeen', true));
 		if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
 			this.touches.delete(e.pointerId);
 			return;
 		}
 		if (e.pointerId !== this.pointer) return;
+		this.stopWaiting();
 		const gesture = this.gesture;
 		this.pointer = null;
 		this.gesture = null;
@@ -759,6 +884,7 @@ export class PageController {
 	private cancel(e: PointerEvent): void {
 		this.touches.delete(e.pointerId);
 		if (e.pointerId !== this.pointer) return;
+		this.stopWaiting();
 		const gesture = this.gesture;
 		this.pointer = null;
 		this.gesture = null;
@@ -803,6 +929,7 @@ export class PageController {
 	/** Drops what a finger started, as if it had not touched the page. */
 	private abandon(): void {
 		const { gesture } = this;
+		this.stopWaiting();
 		this.gesture = null;
 		this.pointer = null;
 		this.tapAt = null;
@@ -879,8 +1006,14 @@ export class PageController {
 	/** A mouse or finger has no pressure, so thickness follows speed instead. */
 	private simulated = false;
 
+	/** How the pen in hand draws. */
+	private get penStyle(): PenStyle {
+		const { pen } = tools;
+		return { ...pen, grain: pen.tool === 'pencil' };
+	}
+
 	private startInk(e: PointerEvent): void {
-		const pen = tools.pen;
+		const pen = this.penStyle;
 		const color = this.scene.dark ? inkOnDark(pen.color) : pen.color;
 		this.gesture = { kind: 'ink' };
 		this.simulated = e.pointerType !== 'pen';
@@ -893,13 +1026,12 @@ export class PageController {
 	private inkPoint(e: PointerEvent): InkPoint {
 		const { x, y } = this.at(e);
 		if (e.pointerType !== 'pen') return [x, y, 0.5];
-		let pressure = Math.max(0.03, e.pressure);
-		if (tools.pen.tool === 'pencil') {
-			// Laying a pencil on its side widens the line, as on paper.
-			const tilt = Math.hypot(e.tiltX, e.tiltY) / 90;
-			pressure = Math.min(1, pressure * 0.7 + tilt * 0.6);
-		}
-		return [x, y, pressure];
+		const pressure = Math.max(0.03, e.pressure);
+		if (tools.pen.tool !== 'pencil') return [x, y, pressure];
+		// Laying a pencil on its side shades, as on paper.
+		const slope = (degrees: number) => Math.tan((degrees * Math.PI) / 180);
+		const lean = (Math.atan(Math.hypot(slope(e.tiltX), slope(e.tiltY))) * 180) / Math.PI;
+		return [x, y, pencilPressure(pressure, lean)];
 	}
 
 	private extendInk(e: PointerEvent, keep: boolean): void {
@@ -965,6 +1097,7 @@ export class PageController {
 				width: pen.width,
 				sim: this.simulated,
 				...(clean && { clean }),
+				...(pen.tool === 'pencil' && { grain: true }),
 				s: 1,
 				...packPoints(points)
 			};
@@ -1220,7 +1353,7 @@ export class PageController {
 			closed: !!ink.closed,
 			active: -1,
 			changed: false,
-			style: { tool: ink.tool, color: ink.color, width: ink.width * ink.s }
+			style: { tool: ink.tool, color: ink.color, width: ink.width * ink.s, grain: ink.grain }
 		};
 		this.redraw();
 	}
@@ -1276,10 +1409,11 @@ export class PageController {
 		points: (at: Point) => Pick<Ink, 'knots' | 'anchors'>
 	): void {
 		const packed = packPoints(asInk(line));
-		const { tool, color, width } = style ?? tools.pen;
+		const { tool, color, width, grain } = style ?? this.penStyle;
 		const z = (id && this.scene.get(id)?.z) || this.page.nextZ();
 		const ink: Ink = {
 			t: 'ink', z, tool, color, width, sim: false, clean: true, s: 1, ...packed, closed,
+			...(grain && { grain }),
 			...points(packed)
 		};
 		this.page.step(() => this.makeRoom(inkBounds(ink), this.page.add(ink, id ?? undefined)));
@@ -1305,10 +1439,10 @@ export class PageController {
 	private drawLine(
 		context: CanvasRenderingContext2D, line: Point[], style: PenStyle | null, strength: number
 	): void {
-		const { tool, color, width } = style ?? tools.pen;
-		context.fillStyle = this.scene.dark ? inkOnDark(color) : color;
-		context.globalAlpha = OPACITY[tool] * strength;
-		context.fill(cleanPath(asInk(line), width));
+		const { tool, color, width, grain } = style ?? this.penStyle;
+		const layers = layersOf(asInk(line), { tool, size: width, sim: false, clean: true, grain });
+		const from = grain && line[0] ? line[0] : null;
+		fillInk(context, layers, this.scene.dark ? inkOnDark(color) : color, from, strength);
 	}
 
 	// Paths of the Pen tool
@@ -1352,7 +1486,7 @@ export class PageController {
 			this.curveToPath();
 			return;
 		}
-		const { x, y, s, tool, color, width } = ink;
+		const { x, y, s, tool, color, width, grain } = ink;
 		this.hideInk(id);
 		this.pen.open({
 			id,
@@ -1363,7 +1497,7 @@ export class PageController {
 			active: -1,
 			growing: false,
 			changed: false,
-			style: { tool, color, width: width * s }
+			style: { tool, color, width: width * s, grain }
 		});
 	}
 
@@ -1460,7 +1594,13 @@ export class PageController {
 	private finishLasso(): void {
 		const loop = this.lasso ?? [];
 		this.lasso = null;
-		if (loop.length > 2) this.select(this.scene.inLasso(loop));
+		const [start] = loop;
+		if (!start) return;
+		// A tap takes what is under it, or lets go of everything on an empty place.
+		const drawn = loop.some((p) => distance(start, p) * this.camera.z >= TAP_DISTANCE);
+		if (drawn) this.select(this.scene.inLasso(loop));
+		else this.selectAt(start, false);
+		this.heldByButton = this.selection.size > 0 && tools.current !== 'lasso';
 	}
 
 	private finishMarquee(from: Point, to: Point): void {
@@ -1470,13 +1610,14 @@ export class PageController {
 		this.select([...this.selection, ...this.scene.inLasso(corners)]);
 	}
 
-	private selectAt(at: Point): void {
+	private selectAt(at: Point, sheets = true): void {
 		const under = this.scene.objectAt(at, 6 / this.camera.z);
-		this.select(under ? this.withWork(under.id) : []);
+		this.select(under && (sheets || !isSheet(under.object)) ? this.withWork(under.id) : []);
 	}
 
 	select(ids: Iterable<string>): void {
 		this.selection = new Set(ids);
+		this.heldByButton = false;
 		this.measureSelection();
 	}
 
@@ -1667,8 +1808,8 @@ export class PageController {
 		this.select(ids);
 	}
 
-	/** Adds plain text in a new box at the middle of the view. */
-	insertText(text: string): void {
+	/** Adds plain text in a new box, in the middle of the view unless told where. */
+	insertText(text: string, at = this.center): void {
 		const content = {
 			type: 'doc',
 			content: text.split(/\r?\n/).map((line) => ({
@@ -1676,7 +1817,7 @@ export class PageController {
 				content: line ? [{ type: 'text', text: line }] : []
 			}))
 		};
-		const { x, y } = this.center;
+		const { x, y } = at;
 		const w = text.length > 60 ? 560 : null;
 		const copy = { t: 'text' as const, z: 0, x: x - (w ?? 120) / 2, y: y - 40, w, content };
 		this.insertCopies([copy], { x: 0, y: 0 });
@@ -1716,7 +1857,9 @@ export class PageController {
 		const holder = document.createElement('div');
 		holder.innerHTML = html;
 		const content = ProseMirrorParser.fromSchema(textSchema).parse(holder).toJSON();
-		const { x, y } = toPage(this.camera, { x: 60, y: 80 });
+		const corner = toPage(this.camera, { x: 60, y: 80 });
+		const { y } = corner;
+		const x = this.paper ? 0 : corner.x;
 		const copy = { t: 'text' as const, z: 0, x, y, w, content };
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
@@ -1812,11 +1955,14 @@ export class PageController {
 			this.select([under.id]);
 			return;
 		}
+		if (!this.canWriteAt(at)) return;
 		// The first line's middle sits where the click was.
 		this.page.undo.stopCapturing();
-		const room = this.camera.x + (this.width - 16) / this.camera.z - at.x;
-		// On a phone, lines end at the edge of the screen.
-		const w = this.width < PHONE ? Math.round(Math.max(160, Math.min(LINE_WIDTH, room))) : null;
+		// On a phone, lines end at the edge of the screen, and on paper before the edge of the sheet.
+		const screen = this.width < PHONE ? this.camera.x + (this.width - 16) / this.camera.z - at.x : Infinity;
+		const sheet = this.paper ? LEFT + this.paper.w - 24 - at.x : Infinity;
+		const room = Math.min(sheet, Math.max(160, screen));
+		const w = room < LINE_WIDTH || this.width < PHONE ? Math.round(Math.max(60, Math.min(LINE_WIDTH, room))) : null;
 		const id = this.page.addText(at.x, at.y - 12, w);
 		this.draw();
 		this.startEditing(id);

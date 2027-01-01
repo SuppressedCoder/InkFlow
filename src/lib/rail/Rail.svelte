@@ -149,6 +149,8 @@
 			paper:
 				row.table === 'page'
 					? {
+							size: row.item.paper_size,
+							resize: (paper_size) => attempt(library.patch('page', row.id, { paper_size })),
 							current: row.item.template,
 							pick: (template) => attempt(library.patch('page', row.id, { template }))
 						}
@@ -596,11 +598,11 @@
 		opacity: 1;
 	}
 
-	/* A right-click does this, but not every touch screen has one. */
+	/* A right-click does this, but a pen or finger may have none. */
 	.more {
 		display: none;
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.icon {
 			width: 40px;
 			height: 40px;
@@ -686,5 +688,10 @@
 		width: 8px;
 		cursor: ew-resize;
 		touch-action: none;
+	}
+	:global(:where([data-large])) {
+		.edge {
+			width: 16px;
+		}
 	}
 </style>

@@ -17,12 +17,15 @@ const whole = (app: App, name: string) =>
 test('the toolbar is dragged anywhere, stays on the page, and is there next time', async ({ app }) => {
 	const { page } = app;
 	const home = await boxOf(app);
-	expect(home.y).toBe(64);
+	expect(home).toMatchObject({ x: 0, y: 0, width: 1280 });
 	const [x, y] = await grip(app);
-	await app.drag([[x, y], [x - 200, y + 300]]);
+	await app.drag([[x, y], [x + 200, y + 300]]);
+	// The handle stays under the pointer, on a toolbar that is no wider than its tools.
+	const [nowX, nowY] = await grip(app);
+	expect(nowX).toBeCloseTo(x + 200, 0);
+	expect(nowY).toBeCloseTo(y + 300, 0);
 	const moved = await boxOf(app);
-	expect(moved.x).toBeCloseTo(home.x - 200, 0);
-	expect(moved.y).toBeCloseTo(home.y + 300, 0);
+	expect(moved.width).toBeLessThan(800);
 
 	await app.saved();
 	await app.open();
@@ -39,11 +42,16 @@ test('the toolbar is dragged anywhere, stays on the page, and is there next time
 
 	await page.getByLabel('Move the toolbar').dblclick();
 	expect(await boxOf(app)).toEqual(home);
+
+	// Dragging it to the top of the window puts it back too.
+	await app.drag([await grip(app), [500, 400]]);
+	expect((await boxOf(app)).y).toBeGreaterThan(300);
+	await app.drag([await grip(app), [400, 20]]);
+	expect(await boxOf(app)).toEqual(home);
 });
 
 test('at the top, the toolbar leaves the buttons there free and opens downwards', async ({ app }) => {
 	const { page } = app;
-	await app.drag([await grip(app), [1000, 5]]);
 	for (const name of ['Show the sidebar', 'Ask Claude', 'Flashcards', 'Quizzes', 'Practice']) {
 		await page.getByRole('button', { name, exact: true }).click({ trial: true });
 	}
@@ -67,12 +75,14 @@ test('moving the toolbar keeps the text being typed open', async ({ app }) => {
 });
 
 test('arrow keys move the toolbar from its handle', async ({ app }) => {
-	const home = await boxOf(app);
 	await app.page.getByLabel('Move the toolbar').focus();
 	await app.page.keyboard.press('ArrowDown');
-	await app.page.keyboard.press('ArrowLeft');
+	const home = await boxOf(app);
+	expect(home.y).toBeGreaterThan(60);
+	await app.page.keyboard.press('ArrowDown');
+	await app.page.keyboard.press('ArrowRight');
 	const moved = await boxOf(app);
-	expect(moved.x).toBeCloseTo(home.x - 24, 0);
+	expect(moved.x).toBeCloseTo(home.x + 24, 0);
 	expect(moved.y).toBeCloseTo(home.y + 24, 0);
 });
 
@@ -97,7 +107,6 @@ test.describe('on a touchscreen', () => {
 	});
 
 	test('a finger drags the toolbar', async ({ app }) => {
-		const home = await boxOf(app);
 		const cdp = await app.page.context().newCDPSession(app.page);
 		const [x, y] = await grip(app);
 		const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number }[]) =>
@@ -105,7 +114,7 @@ test.describe('on a touchscreen', () => {
 		await touch('touchStart', { x, y });
 		for (let i = 1; i <= 5; i++) await touch('touchMove', { x, y: y + i * 100 });
 		await touch('touchEnd');
-		expect((await boxOf(app)).y).toBeCloseTo(home.y + 500, 0);
+		expect((await grip(app))[1]).toBeCloseTo(y + 500, -1);
 	});
 });
 
@@ -189,4 +198,17 @@ test('no bar moves when a window opens, and the window covers neither', async ({
 	await lookAt(1280, 800, 0, 0);
 	await lookAt(1280, 800, 1, 1);
 	await lookAt(912, 1368, 0.5, 0);
+});
+
+test('the page moves down with a toolbar that takes a second row', async ({ app }) => {
+	const { page } = app;
+	const title = async () => (await page.getByLabel('Page title').boundingBox())!.y;
+	await app.pen([[300, 400], [400, 400]]);
+	await expect.poll(async () => (await boxOf(app)).height).toBeGreaterThan(50);
+	const before = await title();
+	await page.getByLabel('Show the sidebar').click();
+	await expect.poll(async () => (await boxOf(app)).height).toBeGreaterThan(50);
+	await expect.poll(title).toBeCloseTo(before + 56, 0);
+	await page.getByLabel('Hide the sidebar').click();
+	await expect.poll(title).toBeCloseTo(before, 0);
 });

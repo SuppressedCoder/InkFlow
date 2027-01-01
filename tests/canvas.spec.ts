@@ -168,3 +168,62 @@ test('a pen shows a small dot where a mouse shows a crosshair', async ({ app }) 
 	await page.mouse.move(500, 400);
 	await expect.poll(cursor).toBe('crosshair');
 });
+
+test('pencil has the grain of paper in it, and looks the same after a reload', async ({ app }) => {
+	const { page } = app;
+	// Seeing its first pen makes the toolbar taller, which would move the page between the two looks.
+	await app.pen([[700, 300], [705, 300]]);
+	await app.saved();
+	await app.open();
+	await page.keyboard.press('n');
+	await app.pen(line(300, 400, 300, 40));
+	/** How many different strengths of color there are in the ink. */
+	const look = () =>
+		page.evaluate(() => {
+			const canvas = document.querySelector<HTMLCanvasElement>('.page > canvas')!;
+			const box = canvas.getBoundingClientRect();
+			const { data } = canvas.getContext('2d')!.getImageData(290 - box.x, 390 - box.y, 320, 60);
+			return [...data.filter((_, i) => i % 4 === 3)].join();
+		});
+	await expect.poll(() => app.inkIn(290, 390, 320, 60)).toBeGreaterThan(200);
+	const before = await look();
+	expect(new Set(before.split(',')).size).toBeGreaterThan(40);
+	await app.saved();
+	await app.open();
+	// Compared outside expect, which would print every pixel.
+	await expect.poll(async () => (await look()) === before).toBe(true);
+});
+
+test('a pen erases without a mark at its tip, and a mouse still shows the ring', async ({ app }) => {
+	const { page } = app;
+	const ring = page.locator('.eraser');
+	await page.getByLabel('Pen 1').click();
+	await app.pen([[300, 400], [400, 400], [500, 400]]);
+	await app.pen([[300, 500], [400, 500], [500, 500]]);
+	// Counts every ring that ever appears, also one that is gone before the stroke ends.
+	await page.evaluate(() => {
+		const seen = { rings: 0 };
+		new MutationObserver(() => (seen.rings += document.querySelectorAll('.eraser').length)).observe(
+			document.querySelector('.page')!, { childList: true, subtree: true }
+		);
+		Object.assign(globalThis, { seen });
+	});
+	const rings = () => page.evaluate(() => (globalThis as unknown as { seen: { rings: number } }).seen.rings);
+	// The other end of the pen first, which the browser can't be told to press, then the Eraser tool.
+	const flipped = (type: string, clientY: number, buttons: number) =>
+		page.locator('.page').dispatchEvent(type, {
+			bubbles: true, pointerId: 1, pointerType: 'pen', button: 5, buttons, clientX: 400, clientY
+		});
+	await flipped('pointerdown', 380, 32);
+	await flipped('pointermove', 400, 32);
+	expect(await page.locator('.page').evaluate((el) => getComputedStyle(el).cursor)).toBe('none');
+	await flipped('pointermove', 420, 32);
+	await flipped('pointerup', 420, 0);
+	await expect.poll(() => app.inkIn(290, 390, 220, 20)).toBe(0);
+	await page.getByRole('button', { name: 'Eraser', exact: true }).click();
+	await app.pen([[400, 480], [400, 500], [400, 520]]);
+	await expect.poll(() => app.inkIn(290, 490, 220, 20)).toBe(0);
+	expect(await rings()).toBe(0);
+	await page.mouse.move(600, 500);
+	await expect(ring).toBeVisible();
+});

@@ -1,10 +1,13 @@
 import type { Camera } from './camera.ts';
-import { cleanPath, OPACITY, strokePath, type InkPoint, type InkTool } from './stroke.ts';
+import { fillInk } from './grain.ts';
+import { layersOf, reach, type InkPoint, type InkTool } from './stroke.ts';
 
 export interface PenStyle {
 	tool: InkTool;
 	color: string;
 	width: number;
+	/** Whether the grain of paper shows in it. */
+	grain?: boolean;
 }
 
 /**
@@ -61,12 +64,10 @@ export class WetInk {
 		const { context, camera } = this;
 		const scale = camera.z * this.dpr;
 		context.setTransform(scale, 0, 0, scale, -camera.x * scale, -camera.y * scale);
-		context.globalAlpha = OPACITY[this.style.tool];
-		context.fillStyle = this.style.color;
-		const { tool, width } = this.style;
-		context.fill(
-			this.clean ? cleanPath(points, width) : strokePath(points, tool, width, this.simulated, false)
-		);
+		const { tool, color, width, grain } = this.style;
+		const look = { tool, size: width, sim: this.simulated, clean: this.clean, grain };
+		const [x, y] = points[0]!;
+		fillInk(context, layersOf(points, look, false), color, grain ? { x, y } : null);
 		this.markDirty(points, scale);
 	}
 
@@ -81,7 +82,7 @@ export class WetInk {
 			if (y < y0) y0 = y;
 			if (y > y1) y1 = y;
 		}
-		const edge = (this.style.width + 1) * scale + 2;
+		const edge = reach({ ...this.style, s: 1 }) * scale + 2;
 		const x = Math.floor((x0 - this.camera.x) * scale - edge);
 		const y = Math.floor((y0 - this.camera.y) * scale - edge);
 		const w = Math.ceil((x1 - x0) * scale + edge * 2) + 1;

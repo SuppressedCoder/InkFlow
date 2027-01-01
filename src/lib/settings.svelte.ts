@@ -1,3 +1,4 @@
+import type { PaperSize } from './canvas/paper.ts';
 import type { Unit } from './canvas/units.ts';
 import { call } from './ipc.ts';
 import type { BarPlace } from './ui/bar-place.ts';
@@ -22,7 +23,7 @@ interface Values {
 	/** Ids of notebooks and section groups folded shut in the rail. */
 	'ui.folded': string[];
 	'ui.claudeWidth': number;
-	/** Where the toolbar was moved to, or `null` for its usual place. */
+	/** Where the toolbar was moved to, or `null` while it lies along the top of the window. */
 	'ui.toolbar': BarPlace | null;
 	/** What sizes on the page are shown in. */
 	'ui.unit': Unit;
@@ -36,6 +37,8 @@ interface Values {
 	'practice.exam': string;
 	'page.last': string | null;
 	'page.template': Template;
+	/** How new pages are laid out, or `null` for an infinite canvas. */
+	'page.size': PaperSize | null;
 }
 
 export type Template = 'blank' | 'lined' | 'grid' | 'dotted';
@@ -64,7 +67,8 @@ const DEFAULTS: Values = {
 	'text.math': true,
 	'practice.exam': '',
 	'page.last': null,
-	'page.template': 'blank'
+	'page.template': 'blank',
+	'page.size': null
 };
 
 class Settings {
@@ -87,7 +91,11 @@ class Settings {
 		fine.addEventListener('change', (e) => (this.pointed = e.matches));
 		const coarse = matchMedia('(any-pointer: coarse)');
 		this.touchable = coarse.matches;
-		coarse.addEventListener('change', (e) => (this.touchable = e.matches));
+		this.showSize();
+		coarse.addEventListener('change', (e) => {
+			this.touchable = e.matches;
+			this.showSize();
+		});
 	}
 
 	async load(): Promise<void> {
@@ -96,6 +104,7 @@ class Settings {
 			if (key in stored) Object.assign(this.values, { [key]: stored[key] });
 		}
 		this.showTheme();
+		this.showSize();
 	}
 
 	get<K extends keyof Values>(key: K): Values[K] {
@@ -105,6 +114,7 @@ class Settings {
 	set<K extends keyof Values>(key: K, value: Values[K]): void {
 		this.values[key] = value;
 		if (key === 'theme') this.showTheme();
+		if (key === 'ink.penSeen') this.showSize();
 		void call('setting_set', { key, value: $state.snapshot(value) }).catch(() => {
 			// The choice still applies until InkFlow closes.
 		});
@@ -129,6 +139,11 @@ class Settings {
 	/** Whether fingers are all there is to point with, as on a phone. */
 	get touchOnly(): boolean {
 		return !this.pointed;
+	}
+
+	/** Styles ask for `[data-large]`, as `pointer: coarse` is not true of a tablet with its keyboard on. */
+	private showSize(): void {
+		document.documentElement.toggleAttribute('data-large', this.largeButtons);
 	}
 
 	private showTheme(): void {

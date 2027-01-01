@@ -7,6 +7,7 @@
 	import { openLink } from '#lib/open-link.ts';
 	import { tools } from '#lib/tools.svelte.ts';
 	import { untrack } from 'svelte';
+	import { breakLive, breakStill, sheetBreaks } from './breaks.ts';
 	import { finishEquations } from './equations.ts';
 	import { renderText, textExtensions } from './schema.ts';
 	import { columnDragging, hasTable } from './table.ts';
@@ -29,8 +30,20 @@
 
 	let box: HTMLElement;
 
+	/** Never tracked, as an editor that reads it would be built anew with every move. */
+	const place = () => untrack(() => ({ y: object.y, paper: controller.paper }));
+	/** Keeps lines off the space between sheets. */
+	let layOut = () => {};
 	$effect(() => {
-		const measure = () => controller.textMeasured(id, box.offsetWidth, box.offsetHeight);
+		void [object.y, object.w, controller.paper, editing];
+		untrack(() => layOut());
+	});
+
+	$effect(() => {
+		const measure = () => {
+			layOut();
+			controller.textMeasured(id, box.offsetWidth, box.offsetHeight);
+		};
 		const observer = new ResizeObserver(measure);
 		observer.observe(box);
 		const unwatch = controller.watchText(measure);
@@ -46,7 +59,11 @@
 
 	/** Shows finished text, and follows changes made by undo or another device. */
 	function still(host: HTMLElement) {
-		const show = () => renderText(body, host);
+		layOut = () => breakStill(host, place);
+		const show = () => {
+			renderText(body, host);
+			layOut();
+		};
 		show();
 		body.observeDeep(show);
 		return () => body.unobserveDeep(show);
@@ -59,11 +76,14 @@
 			element: host,
 			extensions: [
 				...textExtensions,
+				sheetBreaks(place),
 				columnDragging(() => controller.camera.z, (change) => page.step(change)),
 				Collaboration.configure({ fragment: body, yUndoOptions: { undoManager: page.undo } })
 			],
 			editorProps: { attributes: { 'aria-label': 'Text box', spellcheck: 'true' } }
 		});
+		const own = () => breakLive(editor.view, place);
+		layOut = own;
 		const at = caret && caret !== 'start' && editor.view.posAtCoords({ left: caret.x, top: caret.y });
 		const start = caret === 'start' ? caret : 'end';
 		editor.commands.focus(at ? at.pos : start, { scrollIntoView: false });
@@ -77,14 +97,22 @@
 				else if (controller.tableEditor === editor) controller.tableEditor = null;
 			});
 		watchTable();
+		queueMicrotask(() => {
+			if (!editor.isDestroyed) controller.textEditor = editor;
+		});
 		editor.on('transaction', watchTable);
 		const follow = () => requestAnimationFrame(() => controller.showCaret());
 		editor.on('update', follow);
 		return () => {
+			// The finished text may have taken over already.
+			if (layOut === own) layOut = () => {};
 			finishEquations(editor.view);
 			// A table is worth keeping before anything is written in it.
 			const empty = editor.isEmpty && !hasTable(body);
 			watchTable();
+			queueMicrotask(() => {
+				if (controller.textEditor === editor) controller.textEditor = null;
+			});
 			editor.destroy();
 			// Closing an editor stops the page's undo history, which other tools still need.
 			const { undo } = page as { undo: { restore?: () => void } };
@@ -207,7 +235,7 @@
 		touch-action: none;
 	}
 	/* A finger needs more to take hold of. */
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.grip::after {
 			content: '';
 			position: absolute;

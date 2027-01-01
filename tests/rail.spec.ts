@@ -109,3 +109,25 @@ test('sections take a color, a group, and a new name', async ({ app }) => {
 	await row(app, 'Semester 1').click();
 	await expect(row(app, 'Biology')).toHaveCount(0);
 });
+
+test('once a pen is seen, every row has a button for its menu, and a pen renames a page with it', async ({ app }) => {
+	const { page } = app;
+	const options = page.getByLabel(/^Options for /);
+	await expect(options.first()).toBeHidden();
+	await app.pen([[700, 400], [760, 400]]);
+	await expect(options.first()).toBeVisible();
+	const { width, height } = (await options.last().boundingBox())!;
+	expect(Math.min(width, height)).toBeGreaterThanOrEqual(36);
+
+	const tap = async (at: import('@playwright/test').Locator) => {
+		const { x, y, width, height } = (await at.boundingBox())!;
+		await app.pen([[x + width / 2, y + height / 2]]);
+	};
+	await page.waitForTimeout(300);
+	await tap(options.last());
+	const rename = page.getByRole('menuitem', { name: 'Rename' });
+	await expect(rename).toBeVisible();
+	await page.waitForTimeout(200);
+	await tap(rename);
+	await expect(page.getByLabel('Name', { exact: true })).toBeFocused();
+});

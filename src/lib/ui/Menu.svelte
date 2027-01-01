@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import type { Component } from 'svelte';
+	import type { PaperSize } from '#lib/canvas/paper.ts';
 	import type { Template } from '#lib/settings.svelte.ts';
 
 	export interface MenuItem {
@@ -14,13 +15,19 @@
 		items: MenuItem[];
 		/** Color names to offer as a row of swatches. */
 		colors?: { list: readonly string[]; current: string; pick: (name: string) => void };
-		/** Offers the page patterns. */
-		paper?: { current: string; pick: (paper: Template) => void };
+		/** Offers the kinds of page and the page patterns. */
+		paper?: {
+			size: string | null;
+			resize: (size: PaperSize | null) => void;
+			current: string;
+			pick: (paper: Template) => void;
+		};
 	}
 </script>
 
 <script lang="ts">
 	import Papers from './Papers.svelte';
+	import PaperSizes from './PaperSizes.svelte';
 
 	let { at, onclose }: { at: MenuAt; onclose: () => void } = $props();
 
@@ -64,6 +71,7 @@
 	style="left:{left}px;top:{top}px"
 	{@attach open}
 	onkeydown={keydown}
+	oncontextmenu={(e) => e.preventDefault()}
 >
 	{#each at.items as item (item.label)}
 		<button
@@ -99,6 +107,15 @@
 	{/if}
 	{#if at.paper}
 		<div class="paper">
+			<PaperSizes
+				role="menuitemradio"
+				current={at.paper.size}
+				onpick={(size) => {
+					const resize = at.paper?.resize;
+					onclose();
+					resize?.(size);
+				}}
+			/>
 			<Papers
 				role="menuitemradio"
 				current={at.paper.current}
@@ -135,7 +152,7 @@
 		border-radius: 7px;
 		text-align: left;
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		button[role='menuitem'] {
 			min-height: 44px;
 		}
@@ -152,6 +169,8 @@
 		color: var(--danger);
 	}
 	.paper {
+		display: grid;
+		gap: 6px;
 		margin-top: 5px;
 		padding: 6px 2px 0;
 		border-top: 1px solid var(--line);

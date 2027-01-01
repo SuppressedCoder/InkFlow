@@ -1,7 +1,7 @@
 # InkFlow
 
-A local-first study notebook. Write and draw on an infinite canvas, bring in PDFs and
-images, search everything, and ask Claude about the page you have open.
+A local-first study notebook. Write and draw on an infinite canvas, on one long
+page, or on sheets of paper, bring in PDFs and images, search everything, and ask Claude about the page you have open.
 
 InkFlow is a [Tauri 2](https://v2.tauri.app) app: a Svelte interface on a Rust core.
 Notes are stored on your computer and work without a network.

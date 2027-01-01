@@ -50,11 +50,13 @@ test('Select picks things by pressing them, with a box, and with shift', async (
 	await expect(page.locator('[data-object] img')).toHaveCount(1);
 });
 
-test('Lasso only draws loops, and a double click with Select edits text', async ({ app }) => {
+test('a tap with Lasso selects, and a double click with Select edits text', async ({ app }) => {
 	const { page } = app;
 	const { start } = await addPicture(app);
 	await page.keyboard.press('q');
-	await page.mouse.click(start.x + 50, start.y + 50);
+	await app.pen([[start.x + 50, start.y + 50]]);
+	await expect(bar(app)).toBeVisible();
+	await app.pen([[1200, 150]]);
 	await expect(bar(app)).toHaveCount(0);
 	await page.keyboard.press('t');
 	await page.mouse.click(350, 180);
@@ -162,4 +164,69 @@ test('one key picks a tool, and the same key again takes the next in its group',
 	for (let i = 0; i < 4; i++) await page.keyboard.down('v');
 	await page.keyboard.up('v');
 	await inHand('Select');
+});
+
+test('with only a pen, things are copied, pasted where it is held, and cut', async ({ app }) => {
+	const { page } = app;
+	const item = (name: string) => page.getByRole('menuitem', { name });
+	await page.getByLabel('Pen 1').click();
+	await app.pen([[300, 300], [350, 300], [400, 300]]);
+	await page.getByRole('button', { name: 'Lasso' }).click();
+	const around: [number, number][] = [[270, 270], [430, 270], [430, 330], [270, 330]];
+
+	// The lasso leaves a trail, without a color over what is inside.
+	const cdp = await page.context().newCDPSession(page);
+	const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number, buttons = 1) =>
+		cdp.send('Input.dispatchMouseEvent', {
+			type, x, y, force: buttons ? 0.4 : 0, pointerType: 'pen', button: 'left', buttons, clickCount: 1
+		});
+	const hold = async (x: number, y: number) => {
+		await pen('mousePressed', x, y);
+		await pen('mouseMoved', x + 2, y + 1);
+		await expect(item('Paste')).toBeVisible();
+		await pen('mouseReleased', x + 2, y + 1, 0);
+	};
+	await pen('mousePressed', ...around[0]!);
+	for (const point of around.slice(1)) await pen('mouseMoved', ...point);
+	await expect(page.locator('.loop polyline')).toHaveCSS('fill', 'none');
+	await pen('mouseReleased', ...around[3]!, 0);
+	await page.getByRole('button', { name: 'Copy', exact: true }).click();
+
+	await app.pen([[900, 600]]);
+	await expect(bar(app)).toHaveCount(0);
+	await hold(900, 600);
+	await expect(item('Cut')).toHaveCount(0);
+	await item('Paste').click();
+	await expect.poll(() => app.inkIn(840, 585, 120, 30)).toBeGreaterThan(50);
+	expect(await app.inkIn(290, 290, 120, 20)).toBeGreaterThan(50);
+
+	await hold(900, 600);
+	await item('Cut').click();
+	await expect.poll(() => app.inkIn(840, 585, 120, 30)).toBe(0);
+	await hold(700, 450);
+	await item('Paste').click();
+	await expect.poll(() => app.inkIn(640, 435, 120, 30)).toBeGreaterThan(50);
+});
+
+test('the button of the pen selects in the middle of writing, and the pen then moves it', async ({ app }) => {
+	await app.page.getByLabel('Pen 1').click();
+	await app.pen([[300, 300], [350, 300], [400, 300]]);
+	await app.pen([[270, 270], [430, 270], [430, 330], [270, 330]], { buttons: 2 });
+	await expect(bar(app)).toBeVisible();
+	await app.pen([[350, 310], [360, 360], [350, 510]]);
+	await expect.poll(() => app.inkIn(290, 490, 120, 20)).toBeGreaterThan(50);
+	expect(await app.inkIn(290, 290, 120, 20)).toBe(0);
+	// Beside the selection it writes again.
+	await app.pen([[700, 300], [750, 300], [800, 300]]);
+	await expect(bar(app)).toHaveCount(0);
+	await expect.poll(() => app.inkIn(690, 290, 120, 20)).toBeGreaterThan(50);
+});
+
+test('the right button of a mouse opens the same menu', async ({ app }) => {
+	const { page } = app;
+	const { start } = await addPicture(app);
+	await page.keyboard.press('b');
+	await page.mouse.click(start.x + 50, start.y + 50, { button: 'right' });
+	await page.getByRole('menuitem', { name: 'Delete' }).click();
+	await expect(page.locator('[data-object] img')).toHaveCount(0);
 });

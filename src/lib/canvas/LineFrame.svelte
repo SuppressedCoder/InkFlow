@@ -173,6 +173,14 @@
 	.kinds button {
 		height: 26px;
 	}
+	:global(:where([data-large])) {
+		button {
+			height: 44px;
+		}
+		.kinds button {
+			height: 40px;
+		}
+	}
 	.kinds [aria-pressed='true'] {
 		background: var(--raised);
 		box-shadow: var(--shadow);

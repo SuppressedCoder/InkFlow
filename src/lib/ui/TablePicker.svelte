@@ -45,6 +45,14 @@
 		height: 26px;
 		padding: 2px;
 	}
+	:global(:where([data-large])) {
+		.cells {
+			grid-template-columns: repeat(6, 36px);
+		}
+		button {
+			height: 36px;
+		}
+	}
 	button::before {
 		content: '';
 		display: block;

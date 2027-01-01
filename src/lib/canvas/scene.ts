@@ -1,9 +1,10 @@
 import RBush from 'rbush';
 import { contains, intersects, pointInPolygon, union, type Point, type Rect } from './geometry.ts';
 import type { PageDoc, PageObject, TextObject } from './page-doc.ts';
-import { anchorsOf, inkBounds, inkPath, inkTouches, OPACITY, unpackPoints, type Ink } from './stroke.ts';
+import { anchorsOf, inkBounds, inkLayers, inkTouches, unpackPoints, type Ink, type InkLayers } from './stroke.ts';
 import type { Context2D, TileSource } from './tiles.ts';
 import { inkOnDark } from './color.ts';
+import { fillInk } from './grain.ts';
 
 interface Entry {
 	minX: number;
@@ -12,7 +13,7 @@ interface Entry {
 	maxY: number;
 	id: string;
 	object: PageObject;
-	path?: Path2D;
+	layers?: InkLayers;
 }
 
 /** The order ink is painted in: highlighter goes under every pen, whichever came first. */
@@ -165,17 +166,16 @@ export class Scene implements TileSource {
 
 	paintInk(context: Context2D, entry: Entry): void {
 		const ink = entry.object as Ink;
-		if (!entry.path) {
+		if (!entry.layers) {
 			if (this.paths >= MAX_PATHS) {
-				for (const e of this.entries.values()) delete e.path;
+				for (const e of this.entries.values()) delete e.layers;
 				this.paths = 0;
 			}
-			entry.path = inkPath(ink);
+			entry.layers = inkLayers(ink);
 			this.paths++;
 		}
-		context.globalAlpha = OPACITY[ink.tool];
-		context.fillStyle = this.dark ? inkOnDark(ink.color) : ink.color;
-		context.fill(entry.path);
+		const color = this.dark ? inkOnDark(ink.color) : ink.color;
+		fillInk(context, entry.layers, color, ink.grain ? ink : null);
 	}
 
 	/** The strokes at a point, bottom one first. */

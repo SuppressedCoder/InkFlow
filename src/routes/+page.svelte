@@ -28,9 +28,12 @@
 	import { trackTime } from '#lib/study/time.ts';
 	import Finder, { type Command } from '#lib/ui/Finder.svelte';
 	import { roomForWindow, WINDOW_EDGE } from '#lib/ui/bar-place.ts';
+	import { dock } from '#lib/ui/dock.svelte.ts';
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
-	import { canvasKey, copySelection, pasteObjects, pasteTable, typing } from '#lib/ui/shortcuts.ts';
+	import { copySelection, pasteClip } from '#lib/ui/clipboard.ts';
+	import PageMenu from '#lib/ui/PageMenu.svelte';
+	import { canvasKey, typing } from '#lib/ui/shortcuts.ts';
 	import { makeRoomForKeyboard } from '#lib/ui/keyboard.ts';
 	import { sync } from '#lib/sync.svelte.ts';
 	import Elsewhere from '#lib/web/Elsewhere.svelte';
@@ -77,6 +80,17 @@
 	/** The room for the page, which the windows on the right lie over. */
 	let desk = $state({ width: 0, height: 0 });
 	let bar = $state.raw<ComponentProps<typeof Toolbar>['stands']>(null);
+	/** Whether the toolbar lies along the top of the window, with the buttons there on it. */
+	const docked = $derived(!!library.page && !library.dashboard && !!bar && !bar.place && !controller?.typesOnScreen);
+	let studyWidth = $state(0);
+	// A toolbar that takes another row pushes the page down, and does not cover its title.
+	let rowsBefore = dock.height;
+	$effect(() => {
+		const grown = dock.height - rowsBefore;
+		rowsBefore = dock.height;
+		// The few pixels of larger buttons are not worth moving what someone is writing on.
+		if (Math.abs(grown) >= 40) untrack(() => docked && controller?.pushDown(grown));
+	});
 	const windowRoom = $derived(roomForWindow(bar ?? null, desk, settings.get('ui.claudeWidth')));
 	$effect(() => {
 		if (controller) controller.behind = side ? settings.get('ui.claudeWidth') + 2 * WINDOW_EDGE : 0;
@@ -200,18 +214,19 @@
 
 	function copy(e: ClipboardEvent, cut: boolean) {
 		const page = clipboardPage(e);
-		if (page) copySelection(e, page, cut);
+		if (!page || typing(e.target) || !e.clipboardData) return;
+		const clip = copySelection(page, cut);
+		if (!clip) return;
+		e.clipboardData.setData('text/html', clip.html);
+		e.clipboardData.setData('text/plain', clip.text);
+		e.preventDefault();
 	}
 
 	function paste(e: ClipboardEvent) {
 		if (!clipboardPage(e) || !controller || typing(e.target) || !e.clipboardData) return;
-		const files = [...e.clipboardData.files];
-		const text = e.clipboardData.getData('text/plain').trim();
-		if (pasteObjects(e.clipboardData, controller)) e.preventDefault();
-		// Office apps put a picture of copied text next to the text, which is worth more.
-		else if (files.length > 0 && !text) add(files);
-		else if (text && pasteTable(e.clipboardData.getData('text/html'), controller)) e.preventDefault();
-		else if (text) controller.insertText(text);
+		const data = e.clipboardData;
+		const clip = { html: data.getData('text/html'), text: data.getData('text/plain'), files: [...data.files] };
+		if (pasteClip(clip, controller, (files) => add(files))) e.preventDefault();
 	}
 
 	let picker = $state<HTMLInputElement>();
@@ -309,7 +324,7 @@
 			class="desk"
 			bind:clientWidth={desk.width}
 			bind:clientHeight={desk.height}
-			style="--window-top:{windowRoom.top}px;--window-bottom:{windowRoom.bottom}px"
+			style="--window-top:{windowRoom.top}px;--window-bottom:{windowRoom.bottom}px;--dock-row:{settings.largeButtons ? 56 : 48}px"
 		>
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<main
@@ -340,6 +355,7 @@
 							naming={library.pageId === fresh}
 							bind:opened={controller}
 							onrename={(id, title) => attempt(library.patch('page', id, { title }))}
+							onresize={(id, paper_size) => attempt(library.patch('page', id, { paper_size }))}
 							onerror={(message) => (problem = message)}
 						/>
 					{:else}
@@ -355,17 +371,26 @@
 						</div>
 					{/if}
 				{/key}
+				{#if library.page && !library.dashboard}
+					<Toolbar
+						{controller}
+						room={desk.width}
+						before={rail ? 0 : 48}
+						after={studyWidth}
+						oninsert={() => picker?.click()}
+						bind:stands={bar}
+					/>
+				{/if}
 				{#if !rail}
 					<button
-						class="icon show-rail"
+						class={['icon show-rail', { docked }]}
 						title="Show the sidebar (Ctrl+\)"
 						aria-label="Show the sidebar"
 						onclick={() => showRail(true)}><PanelLeft size={18} /></button
 					>
 				{/if}
-				{#if library.page && !library.dashboard}<Toolbar {controller} oninsert={() => picker?.click()} bind:stands={bar} />{/if}
 				{#if library.page && !library.dashboard}
-					<StudyBar {side} away={controller?.typesOnScreen} onpress={pressSide} />
+					<StudyBar {side} {docked} bind:width={studyWidth} away={controller?.typesOnScreen} onpress={pressSide} />
 				{/if}
 				{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
 				{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -397,6 +422,9 @@
 			{/if}
 		</div>
 	</div>
+	{#if controller}
+		<PageMenu {controller} onfiles={(files, at) => controller && attempt(importFiles(files, controller, at))} />
+	{/if}
 	{#if studying}
 		{#await import('#lib/study/Review.svelte') then { default: Review }}
 			<Review
@@ -563,10 +591,15 @@
 	}
 	.show-rail {
 		position: absolute;
+		z-index: 16;
 		top: 10px;
 		left: 10px;
 	}
-	@media (pointer: coarse) {
+	.show-rail.docked {
+		top: calc(var(--dock-row) / 2);
+		transform: translateY(-50%);
+	}
+	:global(:where([data-large])) {
 		.icon {
 			width: 44px;
 			height: 44px;
