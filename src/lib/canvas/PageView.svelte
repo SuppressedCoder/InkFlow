@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import { assetUrl, call, type Page } from '#lib/ipc.ts';
-	import type { ImageObject, PageDoc, PdfObject } from './page-doc.ts';
+	import type { ImageObject, PdfObject } from './page-doc.ts';
 
 	/** Where each page was left. */
 	const views = new Map<string, { x: number; y: number; z: number }>();
@@ -23,7 +23,7 @@
 	import { viewRect } from './camera.ts';
 	import type { Rect } from './geometry.ts';
 	import { paperOf, roomOn, sheetsIn, type PaperSize } from './paper.ts';
-	import { PageController } from './controller.svelte.ts';
+	import type { PageController } from './controller.svelte.ts';
 	import { shifted, STILL, type Shift } from './shift.ts';
 	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
@@ -33,20 +33,17 @@
 
 	let {
 		page,
-		doc,
+		opened,
 		naming = false,
-		opened = $bindable(null),
 		onrename,
 		onresize,
 		onerror
 	}: {
 		page: Page;
-		/** What is on the page. This view closes it. */
-		doc: PageDoc;
+		/** Its controller. This view closes the page when it goes. */
+		opened: PageController;
 		/** True for a page that was just made, whose title should take the keyboard. */
 		naming?: boolean;
-		/** The page's controller while it is open, for the toolbar and shortcuts. */
-		opened?: PageController | null;
 		onrename: (id: string, title: string) => void;
 		onresize: (id: string, size: PaperSize | null) => void;
 		onerror: (message: string | null) => void;
@@ -56,19 +53,12 @@
 	// svelte-ignore state_referenced_locally
 	const { id } = page;
 	// svelte-ignore state_referenced_locally
-	const controller = new PageController(doc, id);
+	const controller = opened;
 	// svelte-ignore state_referenced_locally
 	controller.setPaper(paperOf(page.paper_size));
 	const before = views.get(id);
 	if (before) controller.setCameraSilently(before);
 
-	$effect.pre(() => {
-		opened = controller;
-		return () => {
-			// The next page may be open already.
-			if (opened === controller) opened = null;
-		};
-	});
 	$effect(() => {
 		const own = controller.page;
 		own.onsaveerror = (e) => {

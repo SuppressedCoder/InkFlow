@@ -16,7 +16,6 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { onMount, untrack, type ComponentProps } from 'svelte';
-	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { claudeApp } from '#lib/claude/app.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
 	import { front, STUDY } from '#lib/front.svelte.ts';
@@ -53,7 +52,6 @@
 	import Toolbar from '#lib/ui/Toolbar.svelte';
 	import TrashDialog from '#lib/ui/TrashDialog.svelte';
 
-	let controller = $state.raw<PageController | null>(null);
 	/** The page that was just made, so its title is ready to type. */
 	let fresh = $state<string | null>(null);
 	let problem = $state<string | null>(null);
@@ -87,7 +85,7 @@
 		// Only the first look at a new page starts in its title.
 		if (picked !== fresh) fresh = null;
 	});
-	const { page } = $derived(front);
+	const { page, controller } = $derived(front);
 
 	// The page lies in a frame: the sidebar on its left, a row of tools above it, and tabs on its
 	// right edge. Nothing here changes while someone works on the page, so the page keeps its place.
@@ -442,9 +440,8 @@
 					{:else if front.view?.is === 'page' && page}
 						<PageView
 							{page}
-							doc={front.view.doc}
+							opened={front.view.controller}
 							naming={page.id === fresh}
-							bind:opened={controller}
 							onrename={(id, title) => attempt(library.patch('page', id, { title }))}
 							onresize={(id, paper_size) => attempt(library.patch('page', id, { paper_size }))}
 							onerror={(message) => (problem = message)}
