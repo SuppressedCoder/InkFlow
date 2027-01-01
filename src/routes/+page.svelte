@@ -68,8 +68,8 @@
 	>(null);
 	let windowWidth = $state(innerWidth);
 	let windowHeight = $state(innerHeight);
-	/** Too narrow for the sidebar to sit beside the page and leave it more than a phone has. */
-	const narrow = $derived(windowWidth < PHONE + 264 || (settings.touchOnly && windowHeight < 480));
+	/** Too narrow for the sidebar, the page with its text at full size, and the tabs beside each other. */
+	const narrow = $derived(windowWidth < 264 + 704 + 46 || (settings.touchOnly && windowHeight < 480));
 	let railOut = $state(false);
 	const rail = $derived(narrow ? railOut : settings.get('ui.rail'));
 	function showRail(show: boolean) {

@@ -8,11 +8,11 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Star from '@lucide/svelte/icons/star';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { tick, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { library, SECTION_COLORS } from '#lib/library.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import Menu, { type MenuAt, type MenuItem } from '#lib/ui/Menu.svelte';
-	import { reorder, slideIn, slideOut, unfold } from '#lib/ui/motion.ts';
+	import { keepInSight, reorder, slideIn, slideOut, unfold } from '#lib/ui/motion.ts';
 	import Scrollbar from '#lib/ui/Scrollbar.svelte';
 	import { attempt, toasts } from '#lib/ui/toast.svelte.ts';
 	import { buildRows, dropOn, nextAfter, type Drop, type Row } from './rows.ts';
@@ -33,10 +33,13 @@
 		$props();
 
 	const folded = $derived(new Set(settings.get('ui.folded')));
-	const rows = $derived(buildRows(library, library.sectionId, folded));
-
-	/** The row that "New page" comes after: the last page of the open section, or the section. */
-	const end = $derived(rows.findLast((row) => row.table === 'page' || row.id === library.sectionId)?.id);
+	/**
+	 * Sections that were open before something was pressed here. They fold once the sidebar is no
+	 * longer pointed at, so that what was pressed stays in place, even for a second press.
+	 */
+	let held = $state.raw<readonly (string | null)[]>([]);
+	const open = $derived(new Set([library.sectionId, ...held]));
+	const rows = $derived(buildRows(library, open, folded));
 
 	/** Whether the page that is open is this one, or is in it. */
 	const holdsPage = ({ id }: Row) =>
@@ -52,9 +55,44 @@
 		if (list) void tick().then(reorder(rowElements));
 	});
 
+	const rowOf = (id: string | null) => list.querySelector(`[data-row="${id}"]`);
+	/** Where the section that was pressed is in the window. */
+	let pressedAt: number | undefined;
+	// A section that was pressed shows its pages, and a page opened from somewhere else shows up.
+	$effect(() => {
+		const { dashboard, pageId, sectionId } = library;
+		const top = pressedAt;
+		pressedAt = undefined;
+		if (dashboard || !list) return;
+		return untrack(() => {
+			const [section, page] = [rowOf(sectionId), rowOf(pageId)];
+			if (section && top !== undefined) {
+				const end = list.querySelector(`[data-row="${sectionId}"] ~ .add-page`);
+				return keepInSight(list, section, end ?? section, top);
+			}
+			if (page) return keepInSight(list, page);
+		});
+	});
+
 	let menu = $state.raw<MenuAt | null>(null);
 	let renaming = $state<string | null>(null);
 
+	let pointed = $state(false);
+	$effect(() => {
+		if (pointed || menu || renaming || held.length === 0) return;
+		// A finger leaves between the two taps of a double tap.
+		const wait = setTimeout(() => {
+			held = [];
+			const section = rowOf(library.sectionId);
+			if (section) keepInSight(list, section, section, section.getBoundingClientRect().top);
+		}, 400);
+		return () => clearTimeout(wait);
+	});
+
+	const colorOf = ({ table, item }: Row) => {
+		if (table === 'section_group') return 'slate';
+		return (table === 'page' ? library.getSection(item.section_id) : item)?.color ?? 'slate';
+	};
 	const nameOf = (row: Row) =>
 		row.table === 'page' ? row.item.title || 'Untitled page' : row.item.name || 'Untitled';
 
@@ -65,8 +103,10 @@
 
 	function press(row: Row) {
 		if (row.table === 'page') library.open(row.id);
-		else if (row.table === 'section') library.showSection(row.id);
-		else fold(row.id);
+		else if (row.table === 'section') {
+			pressedAt = rowOf(row.id)?.getBoundingClientRect().top;
+			library.showSection(row.id);
+		} else fold(row.id);
 	}
 
 	function rename(row: Row, value: string) {
@@ -279,6 +319,8 @@
 <nav
 	aria-label="Notebooks"
 	style="width:{width}px"
+	onpointerenter={() => (pointed = true)}
+	onpointerleave={() => (pointed = false)}
 	in:slideIn
 	out:slideOut
 >
@@ -300,6 +342,7 @@
 			role="tree"
 			tabindex="-1"
 			aria-label="Notebooks, sections, and pages"
+			onpointerdown={() => (held = [...open])}
 			onpointermove={pointermove}
 			onpointerup={pointerup}
 			onpointercancel={pointercancel}
@@ -310,23 +353,25 @@
 						'row',
 						row.table,
 						drop?.row.id === row.id && drop.edge,
+						open.has(row.id) && 'open',
 						holdsPage(row) && 'current',
 						dragged?.id === row.id && 'dragging'
 					]}
 					role="treeitem"
 					tabindex="-1"
 					aria-selected={!library.dashboard && row.id === library.pageId}
-					aria-expanded={row.table === 'page' ? undefined : !folded.has(row.id)}
+					aria-expanded={row.table === 'page'
+						? undefined
+						: row.table === 'section'
+							? open.has(row.id)
+							: !folded.has(row.id)}
 					data-row={row.id}
 					transition:unfold
 					onintroend={(e) => {
 						// It had no height yet when the field took the focus and was scrolled to.
 						if (renaming === row.id) e.currentTarget.scrollIntoView({ block: 'nearest' });
 					}}
-					style="--depth:{row.depth};--tab:var(--tab-{row.table === 'section' ||
-					row.table === 'notebook'
-						? row.item.color
-						: (library.section?.color ?? 'slate')})"
+					style="--depth:{row.depth};--tab:var(--tab-{colorOf(row)})"
 					oncontextmenu={(e) => {
 						e.preventDefault();
 						openMenu(row, e.clientX, e.clientY);
@@ -379,8 +424,8 @@
 						>
 					{/if}
 				</div>
-				{#if row.id === end && library.section}
-					{const { id, name, color } = $derived(library.section)}
+				{#if row.ends}
+					{const { id, name, color } = $derived(row.ends)}
 					<button
 						class="add-page"
 						style="--tab:var(--tab-{color})"
@@ -565,13 +610,13 @@
 	.section.current {
 		font-weight: 600;
 	}
-	.section.current::before {
+	.section.open::before {
 		top: 0;
 		left: 0;
 		height: 100%;
 		border-radius: 0 4px 0 0;
 	}
-	.section.current,
+	.section.open,
 	.page,
 	.add-page {
 		background: color-mix(in srgb, var(--tab) 13%, transparent);

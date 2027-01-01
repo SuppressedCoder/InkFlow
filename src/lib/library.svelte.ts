@@ -22,6 +22,8 @@ class Library {
 	/** The section shown in the rail, which can be empty of pages. */
 	sectionId = $state<string | null>(null);
 	loaded = $state(false);
+	/** The page that was open last in each section. */
+	private lastIn = new Map<string, string>();
 	/** Whether the study dashboard is shown in place of a page. */
 	dashboard = $state(false);
 
@@ -92,14 +94,24 @@ class Library {
 		this.dashboard = false;
 		this.pageId = id;
 		this.sectionId = page.section_id;
+		this.lastIn.set(page.section_id, id);
+		if (id === settings.get('page.last')) return;
 		settings.set('page.last', id);
+		// Opened by a search or a link, its place may be folded shut in the sidebar.
+		const shut = settings.get('ui.folded');
+		const around = [this.section?.notebook_id, this.section?.group_id];
+		if (shut.some((f) => around.includes(f))) {
+			settings.set('ui.folded', shut.filter((f) => !around.includes(f)));
+		}
 	}
 
+	/** Opens a section at the page that was open in it last. */
 	showSection(id: string): void {
 		this.dashboard = false;
 		this.sectionId = id;
-		const first = this.pagesOf(id)[0];
-		if (first) this.open(first.page.id);
+		const last = this.getPage(this.lastIn.get(id) ?? '');
+		const next = last?.section_id === id ? last : this.pagesOf(id)[0]?.page;
+		if (next) this.open(next.id);
 		else this.pageId = null;
 	}
 
