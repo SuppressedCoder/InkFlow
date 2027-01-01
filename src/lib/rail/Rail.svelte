@@ -93,8 +93,10 @@
 		if (table === 'section_group') return 'slate';
 		return (table === 'page' ? library.getSection(item.section_id) : item)?.color ?? 'slate';
 	};
-	const nameOf = (row: Row) =>
-		row.table === 'page' ? row.item.title || 'Untitled page' : row.item.name || 'Untitled';
+	const nameOf = (row: Row) => {
+		if (row.table !== 'page') return row.item.name || 'Untitled';
+		return (row.id === library.pageId ? (library.naming ?? row.item.title) : row.item.title) || 'Untitled page';
+	};
 
 	function fold(id: string, shut = !folded.has(id)) {
 		const next = settings.get('ui.folded').filter((f) => f !== id);

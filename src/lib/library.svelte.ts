@@ -22,6 +22,8 @@ class Library {
 	/** The section shown in the rail, which can be empty of pages. */
 	sectionId = $state<string | null>(null);
 	loaded = $state(false);
+	/** The title of the open page while it is being typed. It is saved once the typing ends. */
+	naming = $state<string | null>(null);
 	/** The page that was open last in each section. */
 	private lastIn = new Map<string, string>();
 	/** Whether the study dashboard is shown in place of a page. */

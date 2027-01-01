@@ -64,6 +64,19 @@ test.describe('with the sidebar', () => {
 		await expect(page.getByRole('complementary', { name: 'Flashcards' })).toBeVisible();
 	});
 
+	test('a card that is being written is still there after a look at the study page', async ({ app }) => {
+		const { page } = app;
+		const cards = page.getByRole('complementary', { name: 'Flashcards' });
+		await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+		await cards.getByRole('button', { name: 'New card' }).click();
+		await page.keyboard.type('Osmosis');
+		await page.getByRole('button', { name: /^Study/ }).first().click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('No flashcards yet');
+		await expect(cards).toHaveCount(0);
+		await page.getByRole('treeitem').getByText('Untitled page').click();
+		await expect(cards.getByRole('textbox').first()).toHaveValue('Osmosis');
+	});
+
 	test('today’s cards lie on a pile that can be picked up', async ({ app }) => {
 		const { page } = app;
 		await app.addCard('What does $\\frac{d}{dx} \\sin x$ equal?', '$\\cos x$');

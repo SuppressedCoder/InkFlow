@@ -202,6 +202,36 @@ test('a page that is found shows up in the sidebar, even in a notebook that is f
 	await expect(row(app, 'Osmosis')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('a title shows here while it is typed, and is kept when the pen goes on or InkFlow closes', async ({ app }) => {
+	const { page } = app;
+	const title = page.getByLabel('Page title');
+	const open = page.getByRole('treeitem', { selected: true });
+	const saved = async () =>
+		(await app.call<{ page: { title: string }[] }>('tree_load')).page.map((p) => p.title);
+	await page.getByLabel('Pen 1').click();
+	await page.keyboard.press('Control+n');
+	await expect(title).toBeFocused();
+	await page.keyboard.type('Mito');
+	await expect(open).toContainText('Mito');
+	await page.keyboard.press('Escape');
+	await expect(open).toContainText('Untitled page');
+
+	await page.keyboard.press('Control+n');
+	await expect(title).toBeFocused();
+	await page.keyboard.type('Mitosis');
+	await app.pen([[700, 400], [760, 400]]);
+	await expect.poll(saved).toContain('Mitosis');
+	await expect(open).toContainText('Mitosis');
+
+	await page.keyboard.press('Control+n');
+	await expect(title).toHaveValue('');
+	await expect(title).toBeFocused();
+	await page.keyboard.type('Meiosis');
+	expect(await saved()).not.toContain('Meiosis');
+	await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+	await expect.poll(saved).toContain('Meiosis');
+});
+
 test('a page that was chosen here takes the keys, so Delete removes what is selected on it', async ({ app }) => {
 	const { page } = app;
 	await newPage(app, 'Cells');
