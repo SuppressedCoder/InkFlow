@@ -200,7 +200,10 @@ export class PageController {
 			this.steps = { back: page.undo.canUndo(), forward: page.undo.canRedo() };
 		};
 		page.undo.on('stack-item-added', undoChanged);
-		page.undo.on('stack-item-popped', undoChanged);
+		page.undo.on('stack-item-popped', () => {
+			undoChanged();
+			this.showRetraced();
+		});
 		page.undo.on('stack-cleared', undoChanged);
 	}
 
@@ -332,6 +335,8 @@ export class PageController {
 	private version = $state(0);
 
 	private contentChanged(ids: Set<string>): void {
+		const { undoing, redoing } = this.page.undo;
+		if (undoing || redoing) for (const id of ids) this.retraced.set(id, this.scene.bounds(id));
 		this.version++;
 		this.extent = undefined;
 		const { ink, added, placed } = this.scene.refresh(ids);
@@ -363,6 +368,20 @@ export class PageController {
 		if (this.curve?.id && ids.has(this.curve.id)) this.dropCurve();
 		if (this.pen.path?.id && ids.has(this.pen.path.id)) this.dropPath();
 		this.redraw();
+	}
+
+	/** What a step back or forward changes, and where it was before. */
+	private retraced = new Map<string, Rect | undefined>();
+
+	/** Brings what Undo or Redo changed into view if none of it is, or the place where it was. */
+	private showRetraced(): void {
+		const boxes = [...this.retraced].map(([id, was]) => this.scene.bounds(id) ?? was).filter((b) => !!b);
+		this.retraced.clear();
+		const all = union(boxes);
+		const { camera } = this;
+		const seen = grow(viewRect(camera, this.clear, this.height), -24 / camera.z);
+		if (!all || this.width === 0 || boxes.some((b) => intersects(seen, b))) return;
+		this.glideTo(this.viewOf(all, camera.z));
 	}
 
 	/** Has a text box on screen report its size when asked. Returns how to stop that. */
@@ -687,7 +706,7 @@ export class PageController {
 	/** Where the page begins with this zoom: at its title, or at what lies above it or to its left. */
 	private firstAt(z: number): Point {
 		const { start } = this;
-		const { x, y } = this.everything ?? { x: 0, y: 0 };
+		const { x, y } = this.everything ?? { x: Infinity, y: Infinity };
 		return { x: Math.min(start.x * start.z, x * z - 48) / z, y: Math.min(start.y * start.z, y * z - 48) / z };
 	}
 
@@ -770,8 +789,13 @@ export class PageController {
 		const box = this.scene.bounds(id);
 		if (!box) return;
 		if (mark) this.pointedAt = { id, box };
-		const { camera, clear, height, start } = this;
-		const z = Math.min((clear - 80) / Math.max(1, box.w), Math.max(1, camera.z));
+		const z = Math.min((this.clear - 80) / Math.max(1, box.w), Math.max(1, this.camera.z));
+		this.glideTo(this.viewOf(box, z, at));
+	}
+
+	/** The view with a box in its middle, or with the part of it that is at `at`. Of a tall one, its top. */
+	private viewOf(box: Rect, z: number, at?: Rect): Camera {
+		const { clear, height, start } = this;
 		const usual = (start.x * start.z) / z;
 		const beyond = box.x + box.w + 40 / z - clear / z;
 		const tall = box.h * z > height - 120;
@@ -780,11 +804,11 @@ export class PageController {
 			: tall
 				? box.y - 40 / z
 				: box.y + box.h / 2 - height / 2 / z;
-		this.glideTo({
+		return {
 			x: Math.min(Math.max(usual, beyond), box.x - 40 / z),
 			y: Math.max(this.firstAt(z).y, y),
 			z
-		});
+		};
 	}
 
 	/** Where the canvas is in the window. */

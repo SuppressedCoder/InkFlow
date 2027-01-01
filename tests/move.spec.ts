@@ -110,6 +110,12 @@ test('the page moves along when something is held at the edge of the window', as
 	expect(await topOf(text)).toBeCloseTo(start + 400 - 320, 0);
 	await page.mouse.up();
 	await expect.poll(() => topOf(text)).toBeCloseTo(start + 400 - 320, 0);
+	// Undo puts it back far above, and shows it there.
+	await page.keyboard.press('Control+z');
+	await expect.poll(() => topOf()).toBeGreaterThan(home - 50);
+	await expect.poll(async () => (await topOf(text)) - (await topOf())).toBeCloseTo(start - home, 0);
+	await page.keyboard.press('Control+y');
+	await expect.poll(() => topOf()).toBeLessThan(home - 400);
 
 	// From up here, a box reaches down to it.
 	await page.keyboard.press('Escape');
@@ -131,6 +137,30 @@ test('the page moves along when something is held at the edge of the window', as
 	await page.waitForTimeout(400);
 	expect(await topOf()).toBe(home);
 	await page.mouse.up();
+});
+
+test('Undo and Redo show what they change when it is out of sight', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('b');
+	await app.pen([[300, 400], [400, 420], [500, 400]]);
+	const top = async () => (await page.getByLabel('Page title').boundingBox())!.y;
+	const ink = () => app.inkIn(290, 300, 230, 130);
+	const home = await top();
+	await expect.poll(ink).toBeGreaterThan(100);
+	await page.mouse.move(600, 500);
+	for (const key of ['Control+z', 'Control+y']) {
+		await page.mouse.wheel(0, 3000);
+		await expect.poll(top).toBe(home - 3000);
+		await page.keyboard.press(key);
+		await expect.poll(top).toBe(home);
+		await expect.poll(async () => (await ink()) > 100).toBe(key === 'Control+y');
+	}
+	// The page stays still for what can be seen already.
+	await page.mouse.wheel(0, 60);
+	await expect.poll(top).toBe(home - 60);
+	await page.keyboard.press('Control+z');
+	await expect.poll(ink).toBe(0);
+	expect(await top()).toBe(home - 60);
 });
 
 test.describe('with a finger', () => {
