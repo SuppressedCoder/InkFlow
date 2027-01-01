@@ -4,7 +4,7 @@ import { cubicOut } from 'svelte/easing';
 import { prefersReducedMotion } from 'svelte/motion';
 import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
-import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
+import { emptyTable, hasTable, NEW_COLUMN, scaleTables } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { coveredBy, PHONE_PLACE } from '#lib/ui/bar-place.ts';
 import { frame } from '#lib/ui/frame.svelte.ts';
@@ -15,15 +15,16 @@ import {
 import { inkOnDark } from './color.ts';
 import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
-import { grow, intersects, union, type Point, type Rect } from './geometry.ts';
+import { contains, grow, intersects, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import { plainText, type PageDoc, type PageObject } from './page-doc.ts';
 import { isSheet, Scene, type Placed } from './scene.ts';
 import { answerArea, digest, heightOf, partAt, shiftAt, type QuestionObject } from '#lib/practice/question.ts';
 import { corner, flatten, length } from './bezier.ts';
 import { anchorsThrough, segmentAt, smooth } from './curve.ts';
-import { keepOnPaper, LEFT, onPaper, startOf, TOP, zoomToFit, type Paper } from './paper.ts';
+import { keepOnPaper, LEFT, onPaper, roomOn, startOf, TOP, zoomToFit, type Paper } from './paper.ts';
 import { PenPath, type OpenPath } from './pen-path.svelte.ts';
+import { findRoom } from './room.ts';
 import { lineBox, shifted, shiftInk, STILL, type Shift } from './shift.ts';
 import { follow, outline, recognize, type Shape } from './shapes.ts';
 import { anchorsOf, asInk, inkBounds, inkLayers, layersOf, packPoints, pencilPressure, unpackPoints, type Ink, type InkPoint } from './stroke.ts';
@@ -104,6 +105,8 @@ const BESIDE = 640;
 const NARROW = 760;
 /** Text that starts further to the right than this is beside the main text. */
 const ASIDE = 200;
+/** The title of a page with its date. */
+const TITLE_HEIGHT = 58;
 /** How wide text gets before it wraps. The text box has the same limit. */
 const LINE_WIDTH = 560;
 const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
@@ -538,7 +541,7 @@ export class PageController {
 	/** The title and its date in the view, for what should not cover them. */
 	get titleBox(): Rect {
 		const { z } = this.camera;
-		return { ...toScreen(this.camera, { x: 0, y: 0 }), w: this.titleWidth * z, h: 58 * z };
+		return { ...toScreen(this.camera, { x: 0, y: 0 }), w: this.titleWidth * z, h: TITLE_HEIGHT * z };
 	}
 
 	/** Whether a pen came down a moment ago, so that a touch is more likely the hand that holds it. */
@@ -1910,8 +1913,8 @@ export class PageController {
 		this.select(ids);
 	}
 
-	/** Adds plain text in a new box, in the middle of the view unless told where. */
-	insertText(text: string, at = this.center): void {
+	/** Adds plain text in a new box: around a place, or in free room if none is given. */
+	insertText(text: string, at?: Point): void {
 		const content = {
 			type: 'doc',
 			content: text.split(/\r?\n/).map((line) => ({
@@ -1919,51 +1922,108 @@ export class PageController {
 				content: line ? [{ type: 'text', text: line }] : []
 			}))
 		};
-		const { x, y } = at;
-		const w = text.length > 60 ? 560 : null;
-		const copy = { t: 'text' as const, z: 0, x: x - (w ?? 120) / 2, y: y - 40, w, content };
+		const w = text.length > 60 ? Math.min(560, this.widest) : null;
+		if (!at) return this.insertInRoom(content, w);
+		const copy = { t: 'text' as const, z: 0, x: at.x - (w ?? 120) / 2, y: at.y - 40, w, content };
 		this.insertCopies([copy], { x: 0, y: 0 });
 	}
 
-	/** Adds an empty table near the middle of the view, ready to type in its first cell. */
+	/** Adds an empty table, ready to type in its first cell. */
 	insertTable(rows: number, columns: number): void {
-		const { x, y } = this.center;
-		const content = emptyTable(rows, columns);
-		const [w, h] = [tableWidth(columns), rows * 34];
-		const at = this.freeBelow({ x: x - w / 2, y: y - h / 2, w, h });
-		const copy = { t: 'text' as const, z: 0, ...at, w: null, content };
+		const column = Math.min(NEW_COLUMN, Math.floor(this.widest / columns));
+		const size = { w: columns * column, h: rows * 34 };
+		// The bar of the table is above it while someone types there, and would hide what it lies on.
+		const at = this.placeFor(size, 14 + ((settings.largeButtons ? 52 : 38) + 10) / this.camera.z);
+		const copy = { t: 'text' as const, z: 0, ...at, w: null, content: emptyTable(rows, columns, column) };
 		const id = this.page.step(() => pasteObject(this.page, copy, { x: 0, y: 0 }));
 		this.select([]);
 		tools.current = 'text';
 		this.caret = 'start';
-		if (at.y + h > this.camera.y + (this.height - 120) / this.camera.z) {
-			this.setCamera({ ...this.camera, y: at.y + h / 2 - this.height / 2 / this.camera.z });
-		}
+		this.bringIntoSight({ ...at, ...size });
 		this.draw();
 		this.startEditing(id);
 	}
 
-	/** The first place from here down that covers no text, picture, or ink. PDF pages and questions can be covered. */
-	private freeBelow(area: Rect): Point {
-		// Text typed just now has grown its box, which is otherwise noticed a frame later.
-		for (const measure of this.texts) measure();
-		const taken = (at: Rect) =>
-			!this.scene.isEmpty(at) || this.scene.placedIn(at).some((p) => !isSheet(p.object));
-		let { y } = area;
-		while (taken(grow({ ...area, y }, 12))) y += 24;
-		return { x: area.x, y };
-	}
-
-	/** Adds formatted text in a new box beside what is in view. */
+	/** Adds formatted text in a new box, in free room. */
 	insertHtml(html: string, w: number | null = 520): void {
 		const holder = document.createElement('div');
 		holder.innerHTML = html;
 		const content = ProseMirrorParser.fromSchema(textSchema).parse(holder).toJSON();
-		const corner = toPage(this.camera, { x: 60, y: 80 });
-		const { y } = corner;
-		const x = this.paper ? 0 : corner.x;
-		const copy = { t: 'text' as const, z: 0, x, y, w, content };
-		this.insertCopies([copy], { x: 0, y: 0 });
+		this.insertInRoom(content, w && Math.min(w, this.widest));
+	}
+
+	/** Adds text where there is room for it, and selects it. */
+	private insertInRoom(content: Record<string, unknown>, w: number | null): void {
+		const { page, scene, camera } = this;
+		page.undo.stopCapturing();
+		// How tall it is only shows on the page, so it is laid out there before its place is known.
+		const copy = { t: 'text' as const, z: 0, x: camera.x, y: camera.y, w, content };
+		const id = pasteObject(page, copy, { x: 0, y: 0 });
+		this.draw();
+		flushSync();
+		this.measureTexts();
+		page.patch(id, this.placeFor(scene.bounds(id)!, 24, id));
+		page.undo.stopCapturing();
+		tools.current = 'select';
+		this.select([id]);
+		this.bringIntoSight(scene.bounds(id)!);
+	}
+
+	/** How wide something new may be to fit on a sheet, and on the screen of a phone. */
+	get widest(): number {
+		const sheet = this.paper ? roomOn(this.paper) : Infinity;
+		return frame.phone ? Math.min(sheet, Math.max(160, (this.width - 36) / this.camera.z)) : sheet;
+	}
+
+	/** Text typed just now has grown its box, which is otherwise noticed a frame later. */
+	private measureTexts(): void {
+		for (const measure of this.texts) measure();
+	}
+
+	/**
+	 * Where something new goes that nobody pointed out a place for: at the caret if nothing is
+	 * typed there yet, below the text that is being typed, or else in the first free place in view,
+	 * in line with the text there. It covers no text, picture, or ink, and a PDF page or a question
+	 * only if nothing else is in view. `self` is the new thing, if it is on the page already.
+	 */
+	placeFor(size: { w: number; h: number }, above = 24, self?: string): Point {
+		this.measureTexts();
+		const { scene, paper, titleWidth, editing } = this;
+		const typed = editing ? scene.bounds(editing) : undefined;
+		if (typed && this.textEditor?.isEmpty && !this.tableEditor) return { x: typed.x, y: typed.y };
+		const view = viewRect(this.camera, this.clear, this.height);
+		const { z } = this.camera;
+		const texts = scene.placedIn(view).filter((p) => p.object.t === 'text' && p.id !== self);
+		const margin = paper || contains(view, { x: 0, y: view.y }) ? 0 : view.x + 60 / z;
+		const left = typed?.x ?? (texts.length > 0 ? Math.min(...texts.map((p) => p.box.x)) : margin);
+		const [first, end] = paper ? [0, LEFT + paper.w] : [view.x + 12 / z, view.x + view.w];
+		const from = {
+			x: Math.max(first, Math.min(end - 24 - size.w, left)),
+			y: typed ? typed.y + typed.h : view.y + this.covered.top / z
+		};
+		const title = { x: 0, y: 0, w: titleWidth, h: TITLE_HEIGHT };
+		const find = (sheets: boolean) =>
+			findRoom(from, size, above, paper, (area) => {
+				const lowest = scene.lowestIn(area, sheets, self);
+				return intersects(area, title) ? Math.max(lowest ?? 0, TITLE_HEIGHT) : lowest;
+			});
+		// What is typed on a PDF page goes on there.
+		const free = find(!typed);
+		return typed || free.y + size.h <= view.y + view.h ? free : find(false);
+	}
+
+	/** Moves the page to have something new in sight, or its top if it is taller than the view. */
+	bringIntoSight({ x, y, w, h }: Rect): void {
+		const { camera, covered } = this;
+		const { z } = camera;
+		const [left, right] = [camera.x, camera.x + this.clear / z];
+		const [top, bottom] = [camera.y + covered.top / z, camera.y + (this.height - covered.bottom - 24) / z];
+		const wide = w > right - left;
+		const tall = h > bottom - top - 80 / z;
+		const to = { ...camera };
+		if (x < left || (x + w > right && !wide)) to.x = wide ? x - 24 / z : x + w / 2 - (right - left) / 2;
+		if (y < top || y + h > bottom) to.y = tall ? y - (covered.top + 40) / z : y + h / 2 - this.height / 2 / z;
+		if (to.x !== camera.x || to.y !== camera.y) this.glideTo(to);
 	}
 
 	/** Puts what was read under the selected handwriting, or in its place. One undo takes both back. */
@@ -2071,6 +2131,11 @@ export class PageController {
 	}
 
 	private startEditing(id: string): void {
+		// Text that stayed empty goes away as it closes, and that has to be over before this one opens.
+		if (this.editing && this.editing !== id) {
+			this.stopEditing();
+			flushSync();
+		}
 		this.editing = id;
 		// The editor takes the keyboard now, not a moment later, so no key is lost.
 		flushSync();

@@ -6,7 +6,7 @@ import { TableMap } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import * as Y from 'yjs';
 
-const NEW_COLUMN = 140;
+export const NEW_COLUMN = 140;
 const LEAST_COLUMN = 40;
 /** How close to a line between columns a press takes hold of it, in screen pixels. */
 const REACH = { mouse: 5, pen: 8, touch: 12 };
@@ -19,11 +19,11 @@ export const tableNodes = [
 	TableCell
 ];
 
-/** The content of a text box that holds an empty table. */
-export function emptyTable(rows: number, columns: number): Record<string, unknown> {
+/** The content of a text box that holds an empty table, with columns this wide. */
+export function emptyTable(rows: number, columns: number, width = NEW_COLUMN): Record<string, unknown> {
 	const cell = (type: string) => ({
 		type,
-		attrs: { colwidth: [NEW_COLUMN] },
+		attrs: { colwidth: [width] },
 		content: [{ type: 'paragraph' }]
 	});
 	const row = (type: string) => ({
@@ -33,8 +33,6 @@ export function emptyTable(rows: number, columns: number): Record<string, unknow
 	const rest = Array.from({ length: rows - 1 }, () => row('tableCell'));
 	return { type: 'doc', content: [{ type: 'table', content: [row('tableHeader'), ...rest] }] };
 }
-
-export const tableWidth = (columns: number) => columns * NEW_COLUMN;
 
 export const hasTable = (body: Y.XmlFragment) =>
 	body.toArray().some((block) => block instanceof Y.XmlElement && block.nodeName === 'table');

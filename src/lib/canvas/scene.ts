@@ -158,6 +158,16 @@ export class Scene implements TileSource {
 		return !this.search(this.inkTree, area).some((e) => !this.hidden.has(e.id));
 	}
 
+	/** How far down the things in an area reach, or null if it is empty. PDF pages and questions only count with `sheets`. */
+	lowestIn(area: Rect, sheets: boolean, except?: string): number | null {
+		const ink = this.search(this.inkTree, area).filter((e) => !this.hidden.has(e.id));
+		const placed = this.search(this.placedTree, area).filter((e) => sheets || !isSheet(e.object));
+		return [...ink, ...placed].reduce<number | null>(
+			(lowest, e) => (e.id === except ? lowest : Math.max(lowest ?? -Infinity, e.maxY)),
+			null
+		);
+	}
+
 	paint(context: Context2D, area: Rect): void {
 		const found = this.search(this.inkTree, area).filter((e) => !this.hidden.has(e.id));
 		found.sort(inkOrder);

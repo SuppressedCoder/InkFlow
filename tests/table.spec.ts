@@ -111,6 +111,52 @@ test('a new table never lands on what is already there', async ({ app }) => {
 	expect(b.bottom).toBeLessThan(700);
 });
 
+test('a new table starts at the margin below the title, and its bar hides nothing', async ({ app }) => {
+	const { page } = app;
+	const bar = page.getByRole('toolbar', { name: 'Table' });
+	await page.getByRole('radio', { name: 'Letter sheets' }).click();
+	await page.getByRole('button', { name: 'Add a table' }).click();
+	await page.getByRole('button', { name: '2 by 6' }).click();
+	const first = (await page.locator('.box').boundingBox())!;
+	const title = (await page.locator('.heading').boundingBox())!;
+	expect(first.x).toBeCloseTo(title.x, 0);
+	expect((await bar.boundingBox())!.y).toBeGreaterThan(title.y + title.height);
+	// Six columns of the usual width would reach past the edge of the sheet.
+	const sheet = (await page.locator('.sheet').first().boundingBox())!;
+	expect(first.x + first.width).toBeLessThan(sheet.x + sheet.width);
+
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Shift+G');
+	await expect(page.locator('.box')).toHaveCount(2);
+	const second = (await page.locator('.box').nth(1).boundingBox())!;
+	expect(second.x).toBeCloseTo(first.x, 0);
+	expect((await bar.boundingBox())!.y).toBeGreaterThan(first.y + first.height);
+});
+
+test('a table goes where the caret is, and below what is typed there', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('t');
+	await page.mouse.click(520, 400);
+	await page.getByRole('button', { name: 'Add a table' }).click();
+	await page.getByRole('button', { name: '2 by 2' }).click();
+	await page.keyboard.type('Here');
+	await expect(page.locator('.box th').first()).toHaveText('Here');
+	await expect(page.locator('.box')).toHaveCount(1);
+	const { x, y } = (await page.locator('.box').boundingBox())!;
+	expect(Math.hypot(x - 520, y - 388)).toBeLessThan(8);
+
+	await page.keyboard.press('Escape');
+	await page.mouse.click(600, 600);
+	await page.keyboard.type('And then');
+	const words = (await page.locator('.box', { hasText: 'And then' }).boundingBox())!;
+	await page.getByRole('button', { name: 'Add a table' }).click();
+	await page.getByRole('button', { name: '2 by 2' }).click();
+	await expect(page.locator('.box table')).toHaveCount(2);
+	const table = (await page.locator('.box', { has: page.locator('table') }).nth(1).boundingBox())!;
+	expect(table.x).toBeCloseTo(words.x, 0);
+	expect(table.y).toBeGreaterThan(words.y + words.height);
+});
+
 test('a new table clears text that was typed a moment before', async ({ app }) => {
 	const { page } = app;
 	await page.keyboard.press('Shift+G');

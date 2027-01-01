@@ -87,6 +87,37 @@ test('images can be dropped, moved, and resized', async ({ app }) => {
 	await expect.poll(box).toEqual([400, 300, 400, 200]);
 });
 
+test('what is added without a place for it covers nothing, and comes into sight', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('t');
+	await page.mouse.click(300, 300);
+	await page.keyboard.type('The first law of thermodynamics');
+	await page.keyboard.press('Escape');
+	await pick(app, 'one.png', 'image/png', PNG);
+	await expect(page.locator('[data-object] img')).toHaveCount(1);
+	await pick(app, 'two.png', 'image/png', PNG);
+	await expect(page.locator('[data-object] img')).toHaveCount(2);
+	await page.evaluate(() => {
+		const data = new DataTransfer();
+		data.setData('text/plain', 'Energy is neither made nor lost. '.repeat(4));
+		document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+	});
+	await expect(page.locator('[data-object]')).toHaveCount(4);
+	const boxes = await page.locator('[data-object]').evaluateAll((all) =>
+		all.map((e) => e.getBoundingClientRect()).map(({ left, top, bottom }) => ({ left, top, bottom }))
+	);
+	boxes.sort((a, b) => a.top - b.top);
+	for (const [i, box] of boxes.entries()) {
+		expect(box.left).toBeCloseTo(boxes[0]!.left, 0);
+		if (i > 0) expect(box.top).toBeGreaterThan(boxes[i - 1]!.bottom + 20);
+	}
+	expect(boxes[3]!.bottom).toBeLessThan(800);
+
+	// One step back takes the pasted text away, wherever it went.
+	await page.keyboard.press('Control+z');
+	await expect(page.locator('[data-object]')).toHaveCount(3);
+});
+
 test('files InkFlow cannot use are explained', async ({ app }) => {
 	await pick(app, 'broken.pdf', 'application/pdf', Buffer.from('not a pdf'));
 	await expect(app.page.getByRole('alert')).toContainText('broken.pdf is damaged or isn’t a PDF');
