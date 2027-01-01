@@ -55,6 +55,19 @@ function pathKey(e: KeyboardEvent, mod: boolean, controller: PageController): bo
 	return true;
 }
 
+/** Keys that move over the page, as they do in every document. */
+function moveKey(e: KeyboardEvent, controller: PageController): boolean {
+	const { key } = e;
+	const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+	if (key === 'Home') controller.goHome();
+	else if (key === 'End') controller.goToEnd();
+	else if (key === 'PageDown') controller.turn(1);
+	else if (key === 'PageUp') controller.turn(-1);
+	else if (arrow && controller.selection.size === 0) controller.scroll(arrow[0]! * 80, arrow[1]! * 80);
+	else return false;
+	return true;
+}
+
 /** Canvas keys. Returns true when the key was used. */
 export function canvasKey(e: KeyboardEvent, controller: PageController): boolean {
 	const mod = e.ctrlKey || e.metaKey;
@@ -80,6 +93,7 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 			return true;
 		}
 	}
+	if (!typing(e.target) && !e.altKey && moveKey(e, controller)) return true;
 	if (mod) {
 		if (zoomKey(e, controller)) return true;
 		if (key === 'a' && !typing(e.target)) {
@@ -99,10 +113,6 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 	if (typing(e.target) || e.altKey) return false;
 	if (key === ' ') {
 		controller.holdSpace(true);
-		return true;
-	}
-	if (key === 'home') {
-		controller.goHome();
 		return true;
 	}
 	if (controller.selection.size > 0) {
@@ -180,7 +190,10 @@ export const KEYS: { about: string; keys: [keys: string[], what: string][] }[] =
 			[['Ctrl', '-'], 'Zoom out'],
 			[['Ctrl', '0'], 'Show the whole page'],
 			[['Ctrl', '1'], 'Actual size'],
-			[['Home'], 'Back to the title']
+			[['PgUp', 'PgDn'], 'Up or down by a screen'],
+			[['↑', '↓', '←', '→'], 'Move the page a little, or what is selected'],
+			[['Home'], 'Back to the title'],
+			[['End'], 'The end of the page']
 		]
 	},
 	{

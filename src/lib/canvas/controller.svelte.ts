@@ -484,14 +484,19 @@ export class PageController {
 		this.glideTo(zoomAt(this.camera, at, zoomStop(this.camera.z, out)));
 	}
 
+	/** The box around everything on the page, and around its title at the top left. */
+	private get contents(): Rect {
+		const { paper } = this;
+		const title = paper ? { x: LEFT, y: TOP, w: paper.w, h: 1 } : { x: 0, y: 0, w: 1, h: 1 };
+		const all = this.scene.extent;
+		return all ? union([all, title])! : title;
+	}
+
 	/** Shows everything on the page at once, as close to where it starts as that allows. */
 	fitAll(): void {
-		const all = this.scene.extent;
-		if (!all) return this.goHome();
-		// The title at the top left belongs to the page too.
-		const { paper, start, covered } = this;
-		const title = paper ? { x: LEFT, y: TOP, w: paper.w, h: 1 } : { x: 0, y: 0, w: 1, h: 1 };
-		const { x, y, w, h } = union([all, title])!;
+		if (!this.scene.extent) return this.goHome();
+		const { start, covered } = this;
+		const { x, y, w, h } = this.contents;
 		const [side, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
 		const fit = Math.min((this.clear - 2 * side) / w, (this.height - top - bottom) / h);
 		const z = Math.max(MIN_ZOOM, Math.min(1, fit));
@@ -502,22 +507,29 @@ export class PageController {
 		});
 	}
 
-	/** Moves the page so that typing stays in sight, clear of the toolbar and a keyboard. */
+	/** The bar of the text that is being typed, in the view. */
+	typingBar: Rect | null = null;
+
+	/** Moves the page so that typing stays in sight, clear of the toolbar, its bar, and a keyboard. */
 	showCaret(): void {
-		const caret = this.editing && window.getSelection();
-		if (!caret || caret.rangeCount === 0) return;
-		const range = caret.getRangeAt(0);
-		const { startContainer: node } = range;
-		const line = node instanceof Element ? (node.children[range.startOffset] ?? node) : range;
+		const marked = this.editing ? window.getSelection() : null;
+		if (!marked?.focusNode) return;
+		const { focusNode: node, focusOffset } = marked;
+		// Only the end that moves, as what is marked may be taller than the view.
+		const caret = document.createRange();
+		caret.setStart(node, focusOffset);
+		const line = node instanceof Element ? (node.children[focusOffset] ?? node) : caret;
 		const { left, top, bottom } = line.getBoundingClientRect();
 		if (!top && !bottom) return;
 		const at = this.local({ clientX: left, clientY: top });
 		const low = at.y + bottom - top;
-		const { covered } = this;
-		const highest = covered.top;
+		const { covered, typingBar: bar } = this;
 		const lowest = this.height - (this.typesOnScreen ? 16 : covered.bottom);
 		const [first, last] = [16, this.clear - 24];
-		const dy = low > lowest ? lowest - low : at.y < highest ? highest - at.y : 0;
+		const hidden = at.y < covered.top || (bar && intersects(bar, { ...at, w: 1, h: low - at.y }));
+		// The bar then fits above the line.
+		const highest = covered.top + (bar ? bar.h + 24 : 0);
+		const dy = low > lowest ? lowest - low : hidden ? highest - at.y : 0;
 		const dx = at.x > last ? last - at.x : at.x < first ? first - at.x : 0;
 		if (dx || dy) this.setCamera(pan(this.camera, dx, dy));
 	}
@@ -556,6 +568,40 @@ export class PageController {
 
 	goHome(): void {
 		this.glideTo(this.start);
+	}
+
+	/** Shows the end of what is on the page. */
+	goToEnd(): void {
+		const { camera, covered, contents, start } = this;
+		const end = contents.y + contents.h - (this.height - covered.bottom - 26) / camera.z;
+		this.glideTo({ ...camera, y: Math.max((start.y * start.z) / camera.z, end) });
+	}
+
+	/**
+	 * Moves over the page by this many pixels of the view, from where it is already going. It stops
+	 * before everything is out of sight.
+	 */
+	scroll(dx: number, dy: number): void {
+		const { contents: all, start } = this;
+		const from = this.goal ?? this.camera;
+		const { z } = from;
+		const along = (at: number, by: number, first: number, last: number) =>
+			by < 0 ? Math.max(at + by / z, Math.min(at, first)) : Math.min(at + by / z, Math.max(at, last));
+		// What lies above the title or to the left of it can be reached too.
+		const { x = 0, y = 0 } = this.scene.extent ?? {};
+		const left = Math.min((start.x * start.z) / z, x - 48 / z);
+		const top = Math.min((start.y * start.z) / z, y - 48 / z);
+		this.glideTo({
+			x: dx ? along(from.x, dx, left, all.x + all.w - 120 / z) : from.x,
+			y: dy ? along(from.y, dy, top, all.y + all.h - 120 / z) : from.y,
+			z
+		});
+	}
+
+	/** Moves down by a screenful, or up by minus one. A little of what was in sight stays there. */
+	turn(screens: number): void {
+		const { covered } = this;
+		this.scroll(0, screens * (this.height - covered.top - covered.bottom - 48));
 	}
 
 	/** Whether nobody has moved or zoomed the page since it was opened. */

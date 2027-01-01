@@ -3,41 +3,17 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import type { Editor } from '@tiptap/core';
-	import { placeBar } from '#lib/canvas/bar.ts';
-	import { toScreen } from '#lib/canvas/camera.ts';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { tableActions } from './table.ts';
+	import TypingBar from './TypingBar.svelte';
 
 	let { controller, editor }: { controller: PageController; editor: Editor } = $props();
 
 	const run = (action: keyof typeof tableActions) =>
 		controller.page.step(() => tableActions[action](editor));
-
-	let width = $state(0);
-	let height = $state(0);
-	const place = $derived.by(() => {
-		const item = controller.placed.find((p) => p.id === controller.editing);
-		if (!item) return 'display:none';
-		const { z } = controller.camera;
-		const box = { ...toScreen(controller.camera, item.object), w: item.box.w * z, h: item.box.h * z };
-		// The grip of the table is above it.
-		const { x, y } = placeBar(controller, box, { w: width, h: height }, { above: 14 * z + 4 });
-		return `left:${x}px;top:${y}px`;
-	});
 </script>
 
-<!-- A press here must not take the caret out of the table. -->
-<!-- svelte-ignore a11y_interactive_supports_focus -->
-<div
-	class="bar"
-	data-ui
-	role="toolbar"
-	aria-label="Table"
-	style={place}
-	bind:offsetWidth={width}
-	bind:offsetHeight={height}
-	onmousedown={(e) => e.preventDefault()}
->
+<TypingBar {controller} label="Table">
 	<button title="Add a row below (Tab in the last cell)" aria-label="Add row" onclick={() => run('addRow')}>
 		<Plus size={15} /> Row
 	</button>
@@ -58,21 +34,9 @@
 	<button title="Delete the table" aria-label="Delete table" onclick={() => run('deleteTable')}>
 		<Trash size={16} />
 	</button>
-</div>
+</TypingBar>
 
 <style>
-	.bar {
-		position: absolute;
-		display: flex;
-		align-items: center;
-		gap: 1px;
-		max-width: calc(100% - 16px);
-		padding: 4px;
-		border-radius: 10px;
-		background: var(--raised);
-		box-shadow: var(--shadow);
-		cursor: default;
-	}
 	button {
 		display: flex;
 		align-items: center;
