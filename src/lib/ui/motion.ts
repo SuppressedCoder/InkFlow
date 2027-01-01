@@ -143,19 +143,20 @@ export function fadeOver(change: () => void): void {
 	document.startViewTransition(change).ready.catch(() => {});
 }
 
-const leaving = new WeakSet<HTMLDialogElement>();
-
-/**
- * Whether a `close` event is news to the app. It comes late, when the app may have let go of the
- * dialog for another one already, or opened the same one again, and must not close either.
- */
-export const closedByPerson = (dialog: HTMLDialogElement): boolean =>
-	!leaving.has(dialog) && !dialog.open;
-
 /** Opens a dialog in front of everything, unless it is open. */
 export function showDialog(dialog: HTMLDialogElement): void {
-	leaving.delete(dialog);
 	if (!dialog.open) dialog.showModal();
+}
+
+/**
+ * For Escape in a dialog, which the app closes itself. If the browser did, the app would only hear
+ * of it a moment later, and the focus would go back to what opened the dialog.
+ */
+export function cancelDialog(e: Event, close: () => void): void {
+	// A list of files in the dialog that was left without a choice sends the same event.
+	if (e.target !== e.currentTarget) return;
+	e.preventDefault();
+	close();
 }
 
 /** Opens a dialog again that is still fading out. */
@@ -169,7 +170,6 @@ export function dialogIn(dialog: HTMLDialogElement): TransitionConfig {
  * page underneath takes the pen and the keyboard right away.
  */
 export function dialogOut(dialog: HTMLDialogElement): TransitionConfig {
-	leaving.add(dialog);
 	if (dialog.open) {
 		dialog.close();
 		// The browser gives the focus back to what opened the dialog, where canvas shortcuts don't work.
