@@ -32,19 +32,6 @@ export const slideOut = (_: Element): TransitionConfig => ({
 	css: (_, away) => `translate:${-100 * away}% 0`
 });
 
-/** Unrolls a window from the bar above it. */
-export const dropIn = (_: Element, { skip }: { skip?: boolean }): TransitionConfig => ({
-	duration: skip ? 0 : timed(ENTER),
-	easing: cubicOut,
-	css: (t, away) => `opacity:${t};translate:0 ${-10 * away}px;scale:${1 - 0.03 * away}`
-});
-
-export const dropOut = (_: Element, { skip }: { skip?: boolean }): TransitionConfig => ({
-	duration: skip ? 0 : timed(LEAVE),
-	easing: cubicIn,
-	css: (t, away) => `opacity:${t};translate:0 ${-10 * away}px;scale:${1 - 0.03 * away}`
-});
-
 export const fadeIn = (_: Element): TransitionConfig => ({
 	duration: timed(ENTER),
 	easing: cubicOut,

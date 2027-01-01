@@ -15,7 +15,7 @@ test('a new page can be an infinite canvas, one long page, or sheets', async ({ 
 	const letter = await box(app);
 	expect(letter.width).toBeCloseTo(816, 0);
 	expect(letter.height).toBeCloseTo(1056, 0);
-	expect(letter.x + letter.width / 2).toBeCloseTo(640, 0);
+	expect(letter.x + letter.width / 2).toBeCloseTo((await app.view()).width / 2, 0);
 
 	await kind(app, 'A4 sheets').click();
 	await expect.poll(async () => (await box(app)).width).toBeCloseTo(794, 0);
@@ -35,10 +35,11 @@ test('a new page can be an infinite canvas, one long page, or sheets', async ({ 
 test('sheets go on as long as someone scrolls down, and stay in the middle', async ({ app }) => {
 	const { page } = app;
 	await kind(app, 'Letter sheets').click();
+	const { x } = await box(app);
 	await page.mouse.move(640, 500);
 	for (let i = 0; i < 8; i++) await page.mouse.wheel(300, 1000);
 	await expect(sheets(app).last()).toHaveText(/^[89]$/);
-	expect((await box(app)).x).toBeCloseTo(232, 0);
+	expect((await box(app)).x).toBeCloseTo(x, 0);
 	await page.keyboard.press('b');
 	await app.pen([[400, 400], [600, 400]]);
 	await expect.poll(() => app.inkIn(390, 380, 230, 40)).toBeGreaterThan(50);
@@ -76,7 +77,7 @@ test('one long page scrolls down without end', async ({ app }) => {
 	await kind(app, 'Endless page').click();
 	await page.mouse.move(640, 500);
 	for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 2000);
-	await expect.poll(async () => (await box(app)).y).toBeLessThan(0);
+	await expect.poll(async () => (await box(app)).y).toBeLessThan((await app.view()).y);
 	const { y, height } = await box(app);
 	expect(y + height).toBeGreaterThan(800);
 });

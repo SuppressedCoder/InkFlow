@@ -8,7 +8,7 @@
 	import { makePractice, type CoreError, type Page, type Wanted } from '#lib/ipc.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import Problem from '#lib/study/Problem.svelte';
-	import SidePanel, { type Side } from '#lib/ui/SidePanel.svelte';
+	import SidePanel from '#lib/ui/SidePanel.svelte';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { placeQuestions } from './place.ts';
 	import { MOST_PAGES, openSource, readSource, type Source } from './source.ts';
@@ -16,8 +16,8 @@
 	let {
 		page,
 		controller,
-		side = $bindable()
-	}: { page: Page; controller: PageController | null; side: Side | null } = $props();
+		onclose
+	}: { page: Page; controller: PageController | null; onclose: () => void } = $props();
 
 	const EXAMS = [
 		'AP Biology', 'AP Calculus AB', 'AP Calculus BC', 'AP Chemistry', 'AP Computer Science A',
@@ -105,7 +105,7 @@
 	}
 </script>
 
-<SidePanel bind:side>
+<SidePanel name="practice" {onclose}>
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<form
 		class={{ dropping }}

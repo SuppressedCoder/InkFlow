@@ -89,7 +89,7 @@ function parabola(s: Sketch): void {
 const START = `Everything here is the real app: write, draw, search, and move things around. Your changes stay in this browser.
 
 ## Try this
-- Pick the pen in the toolbar below and draw. A pen writes at once; a mouse works too.
+- Pick a pen above the page and draw. A pen writes at once; a mouse works too.
 - Drop a PDF or a picture anywhere on the page, then write on it.
 - Move or resize a picture with the Select tool (the arrow): press it and drag, or pull its corner. Lasso is for drawing a loop around handwriting.
 - Select a picture and press Crop to keep only a part of it.

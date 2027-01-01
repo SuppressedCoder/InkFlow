@@ -50,11 +50,12 @@
 	import PinnedStem from '#lib/practice/PinnedStem.svelte';
 	import Question from '#lib/practice/Question.svelte';
 	import type { QuestionObject } from '#lib/practice/question.ts';
+	import { frame } from '#lib/ui/frame.svelte.ts';
 	import PaperSizes from '#lib/ui/PaperSizes.svelte';
 	import { viewRect } from './camera.ts';
 	import type { Rect } from './geometry.ts';
 	import { paperOf, sheetsIn, type PaperSize } from './paper.ts';
-	import { PageController, PHONE } from './controller.svelte.ts';
+	import { PageController } from './controller.svelte.ts';
 	import { shifted, STILL, type Shift } from './shift.ts';
 	import LineFrame from './LineFrame.svelte';
 	import CropFrame from './CropFrame.svelte';
@@ -374,7 +375,7 @@
 		{/if}
 		{#if controller.editing && controller.tableEditor}
 			<TableBar {controller} editor={controller.tableEditor} />
-		{:else if controller.editing && controller.textEditor && settings.largeButtons && controller.width >= PHONE}
+		{:else if controller.editing && controller.textEditor && settings.largeButtons && !frame.phone}
 			<TextBar {controller} editor={controller.textEditor} />
 		{/if}
 		{#if tools.current === 'curve' || tools.current === 'path'}<LineFrame {controller} />{/if}

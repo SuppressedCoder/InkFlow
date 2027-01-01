@@ -114,6 +114,11 @@ export class App {
 		return texts;
 	}
 
+	/** Where the page is in the window: below the tools, and left of the tabs. */
+	async view(): Promise<{ x: number; y: number; width: number; height: number }> {
+		return (await this.page.getByRole('application').boundingBox())!;
+	}
+
 	/** Waits until every change is on disk. */
 	async saved(): Promise<void> {
 		await this.page.evaluate(() => window.dispatchEvent(new Event('blur')));

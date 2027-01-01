@@ -6,8 +6,8 @@ import type { Editor } from '@tiptap/core';
 import { textSchema } from '#lib/editor/schema.ts';
 import { emptyTable, hasTable, scaleTables, tableWidth } from '#lib/editor/table.ts';
 import { settings } from '#lib/settings.svelte.ts';
-import { coveredBy, coveredByDock, PHONE_PLACE } from '#lib/ui/bar-place.ts';
-import { dock } from '#lib/ui/dock.svelte.ts';
+import { coveredBy, PHONE_PLACE } from '#lib/ui/bar-place.ts';
+import { frame } from '#lib/ui/frame.svelte.ts';
 import { tools, type ToolName } from '#lib/tools.svelte.ts';
 import { between, MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, type Camera } from './camera.ts';
 import { inkOnDark } from './color.ts';
@@ -102,8 +102,6 @@ const BESIDE = 640;
 const NARROW = 760;
 /** How wide text gets before it wraps. The text box has the same limit. */
 const LINE_WIDTH = 560;
-/** Below this width there is only room for the page. */
-export const PHONE = 560;
 const RAW = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
 
 export const latency = new LatencyMeter();
@@ -416,9 +414,13 @@ export class PageController {
 		if (this.width > 0 && this.keep(this.camera).x !== this.camera.x) this.glideTo(this.camera);
 	}
 
-	/** Moves what is in sight down with a toolbar that has grown, or back up. */
-	pushDown(by: number): void {
-		if (this.width > 0 && !this.gesture) this.setCamera(pan(this.camera, 0, by));
+	/** Keeps what is in sight where it is while the top of the page moves down by this much, or up. */
+	topMoved(by: number): void {
+		if (this.width === 0) return;
+		const { camera } = this;
+		const y = camera.y + by / camera.z;
+		// A title in sight is not pushed out of it.
+		this.setCamera({ ...camera, y: camera.y < 40 ? Math.min(y, Math.max(camera.y, this.start.y)) : y });
 	}
 
 	/** Whether nothing is on the page yet. */
@@ -473,7 +475,7 @@ export class PageController {
 		const at = this.local({ clientX: left, clientY: top });
 		const low = at.y + bottom - top;
 		const { covered } = this;
-		const highest = this.typesOnScreen ? 56 : covered.top;
+		const highest = covered.top;
 		const lowest = this.height - (this.typesOnScreen ? 16 : covered.bottom);
 		const [first, last] = [16, this.clear - 24];
 		const dy = low > lowest ? lowest - low : at.y < highest ? highest - at.y : 0;
@@ -481,11 +483,10 @@ export class PageController {
 		if (dx || dy) this.setCamera(pan(this.camera, dx, dy));
 	}
 
-	/** How much of the top and bottom of the view is behind the toolbar. */
+	/** How much of the top and bottom of the view to leave free, for the toolbar and for some air. */
 	get covered(): { top: number; bottom: number } {
 		// On a phone the toolbar stays at the bottom.
-		const place = this.width < PHONE ? PHONE_PLACE : settings.get('ui.toolbar');
-		return place ? coveredBy(place, this.height) : coveredByDock(dock.height);
+		return coveredBy(frame.phone ? PHONE_PLACE : settings.get('ui.toolbar'), this.height);
 	}
 
 	/** How much of the right side of the view lies behind an open window. */
@@ -496,27 +497,37 @@ export class PageController {
 		return left < 240 ? this.width : left;
 	}
 
+	/** Whether a pen came down a moment ago, so that a touch is more likely the hand that holds it. */
+	get justWrote(): boolean {
+		return performance.now() - this.penSeenAt < 1200;
+	}
+
 	/** Whether an on-screen keyboard has taken so much room that the tools step aside. */
 	get typesOnScreen(): boolean {
-		return !!this.editing && this.height < 480 && settings.touchOnly;
+		return !!this.editing && frame.height < 480 && settings.touchOnly;
 	}
 
 	goHome(): void {
+		this.setCamera(this.start);
+	}
+
+	/** The view of a page that was just opened. */
+	private get start(): Camera {
 		const { top } = this.covered;
 		if (this.paper) {
 			const z = zoomToFit(this.paper, this.width);
-			return this.setCamera({ x: startOf(this.paper, this.clear, z), y: TOP - top / z, z });
+			return { x: startOf(this.paper, this.clear, z), y: TOP - top / z, z };
 		}
-		if (this.width >= NARROW) return this.setCamera({ ...HOME, y: -top });
+		if (this.width >= NARROW) return { ...HOME, y: -top - 20 };
 		let right = 1;
 		for (const [id, object] of this.scene.all()) {
 			if (isSheet(object) || object.t === 'text') {
 				right = Math.max(right, object.x + this.scene.bounds(id)!.w);
 			}
 		}
-		const margin = this.width < PHONE ? 20 : 48;
+		const margin = frame.phone ? 20 : 48;
 		const z = Math.max(0.5, Math.min(1, (this.width - margin - 16) / right));
-		this.setCamera({ x: -margin / z, y: -Math.max(64, top) / z, z });
+		return { x: -margin / z, y: -top / z, z };
 	}
 
 	/** An object that a search or a citation led to, outlined for a moment. */
@@ -1998,10 +2009,10 @@ export class PageController {
 		// The first line's middle sits where the click was.
 		this.page.undo.stopCapturing();
 		// On a phone, lines end at the edge of the screen, and on paper before the edge of the sheet.
-		const screen = this.width < PHONE ? this.camera.x + (this.width - 16) / this.camera.z - at.x : Infinity;
+		const screen = frame.phone ? this.camera.x + (this.width - 16) / this.camera.z - at.x : Infinity;
 		const sheet = this.paper ? LEFT + this.paper.w - 24 - at.x : Infinity;
 		const room = Math.min(sheet, Math.max(160, screen));
-		const w = room < LINE_WIDTH || this.width < PHONE ? Math.round(Math.max(60, Math.min(LINE_WIDTH, room))) : null;
+		const w = room < LINE_WIDTH || frame.phone ? Math.round(Math.max(60, Math.min(LINE_WIDTH, room))) : null;
 		const id = this.page.addText(at.x, at.y - 12, w);
 		this.draw();
 		this.startEditing(id);

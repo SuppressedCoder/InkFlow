@@ -13,11 +13,11 @@
 	import Table from '@lucide/svelte/icons/table';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { untrack, type ComponentProps } from 'svelte';
+	import { onMount, untrack, type ComponentProps } from 'svelte';
 	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { claudeApp } from '#lib/claude/app.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
-	import { call, web, type Quiz } from '#lib/ipc.ts';
+	import { call, web, type Page, type Quiz } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { ACCEPT, importFiles } from '#lib/import-files.ts';
 	import Rail from '#lib/rail/Rail.svelte';
@@ -27,8 +27,9 @@
 	import type { Scope } from '#lib/study/session.svelte.ts';
 	import { trackTime } from '#lib/study/time.ts';
 	import Finder, { type Command } from '#lib/ui/Finder.svelte';
-	import { roomForWindow, WINDOW_EDGE } from '#lib/ui/bar-place.ts';
-	import { dock } from '#lib/ui/dock.svelte.ts';
+	import { roomForDrawer } from '#lib/ui/bar-place.ts';
+	import Drawer from '#lib/ui/Drawer.svelte';
+	import { frame, PHONE } from '#lib/ui/frame.svelte.ts';
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
 	import { copySelection, pasteClip } from '#lib/ui/clipboard.ts';
@@ -44,7 +45,7 @@
 	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
-	import StudyBar from '#lib/ui/StudyBar.svelte';
+	import StudyTabs from '#lib/ui/StudyTabs.svelte';
 	import Toasts from '#lib/ui/Toasts.svelte';
 	import Toolbar from '#lib/ui/Toolbar.svelte';
 	import TrashDialog from '#lib/ui/TrashDialog.svelte';
@@ -64,37 +65,73 @@
 	let windowHeight = $state(innerHeight);
 	/** Too narrow for the sidebar to sit beside the page, so it slides over it. */
 	const narrow = $derived(windowWidth < 760 || (settings.touchOnly && windowHeight < 480));
-	let drawer = $state(false);
-	const rail = $derived(narrow ? drawer : settings.get('ui.rail'));
+	let railOut = $state(false);
+	const rail = $derived(narrow ? railOut : settings.get('ui.rail'));
 	function showRail(show: boolean) {
-		if (narrow) drawer = show;
+		if (narrow) railOut = show;
 		else settings.set('ui.rail', show);
 	}
 	$effect(() => {
-		// Choosing a page, the study page, or a panel is what the drawer was opened for.
+		// Choosing a page, the study page, or a window is what the sidebar was brought in for.
 		void [library.pageId, library.dashboard, side];
-		drawer = false;
+		railOut = false;
 	});
 	$effect(() => makeRoomForKeyboard());
 
-	/** The room for the page, which the windows on the right lie over. */
+	// The page lies in a frame: the sidebar on its left, a row of tools above it, and tabs on its
+	// right edge. Nothing here changes while someone works on the page, so the page keeps its place.
+
+	/** The page, the row above it, and the tabs beside it. */
 	let desk = $state({ width: 0, height: 0 });
+	$effect.pre(() => {
+		frame.phone = desk.width > 0 && desk.width < PHONE;
+		frame.height = desk.height;
+	});
+	/** Whether a page is open, and not the study page. */
+	const open = $derived(!!library.page && !library.dashboard);
 	let bar = $state.raw<ComponentProps<typeof Toolbar>['stands']>(null);
-	/** Whether the toolbar lies along the top of the window, with the buttons there on it. */
-	const docked = $derived(!!library.page && !library.dashboard && !!bar && !bar.place && !controller?.typesOnScreen);
-	let studyWidth = $state(0);
-	// A toolbar that takes another row pushes the page down, and does not cover its title.
-	let rowsBefore = dock.height;
-	$effect(() => {
-		const grown = dock.height - rowsBefore;
-		rowsBefore = dock.height;
-		// The few pixels of larger buttons are not worth moving what someone is writing on.
-		if (Math.abs(grown) >= 40) untrack(() => docked && controller?.pushDown(grown));
+	/** The row is as tall with small buttons as with large ones, which come with the first stroke of a pen. */
+	const ROW = 52;
+	const strip = $derived(!open || frame.phone ? 0 : 46);
+	/** What is above the page. A toolbar that was dragged off leaves that room to the page. */
+	const above = $derived.by(() => {
+		if (!open) return 0;
+		const floats = bar ? bar.place : settings.get('ui.toolbar');
+		return !frame.phone && (floats || controller?.typesOnScreen) ? 0 : ROW;
 	});
-	const windowRoom = $derived(roomForWindow(bar ?? null, desk, settings.get('ui.claudeWidth')));
-	$effect(() => {
-		if (controller) controller.behind = side ? settings.get('ui.claudeWidth') + 2 * WINDOW_EDGE : 0;
+	let aboveBefore = 0;
+	$effect.pre(() => {
+		const moved = above - aboveBefore;
+		aboveBefore = above;
+		if (moved) untrack(() => controller?.topMoved(moved));
 	});
+
+	const drawerRoom = $derived(
+		roomForDrawer(bar ?? null, { width: desk.width - strip, height: desk.height }, settings.get('ui.claudeWidth'))
+	);
+	$effect(() => {
+		if (controller) controller.behind = side ? settings.get('ui.claudeWidth') : 0;
+	});
+	/** The windows that were opened. They are kept, so that nothing typed in one is lost in another. */
+	let opened = $state.raw<readonly Side[]>([]);
+	$effect.pre(() => {
+		if (side && !untrack(() => opened.includes(side!))) opened = [...opened, side];
+	});
+	const windows = {
+		claude: () => import('#lib/claude/Panel.svelte'),
+		cards: () => import('#lib/study/Panel.svelte'),
+		quizzes: () => import('#lib/study/QuizPanel.svelte'),
+		practice: () => import('#lib/practice/PracticePanel.svelte')
+	};
+	// Fetched once the app has started, so that the first one opens at once too. What can't be had
+	// now, such as while the app is being closed, is asked for again when it is opened.
+	onMount(() => {
+		const wait = setTimeout(() => {
+			for (const fetch of Object.values(windows)) fetch().catch(() => {});
+		}, 1500);
+		return () => clearTimeout(wait);
+	});
+	const closeSide = () => (side = null);
 	function pressSide(id: Side) {
 		// Marked text becomes a card even while the cards are open.
 		if (id === 'cards' && (side !== 'cards' || markedText())) newCard();
@@ -206,7 +243,7 @@
 	}
 	/** Keys pressed while the rail, a menu, or the toolbar's handle has the focus belong to it. */
 	const onCanvas = (target: EventTarget | null) =>
-		!(target as Element | null)?.closest?.('nav, .menu, .panel, .mover');
+		!(target as Element | null)?.closest?.('nav, .menu, .drawer, .mover');
 
 	/** The page that copying, cutting, and pasting are about, if it is what is in front. */
 	const clipboardPage = (e: ClipboardEvent) =>
@@ -238,6 +275,35 @@
 	}
 	const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
 </script>
+
+{#snippet showRailButton()}
+	<button
+		class="icon show-rail"
+		title="Show the sidebar (Ctrl+\)"
+		aria-label="Show the sidebar"
+		onclick={() => showRail(true)}><PanelLeft size={18} /></button
+	>
+{/snippet}
+
+{#snippet sideWindow(id: Side, page: Page)}
+	{#if id === 'claude'}
+		{#await windows.claude() then { default: Panel }}
+			<Panel {page} {controller} open={side === id} onclose={closeSide} />
+		{/await}
+	{:else if id === 'quizzes'}
+		{#await windows.quizzes() then { default: QuizPanel }}
+			<QuizPanel {page} {controller} onclose={closeSide} onquiz={(q) => (quiz = q)} />
+		{/await}
+	{:else if id === 'practice'}
+		{#await windows.practice() then { default: PracticePanel }}
+			<PracticePanel {page} {controller} onclose={closeSide} />
+		{/await}
+	{:else}
+		{#await windows.cards() then { default: Panel }}
+			<Panel {page} {controller} bind:seed onclose={closeSide} onstudy={(page_id) => (studying = { page_id })} />
+		{/await}
+	{/if}
+{/snippet}
 
 <svelte:window
 	bind:innerWidth={windowWidth}
@@ -321,10 +387,10 @@
 			</Rail>
 		{/if}
 		<div
-			class="desk"
+			class={['desk', { framed: open }]}
 			bind:clientWidth={desk.width}
 			bind:clientHeight={desk.height}
-			style="--window-top:{windowRoom.top}px;--window-bottom:{windowRoom.bottom}px;--dock-row:{settings.largeButtons ? 56 : 48}px"
+			style="--above:{above}px;--row:{ROW}px;--strip:{strip}px"
 		>
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<main
@@ -371,55 +437,34 @@
 						</div>
 					{/if}
 				{/key}
-				{#if library.page && !library.dashboard}
-					<Toolbar
-						{controller}
-						room={desk.width}
-						before={rail ? 0 : 48}
-						after={studyWidth}
-						oninsert={() => picker?.click()}
-						bind:stands={bar}
-					/>
-				{/if}
-				{#if !rail}
-					<button
-						class={['icon show-rail', { docked }]}
-						title="Show the sidebar (Ctrl+\)"
-						aria-label="Show the sidebar"
-						onclick={() => showRail(true)}><PanelLeft size={18} /></button
-					>
-				{/if}
-				{#if library.page && !library.dashboard}
-					<StudyBar {side} {docked} bind:width={studyWidth} away={controller?.typesOnScreen} onpress={pressSide} />
-				{/if}
 				{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
 				{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 			</main>
-			{#if library.dashboard || !library.page}
-				<!-- The windows are about a page. -->
-			{:else if claude && side === 'claude'}
-				{#await import('#lib/claude/Panel.svelte') then { default: Panel }}
-					<Panel page={library.page} {controller} bind:side />
-				{/await}
-			{:else if claude && side === 'quizzes'}
-				{#await import('#lib/study/QuizPanel.svelte') then { default: QuizPanel }}
-					<QuizPanel page={library.page} {controller} bind:side onquiz={(q) => (quiz = q)} />
-				{/await}
-			{:else if claude && side === 'practice'}
-				{#await import('#lib/practice/PracticePanel.svelte') then { default: PracticePanel }}
-					<PracticePanel page={library.page} {controller} bind:side />
-				{/await}
-			{:else if side === 'cards'}
-				{#await import('#lib/study/Panel.svelte') then { default: Panel }}
-					<Panel
-						page={library.page}
-						{controller}
-						bind:side
-						bind:seed
-						onstudy={(page_id) => (studying = { page_id })}
-					/>
-				{/await}
+			{#if open && library.page}
+				<Toolbar
+					{controller}
+					room={desk.width}
+					row={ROW}
+					{strip}
+					railButton={rail || frame.phone ? undefined : showRailButton}
+					oninsert={() => picker?.click()}
+					bind:stands={bar}
+				/>
+				<StudyTabs
+					{side}
+					away={controller?.typesOnScreen}
+					rests={() => controller?.justWrote ?? false}
+					onpress={pressSide}
+				/>
+				<Drawer {side} room={drawerRoom} onclose={closeSide}>
+					{#each opened as id (id)}
+						{#if claude || id === 'cards'}
+							<div class="window" hidden={id !== side}>{@render sideWindow(id, library.page)}</div>
+						{/if}
+					{/each}
+				</Drawer>
 			{/if}
+			{#if !rail && (!open || frame.phone)}{@render showRailButton()}{/if}
 		</div>
 	</div>
 	{#if controller}
@@ -520,12 +565,39 @@
 		position: relative;
 		/* What lies over the page stays under the sidebar where that slides in. */
 		isolation: isolate;
+		display: grid;
 		flex: 1;
+		grid-template: var(--above) minmax(0, 1fr) / minmax(0, 1fr) auto;
 		min-width: 0;
 	}
 	main {
 		position: relative;
-		height: 100%;
+		grid-area: 2 / 1;
+		background: var(--paper);
+	}
+	/* The edge of the page, in front of the pens that stand behind it. */
+	.framed {
+		background: var(--rail);
+	}
+	.framed::after {
+		content: '';
+		position: absolute;
+		z-index: 17;
+		top: calc(var(--above) - 1px);
+		left: 0;
+		width: calc(100% - var(--strip));
+		height: 1px;
+		background: var(--line);
+		pointer-events: none;
+	}
+	.window {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-height: 0;
+	}
+	.window[hidden] {
+		display: none;
 	}
 	.new {
 		display: flex;
@@ -589,15 +661,11 @@
 		font-size: 13px;
 		font-weight: 550;
 	}
-	.show-rail {
+	.desk > .show-rail {
 		position: absolute;
 		z-index: 16;
-		top: 10px;
+		top: 6px;
 		left: 10px;
-	}
-	.show-rail.docked {
-		top: calc(var(--dock-row) / 2);
-		transform: translateY(-50%);
 	}
 	:global(:where([data-large])) {
 		.icon {
@@ -610,7 +678,7 @@
 		}
 	}
 	@container (max-width: 560px) {
-		.show-rail {
+		.desk > .show-rail {
 			top: 4px;
 			left: 4px;
 			width: 44px;

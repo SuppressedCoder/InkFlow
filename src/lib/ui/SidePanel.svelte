@@ -7,109 +7,37 @@
 		quizzes: 'Quizzes',
 		practice: 'Practice'
 	};
-
-	/** Whether a window is open already, so that changing to another one doesn't move. */
-	const shown = { now: false };
 </script>
 
 <script lang="ts">
 	import X from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
-	import { settings } from '#lib/settings.svelte.ts';
-	import { dropIn, dropOut } from './motion.ts';
 
+	/** One of the windows in the drawer: its name, its buttons, and what is in it. */
 	let {
-		side = $bindable(),
+		name,
+		onclose,
 		actions,
 		children
-	}: { side: Side | null; actions?: Snippet; children: Snippet } = $props();
-
-	// The name stays while the window leaves.
-	// svelte-ignore state_referenced_locally
-	const title = SIDE_NAMES[side!];
-
-	let resizing: { x: number; w: number } | null = null;
-	// svelte-ignore state_referenced_locally
-	let width = $state(settings.get('ui.claudeWidth'));
+	}: { name: Side; onclose: () => void; actions?: Snippet; children: Snippet } = $props();
 </script>
 
-<aside
-	class="panel"
-	aria-label={title}
-	style="width:{width}px"
-	in:dropIn|global={{ skip: shown.now }}
-	onintrostart={() => (shown.now = true)}
-	out:dropOut|global={{ skip: side !== null }}
-	onoutrostart={() => (shown.now = side !== null)}
->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div
-		class="edge"
-		onpointerdown={(e) => {
-			resizing = { x: e.clientX, w: width };
-			e.currentTarget.setPointerCapture(e.pointerId);
-		}}
-		onpointermove={(e) => {
-			if (resizing) width = Math.max(320, Math.min(720, resizing.w + resizing.x - e.clientX));
-		}}
-		onpointerup={() => {
-			resizing = null;
-			settings.set('ui.claudeWidth', width);
-		}}
-	></div>
-	<header>
-		<h2>{title}</h2>
-		{@render actions?.()}
-		<button class="icon" title="Close" aria-label="Close {title}" onclick={() => (side = null)}>
-			<X size={18} />
-		</button>
-	</header>
-	{@render children()}
-</aside>
+<header>
+	<h2>{SIDE_NAMES[name]}</h2>
+	{@render actions?.()}
+	<button class="icon" title="Close" aria-label="Close {SIDE_NAMES[name]}" onclick={onclose}>
+		<X size={18} />
+	</button>
+</header>
+{@render children()}
 
 <style>
-	/* Over the page and not beside it, so that nothing on the page moves when this opens. */
-	.panel {
-		position: absolute;
-		z-index: 15;
-		top: var(--window-top, 64px);
-		right: 12px;
-		display: flex;
-		flex-direction: column;
-		max-width: calc(100% - 24px);
-		/* As tall as what is in it, until it runs out of room. */
-		max-height: calc(100% - var(--window-top, 64px) - var(--window-bottom, 12px));
-		border-radius: 14px;
-		background: var(--raised);
-		box-shadow: var(--shadow);
-		transform-origin: 100% 0;
-	}
-	/* On a phone it fills the page below the buttons along the top. */
-	@container (max-width: 560px) {
-		.panel {
-			inset: 52px 0 0;
-			width: auto !important;
-			max-width: none;
-			max-height: none;
-			border-radius: 16px 16px 0 0;
-		}
-		.edge {
-			display: none;
-		}
-	}
-	.edge {
-		position: absolute;
-		z-index: 2;
-		inset: 14px auto 14px -4px;
-		width: 8px;
-		cursor: ew-resize;
-		touch-action: none;
-	}
 	header {
 		display: flex;
+		flex: none;
 		align-items: center;
 		gap: 4px;
-		padding: 8px 8px 4px 16px;
+		padding: 10px 8px 6px 16px;
 	}
 	h2 {
 		flex: 1;
