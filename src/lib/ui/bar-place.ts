@@ -1,11 +1,9 @@
-/** Where the toolbar stands: how far along the free room it is, from 0 to 1 each way. */
+/** Where the toolbar stands once it was moved: how far along the free room it is, from 0 to 1 each way. */
 export interface BarPlace {
 	x: number;
 	y: number;
 }
 
-/** At the top, a hand that holds a pen doesn't cover what it reaches for. */
-export const HOME_PLACE: BarPlace = { x: 0.5, y: 0 };
 /** On a phone, thumbs reach the bottom. */
 export const PHONE_PLACE: BarPlace = { x: 0.5, y: 1 };
 
@@ -33,6 +31,9 @@ export function placeAt(
 	};
 }
 
+/** How much of a view the toolbar takes while it lies along the top, `dock` tall. */
+export const coveredByDock = (dock: number) => ({ top: dock + 12, bottom: 24 });
+
 /** How much of the top and bottom of a view the toolbar takes. In the middle it takes neither. */
 export function coveredBy(place: BarPlace, height: number): { top: number; bottom: number } {
 	const top = BAR_ROOM.top + place.y * (height - BAR_ROOM.top - BAR_ROOM.bottom - TALLEST);
@@ -49,13 +50,14 @@ export const WINDOW_EDGE = 12;
  * its place, so where the two would meet, the window takes the larger room above or below it.
  */
 export function roomForWindow(
-	bar: { place: BarPlace; width: number; height: number } | null,
+	bar: { place: BarPlace | null; width: number; height: number } | null,
 	view: { width: number; height: number },
 	width: number
 ): { top: number; bottom: number } {
 	const all = { top: BAR_ROOM.top, bottom: WINDOW_EDGE };
 	if (!bar) return all;
 	const { place } = bar;
+	if (!place) return { ...all, top: bar.height + 10 };
 	const right = BAR_ROOM.side + place.x * (view.width - 2 * BAR_ROOM.side - bar.width) + bar.width;
 	if (right + WINDOW_EDGE <= view.width - WINDOW_EDGE - width) return all;
 	const top = BAR_ROOM.top + place.y * (view.height - BAR_ROOM.top - BAR_ROOM.bottom - bar.height);

@@ -10,8 +10,17 @@
 	let {
 		side,
 		away = false,
+		docked = false,
+		width = $bindable(0),
 		onpress
-	}: { side: Side | null; away?: boolean; onpress: (side: Side) => void } = $props();
+	}: {
+		side: Side | null;
+		away?: boolean;
+		/** Whether it lies on the toolbar, in the row along the top of the window. */
+		docked?: boolean;
+		width?: number;
+		onpress: (side: Side) => void;
+	} = $props();
 
 	const buttons = $derived(
 		[
@@ -23,7 +32,7 @@
 	);
 </script>
 
-<div class={['sides', { away }]} role="toolbar" aria-label="Study this page">
+<div bind:clientWidth={width} class={['sides', { away, docked }]} role="toolbar" aria-label="Study this page">
 	{#each buttons as { id, icon: Icon, title } (id)}
 		<button
 			{title}
@@ -72,6 +81,12 @@
 		button {
 			height: 44px;
 		}
+	}
+	.docked {
+		top: calc(var(--dock-row) / 2);
+		background: none;
+		box-shadow: none;
+		transform: translateY(-50%);
 	}
 	/* Along the top of a phone: pictures only, so every button fits a finger. */
 	@container (max-width: 560px) {

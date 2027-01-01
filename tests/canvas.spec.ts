@@ -169,6 +169,31 @@ test('a pen shows a small dot where a mouse shows a crosshair', async ({ app }) 
 	await expect.poll(cursor).toBe('crosshair');
 });
 
+test('pencil has the grain of paper in it, and looks the same after a reload', async ({ app }) => {
+	const { page } = app;
+	// Seeing its first pen makes the toolbar taller, which would move the page between the two looks.
+	await app.pen([[700, 300], [705, 300]]);
+	await app.saved();
+	await app.open();
+	await page.keyboard.press('n');
+	await app.pen(line(300, 400, 300, 40));
+	/** How many different strengths of color there are in the ink. */
+	const look = () =>
+		page.evaluate(() => {
+			const canvas = document.querySelector<HTMLCanvasElement>('.page > canvas')!;
+			const box = canvas.getBoundingClientRect();
+			const { data } = canvas.getContext('2d')!.getImageData(290 - box.x, 390 - box.y, 320, 60);
+			return [...data.filter((_, i) => i % 4 === 3)].join();
+		});
+	await expect.poll(() => app.inkIn(290, 390, 320, 60)).toBeGreaterThan(200);
+	const before = await look();
+	expect(new Set(before.split(',')).size).toBeGreaterThan(40);
+	await app.saved();
+	await app.open();
+	// Compared outside expect, which would print every pixel.
+	await expect.poll(async () => (await look()) === before).toBe(true);
+});
+
 test('a pen erases without a mark at its tip, and a mouse still shows the ring', async ({ app }) => {
 	const { page } = app;
 	const ring = page.locator('.eraser');

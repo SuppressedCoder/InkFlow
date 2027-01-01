@@ -23,7 +23,7 @@ interface Values {
 	/** Ids of notebooks and section groups folded shut in the rail. */
 	'ui.folded': string[];
 	'ui.claudeWidth': number;
-	/** Where the toolbar was moved to, or `null` for its usual place. */
+	/** Where the toolbar was moved to, or `null` while it lies along the top of the window. */
 	'ui.toolbar': BarPlace | null;
 	/** What sizes on the page are shown in. */
 	'ui.unit': Unit;
