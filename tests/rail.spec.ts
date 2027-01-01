@@ -152,12 +152,16 @@ test('a section that is pressed stays in place, and shows its pages and the one 
 	await press('Week 24, day 3');
 	await expect(page.getByLabel('Page title')).toHaveValue('Week 24, day 3');
 
-	// The pages that fold away are in sight, above the section that is pressed.
+	// The pages of the section that was open are in sight, above the one that is pressed. They fold
+	// away once the sidebar is no longer pointed at.
 	await row(app, 'Week 26').scrollIntoViewIfNeeded();
 	const before = await top('Week 26');
 	await press('Week 26');
-	await expect(row(app, 'Week 24, day 3')).toHaveCount(0);
 	await expect(row(app, 'Week 26, day 4')).toBeInViewport();
+	expect(Math.abs((await top('Week 26')) - before)).toBeLessThan(1.5);
+	await expect(row(app, 'Week 24, day 3')).toBeVisible();
+	await page.mouse.move(800, 400);
+	await expect(row(app, 'Week 24, day 3')).toHaveCount(0);
 	expect(Math.abs((await top('Week 26')) - before)).toBeLessThan(1.5);
 
 	// At the lower edge of the list, a section makes room for its pages.
@@ -166,6 +170,22 @@ test('a section that is pressed stays in place, and shows its pages and the one 
 	await expect.poll(async () => (await top('Week 39, day 4')) + 32).toBeLessThanOrEqual(list.y + list.height);
 	await press('Week 24');
 	await expect(page.getByLabel('Page title')).toHaveValue('Week 24, day 3');
+});
+
+test('a double press on a section renames that one, even below the section that was open', async ({ app }) => {
+	const { page } = app;
+	for (const title of ['One', 'Two']) await newPage(app, title);
+	await page.getByRole('button', { name: 'New notebook' }).click();
+	await nameIt(app, 'Second');
+	const [notes, below] = [row(app, 'Notes'), page.locator('.section')];
+	await expect(below).toHaveCount(2);
+	await below.first().locator('.main').click();
+	await expect(row(app, 'Two')).toBeVisible();
+	const { x, y, width, height } = (await below.last().boundingBox())!;
+	await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 50 });
+	await nameIt(app, 'Lab');
+	await expect(row(app, 'Lab')).toHaveAttribute('aria-expanded', 'true');
+	await expect(notes).toHaveCount(1);
 });
 
 test('a page that is found shows up in the sidebar, even in a notebook that is folded shut', async ({ app }) => {

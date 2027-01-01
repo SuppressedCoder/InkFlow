@@ -1,11 +1,17 @@
 import type { Notebook, Page, Section, SectionGroup, TableName } from '#lib/ipc.ts';
 
 /** One line of the rail. The tree is shown as a flat list so that dragging is simple. */
-export type Row =
-	| { table: 'notebook'; id: string; depth: number; item: Notebook }
-	| { table: 'section_group'; id: string; depth: number; item: SectionGroup }
-	| { table: 'section'; id: string; depth: number; item: Section }
-	| { table: 'page'; id: string; depth: number; item: Page };
+export type Row = (
+	| { table: 'notebook'; item: Notebook }
+	| { table: 'section_group'; item: SectionGroup }
+	| { table: 'section'; item: Section }
+	| { table: 'page'; item: Page }
+) & {
+	id: string;
+	depth: number;
+	/** The open section that ends with this row. */
+	ends?: Section;
+};
 
 /** The parts of the library that the rail reads. */
 export interface Tree {
@@ -15,14 +21,19 @@ export interface Tree {
 	pagesOf(section: string): { page: Page; depth: number }[];
 }
 
-export function buildRows(tree: Tree, openSection: string | null, folded: ReadonlySet<string>): Row[] {
+export function buildRows(
+	tree: Tree,
+	open: ReadonlySet<string | null>,
+	folded: ReadonlySet<string>
+): Row[] {
 	const rows: Row[] = [];
 	const addSection = (item: Section, depth: number) => {
 		rows.push({ table: 'section', id: item.id, depth, item });
-		if (item.id !== openSection) return;
+		if (!open.has(item.id)) return;
 		for (const { page, depth: inner } of tree.pagesOf(item.id)) {
 			rows.push({ table: 'page', id: page.id, depth: inner, item: page });
 		}
+		rows.at(-1)!.ends = item;
 	};
 	for (const notebook of tree.notebooks) {
 		rows.push({ table: 'notebook', id: notebook.id, depth: 0, item: notebook });
