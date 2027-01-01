@@ -105,7 +105,7 @@
 	}
 	function show(short: string) {
 		const id = find(short);
-		if (id) controller?.reveal(id, true);
+		if (id) controller?.reveal(id, { mark: true });
 	}
 
 	function addDiagram(svg: string) {
