@@ -87,7 +87,7 @@
 		translate: none;
 		pointer-events: auto;
 		transition-duration: 240ms;
-		transition-timing-function: var(--ease-in-place);
+		transition-timing-function: var(--ease);
 	}
 	.edge {
 		position: absolute;

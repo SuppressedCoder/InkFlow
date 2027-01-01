@@ -1,14 +1,18 @@
+/*
+ * The page is warm paper in a cool frame. Everything around the page has the color of the frame,
+ * and what is open or in hand is as light as the page.
+ */
 :root {
 	color-scheme: light;
-	--paper: #faf8f5;
+	--paper: #fdfcfa;
+	--frame: #e9ecf3;
 	/* Around sheets of paper. */
-	--desk: #e8e4dd;
-	--rail: #f1eeea;
+	--desk: #dde1ea;
 	--raised: #ffffff;
 	--ink: #1c2230;
-	--ink-soft: #5b6272;
-	--ink-faint: #868c9a;
-	--line: #dedad3;
+	--ink-soft: #535a6b;
+	--ink-faint: #6b7283;
+	--line: #d3d8e4;
 	--hover: rgb(28 34 48 / 0.06);
 	--pressed: rgb(28 34 48 / 0.11);
 	--accent: #2459e0;
@@ -19,6 +23,8 @@
 	--grid: rgb(28 34 48 / 0.13);
 	--shadow: 0 1px 2px rgb(28 34 48 / 0.1), 0 6px 20px rgb(28 34 48 / 0.12);
 	--ease: cubic-bezier(0.2, 0, 0, 1);
+	/* For what leaves. */
+	--ease-away: cubic-bezier(0.4, 0, 1, 1);
 	--font: 'Inter Variable', system-ui, sans-serif;
 	--mono: ui-monospace, 'Cascadia Code', 'SF Mono', monospace;
 
@@ -39,13 +45,13 @@
 :root[data-theme='dark'] {
 	color-scheme: dark;
 	--paper: #14171e;
-	--desk: #0b0d11;
-	--rail: #1a1e27;
-	--raised: #232834;
+	--frame: #1d222d;
+	--desk: #0c0e13;
+	--raised: #262b38;
 	--ink: #eceae6;
 	--ink-soft: #a6abb8;
-	--ink-faint: #7a8091;
-	--line: #2f3542;
+	--ink-faint: #8c92a3;
+	--line: #2f3544;
 	--hover: rgb(236 234 230 / 0.07);
 	--pressed: rgb(236 234 230 / 0.13);
 	--accent: #7ea2ff;
@@ -176,8 +182,8 @@ dialog {
 	scale: 0.98;
 	pointer-events: none;
 	transition:
-		opacity 140ms ease-in,
-		scale 140ms ease-in,
+		opacity 140ms var(--ease-away),
+		scale 140ms var(--ease-away),
 		display 140ms allow-discrete,
 		overlay 140ms allow-discrete;
 }

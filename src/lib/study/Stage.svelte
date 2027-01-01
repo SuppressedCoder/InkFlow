@@ -88,7 +88,7 @@
 		display: flex;
 		flex-direction: column;
 		outline: none;
-		background: var(--rail);
+		background: var(--frame);
 	}
 	:global(:where([data-large])) {
 		.stage :global(.icon) {

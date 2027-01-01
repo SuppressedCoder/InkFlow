@@ -2,6 +2,7 @@
 	import PanelLeft from '@lucide/svelte/icons/panel-left-open';
 	import Cards from '@lucide/svelte/icons/gallery-vertical-end';
 	import FilePlus from '@lucide/svelte/icons/file-plus-2';
+	import GraduationCap from '@lucide/svelte/icons/graduation-cap';
 	import MessageCircle from '@lucide/svelte/icons/message-circle-question-mark';
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import NotebookPen from '@lucide/svelte/icons/notebook-pen';
@@ -63,8 +64,8 @@
 	let quiz = $state.raw<Quiz | null>(null);
 	let windowWidth = $state(innerWidth);
 	let windowHeight = $state(innerHeight);
-	/** Too narrow for the sidebar to sit beside the page, so it slides over it. */
-	const narrow = $derived(windowWidth < 760 || (settings.touchOnly && windowHeight < 480));
+	/** Too narrow for the sidebar to sit beside the page and leave it more than a phone has. */
+	const narrow = $derived(windowWidth < PHONE + 264 || (settings.touchOnly && windowHeight < 480));
 	let railOut = $state(false);
 	const rail = $derived(narrow ? railOut : settings.get('ui.rail'));
 	function showRail(show: boolean) {
@@ -171,7 +172,7 @@
 		...(claude
 			? [{ label: 'Ask Claude', icon: MessageCircle, keys: 'Ctrl+J', run: () => (side = 'claude') }]
 			: []),
-		{ label: 'Study', icon: Cards, run: () => (library.dashboard = true) },
+		{ label: 'Study', icon: GraduationCap, run: () => (library.dashboard = true) },
 		{ label: 'Flashcards for this page', icon: Cards, keys: 'Ctrl+Shift+K', run: newCard },
 		...(claude && library.page
 			? [{ label: 'Make practice questions', icon: ListChecks, run: () => (side = 'practice') }]
@@ -327,14 +328,15 @@
 			{/if}
 			<Rail onhide={() => showRail(false)} onnewpage={(section, parent) => attempt(newPage(section, parent))}>
 				{#snippet top()}
-					<button class="new" onclick={() => attempt(newPage())} disabled={!library.sectionId}>
-						<FilePlus size={16} /> New page
+					<button class="search" title="Search (Ctrl+F)" onclick={() => (dialog = 'finder')}>
+						<Search size={16} /> Search
 					</button>
 					<button
 						class="icon"
-						title="Search (Ctrl+F)"
-						aria-label="Search"
-						onclick={() => (dialog = 'finder')}><Search size={17} /></button
+						title="New page (Ctrl+N)"
+						aria-label="New page"
+						disabled={!library.sectionId}
+						onclick={() => attempt(newPage())}><FilePlus size={18} /></button
 					>
 				{/snippet}
 				{#snippet study()}
@@ -343,7 +345,7 @@
 						title="What to study today"
 						onclick={() => (library.dashboard = true)}
 					>
-						<Cards size={16} /> Study
+						<GraduationCap size={18} /> Study
 						{#if cards.due > 0}<span aria-label="{cards.due} due">{cards.due}</span>{/if}
 					</button>
 				{/snippet}
@@ -577,7 +579,7 @@
 	}
 	/* The edge of the page, in front of the pens that stand behind it. */
 	.framed {
-		background: var(--rail);
+		background: var(--frame);
 	}
 	.framed::after {
 		content: '';
@@ -599,45 +601,54 @@
 	.window[hidden] {
 		display: none;
 	}
-	.new {
+	.search {
 		display: flex;
 		flex: 1;
 		align-items: center;
 		gap: 8px;
+		min-width: 0;
 		height: 32px;
-		padding: 0 10px;
-		border-radius: 8px;
-		font-weight: 550;
+		margin-right: 4px;
+		padding: 0 11px;
+		border-radius: 9px;
+		background: var(--hover);
+		color: var(--ink-soft);
+	}
+	.search:hover {
+		background: var(--pressed);
+		color: var(--ink);
 	}
 	.study {
 		display: flex;
+		flex: none;
 		align-items: center;
-		gap: 8px;
-		width: calc(100% - 16px);
+		gap: 10px;
 		height: 32px;
-		margin: 0 8px 4px;
-		padding: 0 10px;
-		border-radius: 8px;
-		font-weight: 550;
+		margin-left: 8px;
+		padding: 0 14px 0 11px;
+		border-radius: 9px 0 0 9px;
+		font-weight: 500;
 	}
 	.study:hover {
 		background: var(--hover);
 	}
+	/* One piece with the page beside it, like the row of an open page. */
 	.study.current {
-		background: var(--accent-soft);
-		color: var(--accent);
+		background: var(--paper);
+		font-weight: 600;
 	}
 	.study span {
+		min-width: 22px;
 		margin-left: auto;
-		color: var(--ink-soft);
-		font-size: 13px;
+		padding: 0 7px;
+		border-radius: 11px;
+		background: var(--accent-soft);
+		color: var(--accent);
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 20px;
+		text-align: center;
 		font-variant-numeric: tabular-nums;
-	}
-	.new:hover:not(:disabled) {
-		background: var(--hover);
-	}
-	.new:disabled {
-		opacity: 0.4;
 	}
 	.icon {
 		display: grid;
@@ -647,9 +658,12 @@
 		border-radius: 8px;
 		color: var(--ink-soft);
 	}
-	.icon:hover {
+	.icon:hover:not(:disabled) {
 		background: var(--hover);
 		color: var(--ink);
+	}
+	.icon:disabled {
+		opacity: 0.4;
 	}
 	.update {
 		height: 28px;
@@ -672,9 +686,11 @@
 			width: 44px;
 			height: 44px;
 		}
-		.new,
+		.search {
+			height: 38px;
+		}
 		.study {
-			height: 44px;
+			height: 42px;
 		}
 	}
 	@container (max-width: 560px) {
@@ -694,9 +710,15 @@
 		color: var(--ink-soft);
 	}
 	.empty .new {
-		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		height: 40px;
+		padding: 0 16px 0 13px;
+		border-radius: 10px;
 		background: var(--accent);
 		color: var(--on-accent);
+		font-weight: 550;
 	}
 	.problem {
 		position: absolute;

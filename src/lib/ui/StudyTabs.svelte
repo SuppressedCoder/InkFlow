@@ -65,7 +65,7 @@
 		width: var(--strip);
 		padding-top: 18px;
 		border-left: 1px solid var(--line);
-		background: var(--rail);
+		background: var(--frame);
 	}
 	button {
 		display: flex;
@@ -76,14 +76,14 @@
 		border: 1px solid var(--line);
 		border-left: 0;
 		border-radius: 0 12px 12px 0;
-		background: color-mix(in srgb, var(--raised) 40%, var(--rail));
+		background: color-mix(in srgb, var(--raised) 40%, var(--frame));
 		color: var(--ink-soft);
 		font-size: 13px;
 		font-weight: 550;
 		writing-mode: vertical-rl;
 	}
 	button:hover {
-		background: color-mix(in srgb, var(--raised) 75%, var(--rail));
+		background: color-mix(in srgb, var(--raised) 75%, var(--frame));
 		color: var(--ink);
 	}
 	/* The open one is made of the same sheet as its window. */

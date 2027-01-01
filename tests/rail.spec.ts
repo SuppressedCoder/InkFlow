@@ -110,21 +110,31 @@ test('sections take a color, a group, and a new name', async ({ app }) => {
 	await expect(row(app, 'Biology')).toHaveCount(0);
 });
 
-test('once a pen is seen, every row has a button for its menu, and a pen renames a page with it', async ({ app }) => {
+test('a new page goes to the end of the open section', async ({ app }) => {
+	await newPage(app, 'One');
+	await app.page.getByRole('button', { name: 'New page in Notes' }).click();
+	await expect(app.page.getByLabel('Page title')).toBeFocused();
+	await app.page.keyboard.type('Two');
+	await app.page.keyboard.press('Enter');
+	await expect.poll(() => names(app)).toEqual(['My notebook', 'Notes', 'Untitled page', 'One', 'Two']);
+});
+
+test('once a pen is seen, the open page keeps the button for its menu, and a pen renames it with that', async ({ app }) => {
 	const { page } = app;
-	const options = page.getByLabel(/^Options for /);
-	await expect(options.first()).toBeHidden();
+	const options = page.getByLabel('Options for Untitled page');
+	await page.mouse.move(700, 400);
+	await expect(options).toHaveCSS('opacity', '0');
 	await app.pen([[700, 400], [760, 400]]);
-	await expect(options.first()).toBeVisible();
-	const { width, height } = (await options.last().boundingBox())!;
+	await expect(options).toHaveCSS('opacity', '1');
+	const { width, height } = (await options.boundingBox())!;
 	expect(Math.min(width, height)).toBeGreaterThanOrEqual(36);
 
-	const tap = async (at: import('@playwright/test').Locator) => {
+	const tap = async (at: Locator) => {
 		const { x, y, width, height } = (await at.boundingBox())!;
 		await app.pen([[x + width / 2, y + height / 2]]);
 	};
 	await page.waitForTimeout(300);
-	await tap(options.last());
+	await tap(options);
 	const rename = page.getByRole('menuitem', { name: 'Rename' });
 	await expect(rename).toBeVisible();
 	await page.waitForTimeout(200);
