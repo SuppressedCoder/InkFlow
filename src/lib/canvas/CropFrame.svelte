@@ -163,4 +163,7 @@
 		color: var(--on-accent);
 		font-weight: 550;
 	}
+	.bar .done:hover {
+		background: var(--accent-over);
+	}
 </style>

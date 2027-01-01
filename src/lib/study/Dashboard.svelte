@@ -356,6 +356,9 @@
 		font-size: 15px;
 		font-weight: 600;
 	}
+	.go:hover {
+		background: var(--accent-over);
+	}
 	.go:active {
 		scale: 0.98;
 	}

@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -145,6 +145,29 @@ interface Options {
 	claudeUrl: string;
 	/** The server to sync with. Sync is left out of the app without it. */
 	syncUrl?: string;
+}
+
+/** The contrast between a button and its words while the pen is over it. Good text has 4.5 or more. */
+export async function contrast(button: Locator): Promise<number> {
+	await button.hover();
+	return button.evaluate((e) => {
+		const canvas = new OffscreenCanvas(1, 1).getContext('2d')!;
+		const layers = [getComputedStyle(e).color];
+		for (let n: Element | null = e; n; n = n.parentElement) layers.push(getComputedStyle(n).backgroundColor);
+		const light = (colors: string[]) => {
+			for (const color of colors.toReversed()) {
+				canvas.fillStyle = color;
+				canvas.fillRect(0, 0, 1, 1);
+			}
+			const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => {
+				const part = v / 255;
+				return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+			});
+			return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05;
+		};
+		const [words, under] = [light(layers), light(layers.slice(1))];
+		return Math.max(words, under) / Math.min(words, under);
+	});
 }
 
 /** Runs a program from this repository until it prints its first line, which it gives back. */

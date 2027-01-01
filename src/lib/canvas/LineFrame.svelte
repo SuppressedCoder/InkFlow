@@ -196,6 +196,9 @@
 		color: var(--on-accent);
 		font-weight: 550;
 	}
+	.done:hover {
+		background: var(--accent-over);
+	}
 	/* With little room, the hint goes above the buttons. */
 	@container (max-width: 900px) {
 		.bar {

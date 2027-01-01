@@ -1,4 +1,4 @@
-import { expect, test } from './app.ts';
+import { contrast, expect, test } from './app.ts';
 
 test('marked words become a card that can be studied', async ({ app }) => {
 	const { page } = app;
@@ -17,6 +17,7 @@ test('marked words become a card that can be studied', async ({ app }) => {
 	await expect(panel.locator('.katex')).toHaveCount(1);
 	await expect(panel.getByRole('button', { name: 'note' })).toHaveCount(1);
 
+	expect(await contrast(panel.getByRole('button', { name: 'Study 2 cards' }))).toBeGreaterThan(4.5);
 	await panel.getByRole('button', { name: 'Study 2 cards' }).click();
 	const study = page.getByRole('dialog', { name: 'Study flashcards' });
 	await expect(study).toContainText('Osmosis');

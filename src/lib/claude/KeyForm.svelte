@@ -94,6 +94,9 @@
 		color: var(--on-accent);
 		font-weight: 550;
 	}
+	.save:hover:not(:disabled) {
+		background: var(--accent-over);
+	}
 	.save:disabled {
 		opacity: 0.45;
 	}
