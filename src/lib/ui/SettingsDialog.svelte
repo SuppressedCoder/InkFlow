@@ -19,6 +19,7 @@
 	import { updates } from '#lib/updates.svelte.ts';
 	import WebSettings from '#lib/web/WebSettings.svelte';
 	import Dialog from './Dialog.svelte';
+	import { fadeOver } from './motion.ts';
 	import Papers from './Papers.svelte';
 	import PaperSizes from './PaperSizes.svelte';
 	import SyncSettings from './SyncSettings.svelte';
@@ -122,7 +123,7 @@
 						<button
 							role="radio"
 							aria-checked={settings.get('theme') === theme.id}
-							onclick={() => settings.set('theme', theme.id)}>{theme.name}</button
+							onclick={() => fadeOver(() => settings.set('theme', theme.id))}>{theme.name}</button
 						>
 					{/each}
 				</div>

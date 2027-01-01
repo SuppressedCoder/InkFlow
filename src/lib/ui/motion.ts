@@ -95,6 +95,27 @@ export function reorder(items: () => HTMLElement[]): () => void {
 	};
 }
 
+/** In pixels. What comes from further away than this fades in on the last part of its way. */
+const NEAR = 32;
+
+/** Shows where something that just took its place in the layout came from. */
+export function arrive(item: Element, from: DOMRect, to: DOMRect): void {
+	const [dx, dy] = [from.x - to.x, from.y - to.y];
+	const part = Math.min(1, NEAR / Math.hypot(dx, dy));
+	item.animate(
+		{ translate: [`${dx * part}px ${dy * part}px`, '0 0'], opacity: [part < 1 ? 0 : 1, 1] },
+		{ duration: timed(ENTER), easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+	);
+}
+
+/** Fades the window over to other colors. Nothing in it can be pressed for that moment. */
+export function fadeOver(change: () => void): void {
+	// Old versions of Safari can't.
+	if (prefersReducedMotion.current || !document.startViewTransition) return change();
+	// Changing it again at once ends the first fade early, which is fine.
+	document.startViewTransition(change).ready.catch(() => {});
+}
+
 const leaving = new WeakSet<HTMLDialogElement>();
 
 /**

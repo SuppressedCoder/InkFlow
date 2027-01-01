@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { flushSync, type Snippet } from 'svelte';
+	import { flushSync, untrack, type Snippet } from 'svelte';
 	import Dots from '@lucide/svelte/icons/ellipsis';
 	import Eraser from '@lucide/svelte/icons/eraser';
 	import Grip from '@lucide/svelte/icons/grip-vertical';
@@ -24,6 +24,7 @@
 	import { INK_COLORS, INK_WIDTHS, tools, USUAL_WIDTH, type ToolName } from '#lib/tools.svelte.ts';
 	import { PHONE_PLACE, placeAt, type BarPlace } from './bar-place.ts';
 	import { frame } from './frame.svelte.ts';
+	import { arrive } from './motion.ts';
 	import TablePicker from './TablePicker.svelte';
 
 	let {
@@ -97,6 +98,18 @@
 		const free = room - strip - least - (place ? 42 : 0);
 		if (free >= pens(large ? 38 : 30) + 3 * tool + 48) return 'all';
 		return free >= pens(30) + tool ? 'most' : 'least';
+	});
+
+	let pens = $state<HTMLElement>();
+	const docked = $derived(!small && !place);
+	/** Where the pens were while the toolbar was off its row. */
+	let from: DOMRect | undefined;
+	$effect.pre(() => {
+		if (docked) from = untrack(() => pens)?.getBoundingClientRect();
+	});
+	$effect(() => {
+		if (docked && from) arrive(bar!, from, pens!.getBoundingClientRect());
+		from = undefined;
 	});
 
 	let width = $state(0);
@@ -245,14 +258,14 @@
 		>
 			<Type size={20} />
 		</button>
-		<div class="pens">
+		<div class="pens" bind:this={pens}>
 			{#each tools.pens as pen, i (i)}
 				<button
 					class="pen"
 					title="{NAMES[pen.tool]} ({KEYS[pen.tool]}). Click again to change it."
 					aria-label="{NAMES[pen.tool]} {i + 1}"
 					aria-pressed={tools.current === 'ink' && tools.penIndex === i}
-					style="--ink-color:{shown(pen.color)}"
+					style="--ink-color:{shown(pen.color)};--nth:{i}"
 					onclick={(e) => pressPen(i, e.currentTarget)}
 				>
 					<svg viewBox="0 0 22 44" aria-hidden="true">
@@ -434,8 +447,8 @@
 		{#if zooming && controller}
 			<!-- It stays open, as these are often pressed more than once. -->
 			<div class="list" role="group" aria-label="Zoom">
-				<button onclick={() => controller.zoomTo(controller.camera.z * 1.25)}><ZoomIn size={19} /> Zoom in</button>
-				<button onclick={() => controller.zoomTo(controller.camera.z / 1.25)}><ZoomOut size={19} /> Zoom out</button>
+				<button onclick={() => controller.zoomBy(1.25)}><ZoomIn size={19} /> Zoom in</button>
+				<button onclick={() => controller.zoomBy(1 / 1.25)}><ZoomOut size={19} /> Zoom out</button>
 				<button onclick={() => controller.zoomTo(1)}><b aria-hidden="true">1:1</b> Actual size</button>
 				<button onclick={() => controller.fitAll()}><Maximize size={19} /> Show whole page</button>
 			</div>
@@ -763,6 +776,12 @@
 		min-width: 30px;
 		transform: translateY(15px);
 		transition: transform 150ms var(--ease);
+		animation: stand-up 240ms var(--ease) calc(var(--nth) * 20ms) backwards;
+	}
+	@keyframes stand-up {
+		from {
+			transform: translateY(100%);
+		}
 	}
 	.small .pen {
 		flex: none;

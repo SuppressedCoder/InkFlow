@@ -119,6 +119,33 @@ test('a new page goes to the end of the open section', async ({ app }) => {
 	await expect.poll(() => names(app)).toEqual(['My notebook', 'Notes', 'Untitled page', 'One', 'Two']);
 });
 
+test('the tools work on every page that is opened after another', async ({ app }) => {
+	const { page } = app;
+	await newPage(app, 'One');
+	for (const name of ['Untitled page', 'One', 'Untitled page']) {
+		await row(app, name).click();
+		await expect(page.getByLabel('Page title')).toHaveValue(name === 'One' ? 'One' : '');
+		const tables = await page.locator('.box table').count();
+		await page.getByRole('button', { name: 'Add a table' }).click();
+		await page.getByRole('button', { name: '2 by 2' }).click();
+		await expect(page.locator('.box table')).toHaveCount(tables + 1);
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Control+z');
+		await expect(page.locator('.box table')).toHaveCount(tables);
+	}
+});
+
+test('only the first look at a new page starts in its title', async ({ app }) => {
+	const title = app.page.getByLabel('Page title');
+	await newPage(app, 'One');
+	await row(app, 'Untitled page').click();
+	await expect(title).toHaveValue('');
+	await row(app, 'One').click();
+	await expect(title).toHaveValue('One');
+	await expect(title).not.toBeFocused();
+});
+
 test('once a pen is seen, the open page keeps the button for its menu, and a pen renames it with that', async ({ app }) => {
 	const { page } = app;
 	const options = page.getByLabel('Options for Untitled page');

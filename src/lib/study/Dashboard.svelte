@@ -1,14 +1,8 @@
-<script lang="ts">
-	import { call, type Quiz, type StudyStats } from '#lib/ipc.ts';
-	import { library } from '#lib/library.svelte.ts';
-	import { toasts } from '#lib/ui/toast.svelte.ts';
+<script lang="ts" module>
+	import { call, type Quiz } from '#lib/ipc.ts';
 	import { cards } from './cards.svelte.ts';
 	import { dayName, dayStart, streak } from './days.ts';
 	import { quizzes } from './quizzes.svelte.ts';
-	import type { Scope } from './session.svelte.ts';
-
-	let { onstudy, onquiz }: { onstudy: (scope: Scope) => void; onquiz: (quiz: Quiz) => void } =
-		$props();
 
 	const PAST_DAYS = 400;
 	const AHEAD_DAYS = 14;
@@ -17,25 +11,45 @@
 	const range = (from: number, to: number) =>
 		Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
-	let stats = $state.raw<StudyStats | null>(null);
-	let recent = $state.raw<Quiz[]>([]);
-	$effect(() => {
-		void cards.version;
-		void quizzes.version;
-		Promise.all([
+	/** Goes up when something on this page may have changed. */
+	const version = () => cards.version + quizzes.version;
+
+	/** Reads what this page shows. */
+	export async function read() {
+		const at = version();
+		const [stats, all] = await Promise.all([
 			call('study_stats', {
 				past: range(1 - PAST_DAYS, 1).map((d) => dayStart(d)),
 				ahead: range(0, AHEAD_DAYS).map((d) => dayStart(d)),
 				since_day: dayName(-6)
 			}),
 			call('quiz_list', {})
-		]).then(
-			([s, q]) => {
-				stats = s;
-				recent = q.slice(0, 6);
-			},
-			(e) => toasts.error(e)
-		);
+		]);
+		return { at, stats, recent: all.slice(0, 6) };
+	}
+</script>
+
+<script lang="ts">
+	import { library } from '#lib/library.svelte.ts';
+	import { toasts } from '#lib/ui/toast.svelte.ts';
+	import type { Scope } from './session.svelte.ts';
+
+	let {
+		first,
+		onstudy,
+		onquiz
+	}: {
+		/** What was read before this page was opened. */
+		first: Awaited<ReturnType<typeof read>>;
+		onstudy: (scope: Scope) => void;
+		onquiz: (quiz: Quiz) => void;
+	} = $props();
+
+	// svelte-ignore state_referenced_locally
+	let now = $state.raw(first);
+	const { stats, recent } = $derived(now);
+	$effect(() => {
+		if (version() !== now.at) read().then((fresh) => (now = fresh), (e) => toasts.error(e));
 	});
 
 	const dateOf = (offset: number) => new Date(dayStart(offset));

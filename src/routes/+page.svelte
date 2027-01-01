@@ -16,9 +16,9 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { onMount, untrack, type ComponentProps } from 'svelte';
-	import type { PageController } from '#lib/canvas/controller.svelte.ts';
 	import { claudeApp } from '#lib/claude/app.svelte.ts';
 	import PageView from '#lib/canvas/PageView.svelte';
+	import { front, STUDY } from '#lib/front.svelte.ts';
 	import { call, web, type Page, type Quiz } from '#lib/ipc.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { ACCEPT, importFiles } from '#lib/import-files.ts';
@@ -44,7 +44,7 @@
 	import { link } from '#lib/web/link.svelte.ts';
 	import { install } from '#lib/web/install.svelte.ts';
 	import { tab } from '#lib/web/tab.svelte.ts';
-	import { fadeIn, fadeOut } from '#lib/ui/motion.ts';
+	import { fadeIn, fadeOut, fadeOver } from '#lib/ui/motion.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
 	import StudyTabs from '#lib/ui/StudyTabs.svelte';
@@ -52,7 +52,6 @@
 	import Toolbar from '#lib/ui/Toolbar.svelte';
 	import TrashDialog from '#lib/ui/TrashDialog.svelte';
 
-	let controller = $state.raw<PageController | null>(null);
 	/** The page that was just made, so its title is ready to type. */
 	let fresh = $state<string | null>(null);
 	let problem = $state<string | null>(null);
@@ -80,6 +79,14 @@
 	});
 	$effect(() => makeRoomForKeyboard());
 
+	const picked = $derived(library.dashboard ? STUDY : library.pageId);
+	$effect(() => {
+		void front.show(picked);
+		// Only the first look at a new page starts in its title.
+		if (picked !== fresh) fresh = null;
+	});
+	const { page, controller } = $derived(front);
+
 	// The page lies in a frame: the sidebar on its left, a row of tools above it, and tabs on its
 	// right edge. Nothing here changes while someone works on the page, so the page keeps its place.
 
@@ -89,15 +96,13 @@
 		frame.phone = desk.width > 0 && desk.width < PHONE;
 		frame.height = desk.height;
 	});
-	/** Whether a page is open, and not the study page. */
-	const open = $derived(!!library.page && !library.dashboard);
 	let bar = $state.raw<ComponentProps<typeof Toolbar>['stands']>(null);
 	/** The row is as tall with small buttons as with large ones, which come with the first stroke of a pen. */
 	const ROW = 52;
-	const strip = $derived(!open || frame.phone ? 0 : 46);
+	const strip = $derived(!page || frame.phone ? 0 : 46);
 	/** What is above the page. A toolbar that was dragged off leaves that room to the page. */
 	const above = $derived.by(() => {
-		if (!open) return 0;
+		if (!page) return 0;
 		const floats = bar ? bar.place : settings.get('ui.toolbar');
 		return !frame.phone && (floats || controller?.typesOnScreen) ? 0 : ROW;
 	});
@@ -129,7 +134,8 @@
 	// now, such as while the app is being closed, is asked for again when it is opened.
 	onMount(() => {
 		const wait = setTimeout(() => {
-			for (const fetch of Object.values(windows)) fetch().catch(() => {});
+			const dashboard = () => import('#lib/study/Dashboard.svelte');
+			for (const fetch of [...Object.values(windows), dashboard]) fetch().catch(() => {});
 		}, 1500);
 		return () => clearTimeout(wait);
 	});
@@ -171,7 +177,7 @@
 		if (object) goal = { page, object };
 	}
 
-	const flipTheme = () => settings.set('theme', settings.dark ? 'light' : 'dark');
+	const flipTheme = () => fadeOver(() => settings.set('theme', settings.dark ? 'light' : 'dark'));
 	/** What can be done with a page. */
 	const aboutPage = $derived<Command[]>([
 		...(claude
@@ -191,7 +197,7 @@
 		{ label: 'New page', icon: FilePlus, keys: 'Ctrl+N', run: () => attempt(newPage()) },
 		{ label: 'New notebook', icon: BookPlus, run: () => attempt(library.addNotebook('New notebook', 'slate')) },
 		{ label: 'Study', icon: GraduationCap, run: () => (library.dashboard = true) },
-		...(open ? aboutPage : []),
+		...(page ? aboutPage : []),
 		{
 			label: rail ? 'Hide the sidebar' : 'Show the sidebar',
 			icon: PanelLeft,
@@ -208,6 +214,8 @@
 	]);
 
 	const ready = settings.load().then(() => library.load());
+	/** The window comes up in one piece, with the page in it. */
+	const started = ready.then(() => front.show(picked));
 	attempt(ready.then(() => cards.refresh()));
 	attempt(claudeApp.load());
 	attempt(ready.then(() => sync.start()));
@@ -234,7 +242,7 @@
 
 	/** Opens the flashcards panel, with a new card if some text is marked. */
 	function newCard() {
-		if (library.dashboard) return;
+		if (!page) return;
 		seed = markedText();
 		// Typing meant for the card must not replace the marked words while the panel loads.
 		if (seed) (document.activeElement as HTMLElement | null)?.blur();
@@ -248,7 +256,7 @@
 		if (mod && key === 'n') attempt(newPage());
 		else if (mod && e.shiftKey && key === 'k') newCard();
 		else if (mod && key === 'f') dialog = 'finder';
-		else if (mod && key === 'j' && claude && open) side = side === 'claude' ? null : 'claude';
+		else if (mod && key === 'j' && claude && page) side = side === 'claude' ? null : 'claude';
 		else if (mod && (key === 'k' || key === ',')) openSettings();
 		else if (mod && key === '\\') showRail(!rail);
 		else if (!(controller && onCanvas(e.target) && canvasKey(e, controller))) return;
@@ -333,7 +341,7 @@
 	ondrop={(e) => hasFiles(e) && e.preventDefault()}
 />
 
-{#await ready then}
+{#await started then}
 	<div class="app">
 		{#if rail}
 			{#if narrow}
@@ -402,7 +410,7 @@
 			</Rail>
 		{/if}
 		<div
-			class={['desk', { framed: open }]}
+			class={['desk', { framed: page }]}
 			bind:clientWidth={desk.width}
 			bind:clientHeight={desk.height}
 			style="--above:{above}px;--row:{ROW}px;--strip:{strip}px"
@@ -425,21 +433,29 @@
 					add([...(e.dataTransfer?.files ?? [])], e);
 				}}
 			>
-				{#key library.dashboard ? null : library.pageId}
-					{#if library.dashboard}
-						{#await import('#lib/study/Dashboard.svelte') then { default: Dashboard }}
-							<Dashboard onstudy={(scope) => (studying = scope)} onquiz={(q) => (quiz = q)} />
-						{/await}
-					{:else if library.page}
+				{#key front.view}
+					{#if front.view?.is === 'study'}
+						{const { Dashboard, first } = front.view}
+						<Dashboard {first} onstudy={(scope) => (studying = scope)} onquiz={(q) => (quiz = q)} />
+					{:else if front.view?.is === 'page' && page}
 						<PageView
-							page={library.page}
-							naming={library.pageId === fresh}
-							bind:opened={controller}
+							{page}
+							opened={front.view.controller}
+							naming={page.id === fresh}
 							onrename={(id, title) => attempt(library.patch('page', id, { title }))}
 							onresize={(id, paper_size) => attempt(library.patch('page', id, { paper_size }))}
 							onerror={(message) => (problem = message)}
 						/>
-					{:else}
+					{:else if front.view?.is === 'problem'}
+						<div class="empty" role="alert">
+							<p>
+								{front.view.page
+									? 'InkFlow couldn’t open this page. Nothing in it was changed.'
+									: 'InkFlow couldn’t open the study page.'}
+							</p>
+							<p>{front.view.problem}</p>
+						</div>
+					{:else if !picked}
 						<div class="empty">
 							{#if library.section}
 								<p>This section has no pages yet.</p>
@@ -455,7 +471,7 @@
 				{#if testing}<PenTest onclose={() => (testing = false)} />{/if}
 				{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 			</main>
-			{#if open && library.page}
+			{#if page}
 				<Toolbar
 					{controller}
 					room={desk.width}
@@ -474,12 +490,12 @@
 				<Drawer {side} room={drawerRoom} onclose={closeSide}>
 					{#each opened as id (id)}
 						{#if claude || id === 'cards'}
-							<div class="window" hidden={id !== side}>{@render sideWindow(id, library.page)}</div>
+							<div class="window" hidden={id !== side}>{@render sideWindow(id, page)}</div>
 						{/if}
 					{/each}
 				</Drawer>
 			{/if}
-			{#if !rail && (!open || frame.phone)}{@render showRailButton()}{/if}
+			{#if !rail && (!page || frame.phone)}{@render showRailButton()}{/if}
 		</div>
 	</div>
 	{#if controller}
@@ -532,7 +548,7 @@
 	{/if}
 	<Toasts
 		left={fullWindow ? 0 : windowWidth - desk.width}
-		bottom={open && !fullWindow && controller ? controller.covered.bottom : 24}
+		bottom={page && !fullWindow && controller ? controller.covered.bottom : 24}
 	/>
 	{#if link.code}<LinkCode code={link.code} />{/if}
 	{#if tab.elsewhere}<Elsewhere />{/if}

@@ -13,7 +13,7 @@ import { between, MIN_ZOOM, pan, toPage, toScreen, viewRect, zoomAt, zoomStop, t
 import { inkOnDark } from './color.ts';
 import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
-import { grow, union, type Point, type Rect } from './geometry.ts';
+import { grow, intersects, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import { plainText, type PageDoc, type PageObject } from './page-doc.ts';
 import { isSheet, Scene, type Placed } from './scene.ts';
@@ -191,7 +191,7 @@ export class PageController {
 		const observer = new ResizeObserver(() => this.resize());
 		observer.observe(root);
 		this.resize();
-		if (!this.viewed) this.goHome();
+		requestAnimationFrame(() => (this.onScreen = true));
 
 		const stop = new AbortController();
 		const on = <K extends keyof HTMLElementEventMap>(
@@ -222,7 +222,7 @@ export class PageController {
 			stop.abort();
 			observer.disconnect();
 			cancelAnimationFrame(this.frame);
-			cancelAnimationFrame(this.gliding);
+			this.stopGliding();
 			this.tiles.clear();
 		};
 	}
@@ -241,6 +241,7 @@ export class PageController {
 			if (canvas.width !== w) canvas.width = w;
 			if (canvas.height !== h) canvas.height = h;
 		}
+		if (!this.viewed && this.width > 0) this.setCameraSilently(this.start);
 		this.camera = this.keep(this.camera);
 		this.placedStale = true;
 		this.showCaret();
@@ -358,7 +359,7 @@ export class PageController {
 	// Moving around
 
 	setCamera(camera: Camera): void {
-		cancelAnimationFrame(this.gliding);
+		this.stopGliding();
 		this.show(this.keep(camera));
 	}
 
@@ -374,22 +375,42 @@ export class PageController {
 	}
 
 	private gliding = 0;
+	/** Where the page is on its way to by itself. */
+	private goal: Camera | null = null;
+	/** Whether anyone has seen the page yet. Until then there is nothing to move. */
+	private onScreen = false;
 
-	/** Moves the page there in a moment, unless someone moves it meanwhile. */
-	private glideTo(camera: Camera): void {
-		if (prefersReducedMotion.current) return this.setCamera(camera);
+	private stopGliding(): void {
 		cancelAnimationFrame(this.gliding);
+		this.goal = null;
+	}
+
+	/**
+	 * Moves the page there in a moment, unless someone moves it meanwhile. To a place that is out
+	 * of sight it goes at once, as what rushes by on the way would show nothing.
+	 */
+	private glideTo(camera: Camera): void {
 		const from = this.camera;
 		const to = this.keep(camera);
+		this.stopGliding();
+		const view = (c: Camera) => viewRect(c, this.width, this.height);
+		const still = prefersReducedMotion.current || !this.onScreen || !intersects(view(from), view(to));
+		this.goal = to;
 		const start = performance.now();
 		const step = (now: number) => {
-			const t = Math.max(0, Math.min(1, (now - start) / GLIDE_MS));
+			const t = still ? 1 : Math.max(0, Math.min(1, (now - start) / GLIDE_MS));
 			this.show(between(from, to, cubicOut(t)));
+			if (t < 1) this.gliding = requestAnimationFrame(step);
+			else {
+				this.goal = null;
+				// The zoom stays as it is now, so ink gets sharp right away.
+				this.zoomedAt = -Infinity;
+			}
 			// Now, and not on the next frame, or ink would trail behind text.
 			this.draw();
-			if (t < 1) this.gliding = requestAnimationFrame(step);
 		};
-		this.gliding = requestAnimationFrame(step);
+		if (still) step(start);
+		else this.gliding = requestAnimationFrame(step);
 	}
 
 	/** The box around everything on the page, worked out again after a change. */
@@ -407,14 +428,15 @@ export class PageController {
 		if (paper === this.paper) return;
 		this.paper = paper;
 		if (this.width === 0) return;
-		if (this.scene.size === 0) return this.goHome();
+		if (this.scene.size === 0) return this.setCamera(this.start);
 		if (!paper) return;
 		this.setCamera({ ...this.camera, z: Math.min(this.camera.z, zoomToFit(paper, this.width)) });
 	}
 
 	/** Brings paper back to the middle once the window that it was moved aside for is closed. */
 	settle(): void {
-		if (this.width > 0 && this.keep(this.camera).x !== this.camera.x) this.glideTo(this.camera);
+		const to = this.goal ?? this.camera;
+		if (this.width > 0 && this.keep(to).x !== to.x) this.glideTo(to);
 	}
 
 	/** Keeps what is in sight where it is while the top of the page moves down by this much, or up. */
@@ -439,29 +461,34 @@ export class PageController {
 	}
 
 	zoomTo(zoom: number): void {
-		this.setCamera(zoomAt(this.camera, { x: this.width / 2, y: this.height / 2 }, zoom));
+		const middle = { x: this.clear / 2, y: this.height / 2 };
+		this.glideTo(zoomAt(this.goal ?? this.camera, middle, zoom));
+	}
+
+	/** Makes everything this many times as large. Steps that follow each other quickly add up. */
+	zoomBy(factor: number): void {
+		this.zoomTo((this.goal ?? this.camera).z * factor);
 	}
 
 	/** One click with the Zoom tool, at a point of the screen that stays where it is. */
 	private zoomStep(at: Point, out: boolean): void {
-		this.setCamera(zoomAt(this.camera, at, zoomStop(this.camera.z, out)));
+		this.glideTo(zoomAt(this.camera, at, zoomStop(this.camera.z, out)));
 	}
 
-	/** Shows everything on the page at once. */
+	/** Shows everything on the page at once, as close to where it starts as that allows. */
 	fitAll(): void {
 		const all = this.scene.extent;
 		if (!all) return this.goHome();
 		// The title at the top left belongs to the page too.
-		const { paper } = this;
-		const start = paper ? { x: LEFT, y: TOP, w: paper.w, h: 1 } : { x: 0, y: 0, w: 1, h: 1 };
-		const { x, y, w, h } = union([all, start])!;
-		const { covered } = this;
-		const [left, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
-		const fit = Math.min((this.clear - 2 * left) / w, (this.height - top - bottom) / h);
+		const { paper, start, covered } = this;
+		const title = paper ? { x: LEFT, y: TOP, w: paper.w, h: 1 } : { x: 0, y: 0, w: 1, h: 1 };
+		const { x, y, w, h } = union([all, title])!;
+		const [side, top, bottom] = [40, covered.top + 4, covered.bottom + 26];
+		const fit = Math.min((this.clear - 2 * side) / w, (this.height - top - bottom) / h);
 		const z = Math.max(MIN_ZOOM, Math.min(1, fit));
-		this.setCamera({
-			x: x + w / 2 - this.clear / 2 / z,
-			y: y + h / 2 - (top + (this.height - top - bottom) / 2) / z,
+		this.glideTo({
+			x: Math.min(x - side / z, Math.max(x + w - (this.clear - side) / z, (start.x * start.z) / z)),
+			y: Math.min(y - top / z, Math.max(y + h - (this.height - bottom) / z, (start.y * start.z) / z)),
 			z
 		});
 	}
@@ -519,7 +546,7 @@ export class PageController {
 	}
 
 	goHome(): void {
-		this.setCamera(this.start);
+		this.glideTo(this.start);
 	}
 
 	/** The view of a page that was just opened. */
@@ -551,7 +578,7 @@ export class PageController {
 		if (mark) this.pointedAt = { id, box };
 		const z = Math.min(1, (this.clear - 80) / Math.max(1, box.w));
 		const tall = box.h * z > this.height - 120;
-		this.setCamera({
+		this.glideTo({
 			x: box.x + box.w / 2 - this.clear / 2 / z,
 			y: tall ? box.y - 40 / z : box.y + box.h / 2 - this.height / 2 / z,
 			z
@@ -604,7 +631,9 @@ export class PageController {
 
 	private down(e: PointerEvent): void {
 		if ((e.target as Element).closest('[data-ui]')) return;
-		cancelAnimationFrame(this.gliding);
+		// The next click with the Zoom tool goes on from where the last one is taking the page.
+		if (this.goal && this.effectiveTool === 'zoom') this.setCamera(this.goal);
+		this.stopGliding();
 		this.rect = this.canvases.root.getBoundingClientRect();
 		if (e.pointerType === 'pen') {
 			// Whatever a resting hand was doing ends when the pen comes down.
