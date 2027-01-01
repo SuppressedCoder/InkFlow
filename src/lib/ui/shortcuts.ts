@@ -21,15 +21,12 @@ function zoomKey(e: KeyboardEvent, controller: PageController): boolean {
 }
 
 /** Keys for the curve that is being placed. */
-function curveKey(e: KeyboardEvent, mod: boolean, controller: PageController): boolean {
+function curveKey(e: KeyboardEvent, controller: PageController): boolean {
 	if (e.key === 'Escape') controller.finishCurve();
 	// Enter still works the buttons below the curve.
 	else if (e.key === 'Enter' && !(e.target as Element).closest('button')) controller.finishCurve();
 	else if (e.key === 'Backspace' || e.key === 'Delete') controller.removeKnot();
-	else if (mod && e.key.toLowerCase() === 'z') {
-		if (controller.curve?.id) controller.dropCurve();
-		else controller.removeKnot();
-	} else return false;
+	else return false;
 	return true;
 }
 
@@ -41,9 +38,6 @@ function pathKey(e: KeyboardEvent, mod: boolean, controller: PageController): bo
 	// Enter still works the buttons below the path.
 	if (key === 'escape' || (key === 'enter' && !(e.target as Element).closest('button'))) {
 		controller.finishPath();
-	} else if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) pen.redo();
-	else if (mod && key === 'z') {
-		if (!pen.undo()) controller.dropPath();
 	} else if (mod) return false;
 	else if (key === 'backspace' || key === 'delete' || key === '-') controller.removeAnchor();
 	else if (key === 'c' && e.shiftKey) pen.toggleCorner();
@@ -79,7 +73,7 @@ export function canvasKey(e: KeyboardEvent, controller: PageController): boolean
 		else if (mod || ['Enter', 'Tab', ' '].includes(e.key)) return zoomKey(e, controller);
 		return true;
 	}
-	if (controller.curve && !typing(e.target) && curveKey(e, mod, controller)) return true;
+	if (controller.curve && !typing(e.target) && curveKey(e, controller)) return true;
 	if (controller.pen.path && !typing(e.target) && pathKey(e, mod, controller)) return true;
 	const field = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
 	if (mod && !field) {

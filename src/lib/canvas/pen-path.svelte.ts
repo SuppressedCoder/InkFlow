@@ -3,6 +3,7 @@ import {
 	toggleCorner, type Anchor
 } from './bezier.ts';
 import type { Point } from './geometry.ts';
+import { Steps } from './steps.svelte.ts';
 import type { PenStyle } from './wet-ink.ts';
 
 /** A path being placed or changed with the Pen tool, in page coordinates. */
@@ -44,19 +45,17 @@ export class PenPath {
 	/** Where the next anchor would go. */
 	ahead: Point | null = null;
 	private grip: Grip | null = null;
-	private past: OpenPath[] = [];
-	private future: OpenPath[] = [];
-	/** The path as it was before the press that is going on. */
-	private before: { path: OpenPath | null; steps: number } = { path: null, steps: 0 };
+	private steps = $state.raw(new Steps<OpenPath>());
+	/** Brings back the path as it was before the press that is going on. */
+	private before = () => {};
 
 	constructor(private onchange: () => void) {}
 
-	open(path: OpenPath | null): void {
+	open(path: OpenPath | null, steps = new Steps<OpenPath>()): void {
 		this.path = path;
 		this.ahead = null;
 		this.grip = null;
-		this.past = [];
-		this.future = [];
+		this.steps = steps;
 		this.onchange();
 	}
 
@@ -90,7 +89,11 @@ export class PenPath {
 	 */
 	press(at: Point, reach: number, { shiftKey, altKey }: Keys, place = at): boolean {
 		const { path } = this;
-		this.before = { path, steps: this.past.length };
+		const forget = this.steps.hold();
+		this.before = () => {
+			forget();
+			this.path = path;
+		};
 		this.ahead = null;
 		if (!path) {
 			this.open({
@@ -187,10 +190,8 @@ export class PenPath {
 	/** Takes back the press that is going on. */
 	cancel(): void {
 		if (!this.grip) return;
-		const { path, steps } = this.before;
 		this.grip = null;
-		this.path = path;
-		this.past.length = steps;
+		this.before();
 		this.onchange();
 	}
 
@@ -248,18 +249,20 @@ export class PenPath {
 
 	/** Takes back one step. Returns false when there is none. */
 	undo(): boolean {
-		return this.step(this.past, this.future);
+		return this.show(this.path && this.steps.back(this.path));
 	}
 
 	redo(): boolean {
-		return this.step(this.future, this.past);
+		return this.show(this.path && this.steps.forward(this.path));
 	}
 
-	private step(from: OpenPath[], to: OpenPath[]): boolean {
-		const next = from.pop();
-		if (!next || !this.path) return false;
-		to.push(this.path);
-		this.path = next;
+	get canRedo(): boolean {
+		return this.steps.canRedo;
+	}
+
+	private show(path: OpenPath | null): boolean {
+		if (!path) return false;
+		this.path = path;
 		this.grip = null;
 		this.onchange();
 		return true;
@@ -267,8 +270,7 @@ export class PenPath {
 
 	private change(change: Partial<OpenPath>): void {
 		if (!this.path) return;
-		this.past.push(this.path);
-		this.future = [];
+		this.steps.add(this.path);
 		this.path = { ...this.path, ...change, changed: true };
 		this.onchange();
 	}
