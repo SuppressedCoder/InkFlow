@@ -270,7 +270,7 @@
 		position: absolute;
 		inset: -8px;
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.handle::after,
 		.pull::after {
 			inset: -15px;
@@ -329,7 +329,7 @@
 		background: var(--color);
 		box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.35);
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.row button {
 			height: 40px;
 			padding: 0 10px;

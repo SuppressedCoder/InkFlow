@@ -229,7 +229,7 @@
 		touch-action: none;
 	}
 	/* A finger needs more to take hold of. */
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.grip::after {
 			content: '';
 			position: absolute;

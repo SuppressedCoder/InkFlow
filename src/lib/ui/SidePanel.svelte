@@ -125,7 +125,7 @@
 		border-radius: 8px;
 		color: var(--ink-soft);
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		header :global(.icon) {
 			width: 40px;
 			height: 40px;

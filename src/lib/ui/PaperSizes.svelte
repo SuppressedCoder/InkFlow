@@ -62,7 +62,7 @@
 		color: var(--accent);
 		font-weight: 550;
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		button {
 			min-height: 48px;
 		}

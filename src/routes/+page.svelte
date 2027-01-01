@@ -28,6 +28,7 @@
 	import { trackTime } from '#lib/study/time.ts';
 	import Finder, { type Command } from '#lib/ui/Finder.svelte';
 	import { roomForWindow, WINDOW_EDGE } from '#lib/ui/bar-place.ts';
+	import { dock } from '#lib/ui/dock.svelte.ts';
 	import SettingsDialog from '#lib/ui/SettingsDialog.svelte';
 	import type { Side } from '#lib/ui/SidePanel.svelte';
 	import { copySelection, pasteClip } from '#lib/ui/clipboard.ts';
@@ -82,6 +83,14 @@
 	/** Whether the toolbar lies along the top of the window, with the buttons there on it. */
 	const docked = $derived(!!library.page && !library.dashboard && !!bar && !bar.place && !controller?.typesOnScreen);
 	let studyWidth = $state(0);
+	// A toolbar that takes another row pushes the page down, and does not cover its title.
+	let rowsBefore = dock.height;
+	$effect(() => {
+		const grown = dock.height - rowsBefore;
+		rowsBefore = dock.height;
+		// The few pixels of larger buttons are not worth moving what someone is writing on.
+		if (Math.abs(grown) >= 40) untrack(() => docked && controller?.pushDown(grown));
+	});
 	const windowRoom = $derived(roomForWindow(bar ?? null, desk, settings.get('ui.claudeWidth')));
 	$effect(() => {
 		if (controller) controller.behind = side ? settings.get('ui.claudeWidth') + 2 * WINDOW_EDGE : 0;
@@ -590,7 +599,7 @@
 		top: calc(var(--dock-row) / 2);
 		transform: translateY(-50%);
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.icon {
 			width: 44px;
 			height: 44px;

@@ -90,7 +90,7 @@
 		outline: none;
 		background: var(--rail);
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.stage :global(.icon) {
 			width: 44px;
 			height: 44px;

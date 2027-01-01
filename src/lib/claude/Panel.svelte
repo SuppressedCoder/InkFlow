@@ -324,7 +324,7 @@
 	.starters button:hover {
 		background: var(--hover);
 	}
-	@media (pointer: coarse) {
+	:global(:where([data-large])) {
 		.starters button {
 			min-height: 44px;
 		}

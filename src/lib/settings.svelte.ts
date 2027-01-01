@@ -91,7 +91,11 @@ class Settings {
 		fine.addEventListener('change', (e) => (this.pointed = e.matches));
 		const coarse = matchMedia('(any-pointer: coarse)');
 		this.touchable = coarse.matches;
-		coarse.addEventListener('change', (e) => (this.touchable = e.matches));
+		this.showSize();
+		coarse.addEventListener('change', (e) => {
+			this.touchable = e.matches;
+			this.showSize();
+		});
 	}
 
 	async load(): Promise<void> {
@@ -100,6 +104,7 @@ class Settings {
 			if (key in stored) Object.assign(this.values, { [key]: stored[key] });
 		}
 		this.showTheme();
+		this.showSize();
 	}
 
 	get<K extends keyof Values>(key: K): Values[K] {
@@ -109,6 +114,7 @@ class Settings {
 	set<K extends keyof Values>(key: K, value: Values[K]): void {
 		this.values[key] = value;
 		if (key === 'theme') this.showTheme();
+		if (key === 'ink.penSeen') this.showSize();
 		void call('setting_set', { key, value: $state.snapshot(value) }).catch(() => {
 			// The choice still applies until InkFlow closes.
 		});
@@ -133,6 +139,11 @@ class Settings {
 	/** Whether fingers are all there is to point with, as on a phone. */
 	get touchOnly(): boolean {
 		return !this.pointed;
+	}
+
+	/** Styles ask for `[data-large]`, as `pointer: coarse` is not true of a tablet with its keyboard on. */
+	private showSize(): void {
+		document.documentElement.toggleAttribute('data-large', this.largeButtons);
 	}
 
 	private showTheme(): void {
