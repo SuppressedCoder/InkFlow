@@ -1,5 +1,3 @@
-import DOMPurify from 'dompurify';
-import { fromClipboard, toClipboard } from '#lib/canvas/clipboard.ts';
 import type { PageController } from '#lib/canvas/controller.svelte.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { tools } from '#lib/tools.svelte.ts';
@@ -196,33 +194,5 @@ function toolKey(key: string, { repeat, shiftKey, code }: KeyboardEvent): boolea
 	else if (key === 'z') tools.current = 'zoom';
 	else if (number >= 1 && number <= tools.pens.length) tools.pickPen(number - 1);
 	else return false;
-	return true;
-}
-
-export function copySelection(e: ClipboardEvent, controller: PageController, cut: boolean): void {
-	if (typing(e.target) || controller.selection.size === 0 || !e.clipboardData) return;
-	const { html, text } = toClipboard(controller.scene, controller.selection);
-	e.clipboardData.setData('text/html', html);
-	e.clipboardData.setData('text/plain', text);
-	e.preventDefault();
-	if (cut) controller.deleteSelection();
-}
-
-/** Pastes objects copied from InkFlow. Returns false if the clipboard holds something else. */
-export function pasteObjects(data: DataTransfer, controller: PageController): boolean {
-	const found = fromClipboard(data.getData('text/html'));
-	if (!found) return false;
-	const { copies, box } = found;
-	const { x, y } = controller.center;
-	controller.insertCopies(copies, { x: x - box.x - box.w / 2, y: y - box.y - box.h / 2 });
-	return true;
-}
-
-/** Pastes text with a table in it, such as cells from Excel. Returns false for anything else. */
-export function pasteTable(html: string, controller: PageController): boolean {
-	const holder = document.createElement('div');
-	holder.innerHTML = DOMPurify.sanitize(html);
-	if (holder.querySelectorAll('table :is(td, th)').length < 2) return false;
-	controller.insertHtml(holder.innerHTML, null);
 	return true;
 }

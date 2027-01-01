@@ -71,6 +71,7 @@
 	style="left:{left}px;top:{top}px"
 	{@attach open}
 	onkeydown={keydown}
+	oncontextmenu={(e) => e.preventDefault()}
 >
 	{#each at.items as item (item.label)}
 		<button

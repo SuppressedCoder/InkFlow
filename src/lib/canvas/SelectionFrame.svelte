@@ -1,11 +1,15 @@
 <script lang="ts">
 	import Crop from '@lucide/svelte/icons/crop';
+	import CopyPlus from '@lucide/svelte/icons/copy-plus';
+	import Scissors from '@lucide/svelte/icons/scissors';
 	import Copy from '@lucide/svelte/icons/copy';
 	import Files from '@lucide/svelte/icons/files';
 	import Ruler from '@lucide/svelte/icons/ruler';
 	import Sigma from '@lucide/svelte/icons/sigma';
 	import Spline from '@lucide/svelte/icons/spline-pointer';
 	import Trash from '@lucide/svelte/icons/trash-2';
+	import { pressCopy } from '#lib/ui/clipboard.ts';
+	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { INK_COLORS } from '#lib/tools.svelte.ts';
 	import { toScreen } from './camera.ts';
@@ -48,7 +52,7 @@
 	const pulls = $derived.by(() => {
 		// With other tools a press here starts to draw.
 		const tool = controller.effectiveTool;
-		if (tool !== 'select' && tool !== 'lasso') return [];
+		if (tool !== 'select' && tool !== 'lasso' && !controller.heldByButton) return [];
 		// The other corners would move text whose height isn't known until it is laid out.
 		if (!frame || kinds.has('text') || kinds.has('question')) return [];
 		if (!controller.canStretch) return CORNERS;
@@ -69,7 +73,9 @@
 </script>
 
 {#if loop}
-	<svg class="loop" aria-hidden="true"><polygon points={loop} /></svg>
+	<svg class="loop" aria-hidden="true">
+		{#if controller.looping}<polyline points={loop} />{:else}<polygon points={loop} />{/if}
+	</svg>
 {/if}
 {#if controller.eraser}
 	<div class="eraser" style="left:{controller.eraser.x}px;top:{controller.eraser.y}px"></div>
@@ -159,8 +165,14 @@
 					<Ruler size={17} /> Size
 				</button>
 				{/if}
-				<button title="Duplicate" aria-label="Duplicate" onclick={() => controller.duplicate()}>
+				<button title="Cut" aria-label="Cut" onclick={() => attempt(pressCopy(controller, true))}>
+					<Scissors size={17} />
+				</button>
+				<button title="Copy" aria-label="Copy" onclick={() => attempt(pressCopy(controller, false))}>
 					<Copy size={17} />
+				</button>
+				<button title="Duplicate" aria-label="Duplicate" onclick={() => controller.duplicate()}>
+					<CopyPlus size={17} />
 				</button>
 				<button title="Delete" aria-label="Delete" onclick={() => controller.deleteSelection()}>
 					<Trash size={17} />
@@ -191,6 +203,14 @@
 		stroke: var(--accent);
 		stroke-width: 1.5;
 		stroke-dasharray: 5 4;
+	}
+	/* The trail of the lasso, which is closed by letting go. */
+	.loop polyline {
+		fill: none;
+		stroke: var(--ink-soft);
+		stroke-width: 1.75;
+		stroke-dasharray: 6 5;
+		stroke-linejoin: round;
 	}
 	.eraser {
 		position: absolute;
