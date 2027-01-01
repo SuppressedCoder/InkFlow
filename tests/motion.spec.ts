@@ -126,6 +126,32 @@ test('the page glides to another zoom, and steps that follow quickly add up', as
 	await expect.poll(() => page.evaluate(scale)).toBe(2);
 });
 
+test('a step of the mouse wheel glides, and a trackpad moves the page at once', async ({ app }) => {
+	/** Turns the wheel twice and gives where the page was after each frame, in pixels from the start. */
+	const turn = (step: { deltaY: number; deltaMode?: number }) =>
+		app.page.evaluate(async (step) => {
+			const page = document.querySelector('[role="application"]')!;
+			const top = () => page.querySelector('.world')!.getBoundingClientRect().y;
+			const start = top();
+			const turn = () => page.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...step }));
+			turn();
+			const ways: number[] = [];
+			for (let i = 0; i < 30; i++) {
+				await new Promise(requestAnimationFrame);
+				ways.push(start - top());
+				if (i === 1) turn();
+			}
+			return ways;
+		}, step);
+	const wheel = await turn({ deltaY: 4, deltaMode: 1 });
+	expect(wheel.filter((way) => way > 0 && way < 192).length).toBeGreaterThan(4);
+	expect(wheel).toEqual(wheel.toSorted((a, b) => a - b));
+	expect(wheel.at(-1)).toBeCloseTo(192);
+	const trackpad = await turn({ deltaY: 30 });
+	expect(new Set(trackpad.map(Math.round)).difference(new Set([0, 30, 60])).size).toBe(0);
+	expect(trackpad.at(-1)).toBeCloseTo(60);
+});
+
 test('the pen draws while a dialog is still fading out', async ({ app }) => {
 	const { page } = app;
 	await page.keyboard.press('b');
