@@ -137,12 +137,14 @@ export class Scene implements TileSource {
 		return this.entries.size;
 	}
 
-	/** Images, PDF pages, questions, and text that touch `area`, or are `one`. The bottom one is first. */
-	placedIn(area: Rect, one?: string): { id: string; object: Placed; box: Rect }[] {
-		const found = this.search(this.placedTree, area);
-		const also = one === undefined ? undefined : this.entries.get(one);
-		if (also && !found.includes(also)) found.push(also);
-		return found
+	/** Images, PDF pages, questions, and text that touch `area`, or are among `others`. The bottom one is first. */
+	placedIn(area: Rect, others: Iterable<string> = []): { id: string; object: Placed; box: Rect }[] {
+		const found = new Set(this.search(this.placedTree, area));
+		for (const id of others) {
+			const entry = this.entries.get(id);
+			if (entry && entry.object.t !== 'ink') found.add(entry);
+		}
+		return [...found]
 			.map((e) => ({ id: e.id, object: e.object as Placed, box: boxOf(e) }))
 			.sort((a, b) => a.object.z - b.object.z);
 	}

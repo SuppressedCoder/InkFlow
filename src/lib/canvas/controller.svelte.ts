@@ -15,6 +15,7 @@ import {
 import { inkOnDark } from './color.ts';
 import { copyObjects, pasteObject, type ObjectCopy } from './clipboard.ts';
 import { cropOf, fullRect } from './crop.ts';
+import { edgeSpeed, setOff } from './edge.ts';
 import { contains, grow, intersects, union, type Point, type Rect } from './geometry.ts';
 import { LatencyMeter } from './latency.ts';
 import { plainText, type PageDoc, type PageObject } from './page-doc.ts';
@@ -284,7 +285,9 @@ export class PageController {
 		if (this.placedStale) {
 			this.placedStale = false;
 			const view = viewRect(this.camera, this.width, this.height);
-			this.placed = this.scene.placedIn(grow(view, 200 / this.camera.z), this.measured);
+			// What is held is in sight, however far away it was before.
+			const others = this.measured ? [this.measured] : this.shift ? this.selection : [];
+			this.placed = this.scene.placedIn(grow(view, 200 / this.camera.z), others);
 		}
 		this.drawActive();
 		if (more) this.redraw();
@@ -400,6 +403,45 @@ export class PageController {
 		this.viewed = true;
 		this.placedStale = true;
 		this.redraw();
+		// What is held stays under the pointer, however the page is moved.
+		if (this.holds && this.heldBy) this.move(this.heldBy);
+	}
+
+	/** Whether a drag is under way that goes on while the page moves below it. */
+	private get holds(): boolean {
+		const { gesture } = this;
+		return gesture?.kind === 'move' ? gesture.moved : gesture?.kind === 'marquee' || gesture?.kind === 'resize';
+	}
+	/** The last event of the drag under way. */
+	private heldBy: PointerEvent | null = null;
+	private comingAlong = 0;
+
+	/** Moves the page along for as long as something is held close to an edge of what is in sight. */
+	private comeAlong(): void {
+		if (this.comingAlong || !this.edgePull) return;
+		const start = performance.now();
+		let last = start;
+		const step = (now: number) => {
+			const pull = this.edgePull;
+			this.comingAlong = pull ? requestAnimationFrame(step) : 0;
+			if (!pull) return;
+			const way = Math.min(50, now - last) * setOff(now - start);
+			last = now;
+			if (way <= 0) return;
+			this.setCamera(this.beyond(this.camera, pull.x * way, pull.y * way));
+			this.draw();
+		};
+		this.comingAlong = requestAnimationFrame(step);
+	}
+
+	private get edgePull(): Point | null {
+		if (!this.holds) return null;
+		const { lastAt, pressedAt } = this;
+		const pull = edgeSpeed(lastAt, { x: 0, y: 0, w: this.clear, h: this.height });
+		// What was picked up close to an edge stays there until it is pulled towards it.
+		if ((lastAt.x - pressedAt.x) * Math.sign(pull.x) < TAP_DISTANCE) pull.x = 0;
+		if ((lastAt.y - pressedAt.y) * Math.sign(pull.y) < TAP_DISTANCE) pull.y = 0;
+		return pull.x || pull.y ? pull : null;
 	}
 
 	private gliding = 0;
@@ -533,7 +575,9 @@ export class PageController {
 		void this.version;
 		const { paper } = this;
 		const title = paper ? { x: LEFT, y: TOP, w: paper.w, h: 1 } : { x: 0, y: 0, w: 1, h: 1 };
-		return this.everything ? union([this.everything, title])! : title;
+		// What is being dragged counts where it is now.
+		const held = this.shift && this.selected;
+		return union([this.everything, title, held].filter((b) => !!b))!;
 	}
 
 	/** Shows everything on the page at once, as close to where it starts as that allows. */
@@ -753,7 +797,7 @@ export class PageController {
 
 	private wheel(e: WheelEvent): void {
 		e.preventDefault();
-		if (this.gesture) return;
+		if (this.gesture && !this.holds) return;
 		const unit = e.deltaMode === 1 ? 24 : 1;
 		// A trackpad moves smoothly by itself, even if one of its many moves is as long as a step.
 		const goesOn = e.timeStamp - this.wheelAt < 60;
@@ -910,7 +954,6 @@ export class PageController {
 
 	/** Opens the menu if the press stays where it is. */
 	private waitForMenu(e: PointerEvent): void {
-		this.pressedAt = this.local(e);
 		this.stopWaiting();
 		this.waiting = setTimeout(() => {
 			if (this.pointer !== e.pointerId) return;
@@ -918,7 +961,6 @@ export class PageController {
 			this.openMenu(e);
 		}, MENU_MS);
 	}
-	private pressedAt: Point = { x: 0, y: 0 };
 	private stopWaiting(): void {
 		clearTimeout(this.waiting);
 		this.waiting = undefined;
@@ -948,7 +990,8 @@ export class PageController {
 	private capture(e: PointerEvent): void {
 		this.pointer = e.pointerId;
 		this.pointerType = e.pointerType;
-		this.lastAt = this.local(e);
+		this.lastAt = this.pressedAt = this.local(e);
+		this.heldBy = e;
 		this.canvases.root.setPointerCapture(e.pointerId);
 	}
 
@@ -1078,6 +1121,8 @@ export class PageController {
 				}
 				break;
 		}
+		this.heldBy = e;
+		this.comeAlong();
 	}
 
 	private rawMove(e: PointerEvent): void {
@@ -1209,6 +1254,8 @@ export class PageController {
 	}
 
 	private tapAt: Point | null = null;
+	/** Where the pointer came down, and where it was last. */
+	private pressedAt: Point = { x: 0, y: 0 };
 	private lastAt: Point = { x: 0, y: 0 };
 
 	private touchMove(e: PointerEvent): void {
@@ -2427,15 +2474,19 @@ export class PageController {
 		return this.pen.path ? this.pen.canRedo : this.steps.forward;
 	}
 
-	/** The selection box in screen coordinates, following a drag. */
-	get selectionOnScreen(): Rect | null {
+	/** The selection box where it is now, following a drag. */
+	private get selected(): Rect | null {
 		const box = this.selectionBox;
 		if (!box) return null;
 		const s = this.shift ?? STILL;
-		const p = toScreen(this.camera, shifted(s, box));
+		return { ...shifted(s, box), ...(this.pulled ?? { w: box.w * s.sx, h: box.h * s.sy }) };
+	}
+
+	/** The same in screen coordinates. */
+	get selectionOnScreen(): Rect | null {
+		const box = this.selected;
 		const { z } = this.camera;
-		const { w, h } = this.pulled ?? { w: box.w * s.sx, h: box.h * s.sy };
-		return { x: p.x, y: p.y, w: w * z, h: h * z };
+		return box && { ...toScreen(this.camera, box), w: box.w * z, h: box.h * z };
 	}
 }
 
