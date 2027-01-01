@@ -59,11 +59,11 @@ test('a tap with Lasso selects, and a double click with Select edits text', asyn
 	await app.pen([[1200, 150]]);
 	await expect(bar(app)).toHaveCount(0);
 	await page.keyboard.press('t');
-	await page.mouse.click(350, 180);
+	await page.mouse.click(700, 180);
 	await page.keyboard.type('Cell');
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('v');
-	await page.mouse.dblclick(362, 180);
+	await page.mouse.dblclick(712, 180);
 	await expect(page.getByLabel('Text box')).toBeFocused();
 	await page.keyboard.press('End');
 	await page.keyboard.type('s');

@@ -30,17 +30,20 @@ const BELOW = 28;
 const typeOf = (file: File) =>
 	file.type || TYPES[file.name.split('.').pop()!.toLowerCase()] || 'application/octet-stream';
 
-/** Adds files to the open page. Images go around `at`; PDFs go below everything else. */
+/**
+ * Adds files to the open page. Images go around `at`, or in free room if no place is given; PDFs go
+ * below everything else.
+ */
 export function importFiles(
 	files: readonly File[],
 	controller: PageController,
-	at: Point = controller.center
+	at?: Point
 ): Promise<void> {
 	// Held for all of the files, so leaving the page partway loses none of them.
 	return controller.page.hold(addFiles(files, controller, at));
 }
 
-async function addFiles(files: readonly File[], controller: PageController, at: Point): Promise<void> {
+async function addFiles(files: readonly File[], controller: PageController, at?: Point): Promise<void> {
 	const { page } = controller;
 	const images: string[] = [];
 	for (const file of files) {
@@ -54,7 +57,7 @@ async function addFiles(files: readonly File[], controller: PageController, at: 
 			} else {
 				const offset = images.length * 24;
 				images.push(
-					await addImage(file, name, mime, controller, { x: at.x + offset, y: at.y + offset })
+					await addImage(file, name, mime, controller, at && { x: at.x + offset, y: at.y + offset })
 				);
 			}
 		} catch (e) {
@@ -66,6 +69,8 @@ async function addFiles(files: readonly File[], controller: PageController, at: 
 	if (images.length > 0) {
 		tools.current = 'select';
 		controller.select(images);
+		const first = controller.scene.bounds(images[0]!);
+		if (!at && first) controller.bringIntoSight(first);
 	}
 }
 
@@ -96,20 +101,26 @@ async function addImage(
 	name: string,
 	mime: string,
 	controller: PageController,
-	at: Point
+	at?: Point
 ): Promise<string> {
 	const asset = await importAsset(name, mime, await file.arrayBuffer());
-	const { w, h } = await imageSize(file, name, mime);
+	const size = await imageSize(file, name, mime, Math.min(640, controller.widest));
 	const { page } = controller;
-	const x = at.x - w / 2;
-	const y = at.y - h / 2;
-	return page.step(() => page.add({ t: 'image', z: page.nextZ(), asset: asset.hash, x, y, w, h }));
+	const place = at ? { x: at.x - size.w / 2, y: at.y - size.h / 2 } : controller.placeFor(size);
+	return page.step(() =>
+		page.add({ t: 'image', z: page.nextZ(), asset: asset.hash, ...place, ...size })
+	);
 }
 
-async function imageSize(file: File, name: string, mime: string): Promise<{ w: number; h: number }> {
+async function imageSize(
+	file: File,
+	name: string,
+	mime: string,
+	widest: number
+): Promise<{ w: number; h: number }> {
 	const { w, h, free } = await imageSource(file, name, mime);
 	free();
-	const scale = Math.min(1 / devicePixelRatio, 640 / w, 800 / h);
+	const scale = Math.min(1 / devicePixelRatio, widest / w, 800 / h);
 	return { w: w * scale, h: h * scale };
 }
 
