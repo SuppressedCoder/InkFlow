@@ -69,19 +69,26 @@
 		if (following && list) list.scrollTop = list.scrollHeight;
 	});
 
-	const selected = $derived(controller?.selection.size ?? 0);
-
-	function send(question = chat.draft) {
+	/** What an answer put on the page. It is selected there to be moved, not to ask about it. */
+	let added = $state.raw<ReadonlySet<string>>();
+	async function put(add: (on: PageController) => unknown) {
 		if (!controller) return;
+		const before = controller.selection;
+		await add(controller);
+		if (controller.selection !== before) added = controller.selection;
+	}
+	const selected = $derived(controller && controller.selection !== added ? controller.selection.size : 0);
+
+	function send(question = chat.draft, tier?: 'best') {
+		if (!controller) return;
+		if (!selected) controller.select([]);
 		following = true;
-		void chat.ask(question, page.title || 'Untitled page', controller);
+		void chat.ask(question, page.title || 'Untitled page', controller, tier);
 	}
 
 	function askBest(index: number) {
 		const question = chat.messages.slice(0, index).findLast((m) => m.role === 'user');
-		if (!controller || !question) return;
-		following = true;
-		void chat.ask(question.content, page.title || 'Untitled page', controller, 'best');
+		if (question) send(question.content, 'best');
 	}
 
 	/** The object an answer points to, by the start of its id. */
@@ -102,17 +109,15 @@
 	}
 
 	function addDiagram(svg: string) {
-		if (!controller) return;
-		attempt(
-			importFiles([new File([svg], 'Diagram.svg', { type: 'image/svg+xml' })], controller)
-		);
+		const file = new File([svg], 'Diagram.svg', { type: 'image/svg+xml' });
+		attempt(put((on) => importFiles([file], on)));
 	}
 
 	function addText(message: ChatMessage) {
 		const html = renderAnswer(message.content, cite, true)
 			.map((part) => (part.kind === 'html' ? part.html : ''))
 			.join('');
-		controller?.insertHtml(html);
+		attempt(put((on) => on.insertHtml(html)));
 	}
 
 	async function copy(message: ChatMessage) {
@@ -397,6 +402,9 @@
 		border-radius: 9px;
 		background: var(--accent);
 		color: var(--on-accent);
+	}
+	.send:hover:not(:disabled) {
+		background: var(--accent-over);
 	}
 	.send:disabled {
 		opacity: 0.35;

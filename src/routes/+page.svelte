@@ -273,8 +273,11 @@
 		side = 'cards';
 	}
 
+	/** Whether something is in front of the page, which then gets no keys. */
+	const covered = () => !!stage || !!document.querySelector('dialog[open]');
+
 	function keydown(e: KeyboardEvent) {
-		if (dialog || stage) return;
+		if (covered()) return;
 		const mod = e.ctrlKey || e.metaKey;
 		const key = e.key.toLowerCase();
 		if (mod && key === 'n') attempt(newPage());
@@ -293,7 +296,7 @@
 
 	/** The page that copying, cutting, and pasting are about, if it is what is in front. */
 	const clipboardPage = (e: ClipboardEvent) =>
-		!dialog && !stage && onCanvas(e.target) ? controller : null;
+		!covered() && onCanvas(e.target) ? controller : null;
 
 	function copy(e: ClipboardEvent, cut: boolean) {
 		const page = clipboardPage(e);

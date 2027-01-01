@@ -1,4 +1,6 @@
-import { expect, test } from './app.ts';
+import type { Locator } from '@playwright/test';
+import { expect, test, type App } from './app.ts';
+import type { FakeClaude } from './fake-claude.ts';
 
 test('typed math becomes an equation, and one undo brings back what was typed', async ({ app }) => {
 	const { page } = app;
@@ -94,7 +96,8 @@ test('search shows equations typeset', async ({ app }) => {
 	await expect(page.getByRole('option').locator('.katex')).toBeVisible();
 });
 
-test('handwritten math is read, checked, and put on the page', async ({ app, claude }) => {
+/** Writes something, selects it, and has Claude read it. */
+async function readInk(app: App, claude: FakeClaude, ...answers: object[]): Promise<Locator> {
 	const { page } = app;
 	await app.call('setting_set', { key: 'ai.on', value: true });
 	await page.keyboard.press('Control+j');
@@ -107,12 +110,19 @@ test('handwritten math is read, checked, and put on the page', async ({ app, cla
 	await app.pen([[300, 300], [350, 330], [400, 300]]);
 	await page.keyboard.press('q');
 	await app.drag([[260, 260], [440, 260], [440, 370], [260, 370], [260, 262]]);
-	claude.replies.push(
-		{ text: [JSON.stringify({ equations: ['z^2 = 4'], unsure: 'z could be 2' })] },
-		{ text: [JSON.stringify({ equations: ['x^2 = 4', 'x = \\pm 2'], unsure: '' })] }
-	);
+	claude.replies.push(...answers.map((answer) => ({ text: [JSON.stringify(answer)] })));
 	await page.getByRole('button', { name: 'Equation' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Handwriting to equation' });
+	return page.getByRole('dialog', { name: 'Handwriting to equation' });
+}
+
+test('handwritten math is read, checked, and put on the page', async ({ app, claude }) => {
+	const { page } = app;
+	const dialog = await readInk(
+		app,
+		claude,
+		{ equations: ['z^2 = 4'], unsure: 'z could be 2' },
+		{ equations: ['x^2 = 4', 'x = \\pm 2'], unsure: '' }
+	);
 	await expect(dialog.getByAltText('Your handwriting')).toBeVisible();
 	await expect(dialog).toContainText('z could be 2');
 	await dialog.getByRole('button', { name: 'smarter model' }).click();
@@ -131,4 +141,18 @@ test('handwritten math is read, checked, and put on the page', async ({ app, cla
 	await page.keyboard.press('Control+z');
 	await expect(page.locator('[data-object]')).toHaveCount(0);
 	await expect.poll(() => app.inkIn(290, 290, 130, 60)).toBeGreaterThan(100);
+});
+
+test('keys pressed in a window leave what is selected behind it alone', async ({ app, claude }) => {
+	const { page } = app;
+	const dialog = await readInk(app, claude, { equations: ['x^2 = 4'], unsure: '' });
+	const use = dialog.getByRole('button', { name: 'Add below' });
+	await expect(use).toBeEnabled();
+	await use.focus();
+	await page.keyboard.press('Delete');
+	await page.keyboard.press('Control+n');
+	expect(await app.inkIn(290, 290, 130, 60)).toBeGreaterThan(100);
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Equation' })).toBeVisible();
 });
