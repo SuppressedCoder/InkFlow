@@ -1,3 +1,4 @@
+import { PageController } from './canvas/controller.svelte.ts';
 import { PageDoc } from './canvas/page-doc.ts';
 import { storageFor } from './canvas/storage.ts';
 import type { Page } from './ipc.ts';
@@ -10,7 +11,7 @@ export const STUDY = 'study';
 
 /** What fills the window beside the sidebar. `problem` says why it can't be shown. */
 type View = { id: string } & (
-	| { is: 'page'; page: Page; doc: PageDoc }
+	| { is: 'page'; page: Page; controller: PageController }
 	| { is: 'study'; Dashboard: Study['default']; first: Awaited<ReturnType<Study['read']>> }
 	| { is: 'problem'; page: Page | null; problem: string }
 );
@@ -18,7 +19,10 @@ type View = { id: string } & (
 async function read(id: string): Promise<View> {
 	const page = library.getPage(id) ?? null;
 	try {
-		if (page) return { id, is: 'page', page, doc: await PageDoc.open(storageFor(id)) };
+		if (page) {
+			const doc = await PageDoc.open(storageFor(id));
+			return { id, is: 'page', page, controller: new PageController(doc, id) };
+		}
 		const { default: Dashboard, read } = await import('./study/Dashboard.svelte');
 		return { id, is: 'study', Dashboard, first: await read() };
 	} catch (e) {
@@ -39,6 +43,9 @@ class Front {
 		this.view?.is === 'page' ? (library.getPage(this.view.id) ?? this.view.page) : null
 	);
 
+	/** What the tools, the shortcuts, and the windows at the side work on. */
+	controller = $derived(this.view?.is === 'page' ? this.view.controller : null);
+
 	/** Brings a page or the study page to the front. */
 	show(id: string | null): Promise<void> {
 		if (id === this.coming.id) return this.coming.done;
@@ -49,7 +56,7 @@ class Front {
 		else if (id !== this.view?.id) {
 			coming.done = read(id).then((view) => {
 				if (this.coming === coming) this.view = view;
-				else if (view.is === 'page') void view.doc.close();
+				else if (view.is === 'page') void view.controller.page.close();
 			});
 		}
 		return coming.done;
