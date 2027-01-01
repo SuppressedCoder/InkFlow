@@ -2,6 +2,7 @@ import type { PageController } from '#lib/canvas/controller.svelte.ts';
 import type { Point } from '#lib/canvas/geometry.ts';
 import { fitOnSheet, roomOn, TOP } from '#lib/canvas/paper.ts';
 import { importAsset } from '#lib/ipc.ts';
+import { library } from '#lib/library.svelte.ts';
 import { pageSizes } from '#lib/pdf/files.ts';
 import { readUnreadText } from '#lib/pdf/text.ts';
 import { tools } from '#lib/tools.svelte.ts';
@@ -39,12 +40,15 @@ export function importFiles(
 	controller: PageController,
 	at?: Point
 ): Promise<void> {
+	// The page has its content now, so the keys are for that and not for the title.
+	const field = document.activeElement;
+	if (field instanceof HTMLInputElement && field.closest('[role="application"]')) field.blur();
 	// Held for all of the files, so leaving the page partway loses none of them.
 	return controller.page.hold(addFiles(files, controller, at));
 }
 
 async function addFiles(files: readonly File[], controller: PageController, at?: Point): Promise<void> {
-	const { page } = controller;
+	const { page, pageId, empty } = controller;
 	const images: string[] = [];
 	for (const file of files) {
 		const name = file.name || 'Pasted image';
@@ -53,7 +57,10 @@ async function addFiles(files: readonly File[], controller: PageController, at?:
 			const mime = typeOf(file);
 			if (mime === 'application/pdf') {
 				await addPdf(file, name, controller);
-				readUnreadText(controller.pageId, page);
+				readUnreadText(pageId, page);
+				if (empty && !library.getPage(pageId)?.title && !library.naming) {
+					await library.patch('page', pageId, { title: titleFrom(name) });
+				}
 			} else {
 				const offset = images.length * 24;
 				const place = at && { x: at.x + offset, y: at.y + offset };
@@ -73,6 +80,9 @@ async function addFiles(files: readonly File[], controller: PageController, at?:
 	controller.select(images);
 	if (!at) controller.bringIntoSight(controller.scene.bounds(first)!);
 }
+
+/** "Unit_3_worksheet.pdf" makes the title "Unit 3 worksheet". */
+const titleFrom = (file: string) => file.replace(/\.\w+$/, '').replace(/[_\s]+/g, ' ').trim();
 
 async function addPdf(file: File, name: string, controller: PageController): Promise<void> {
 	const asset = await importAsset(name, 'application/pdf', await file.arrayBuffer());

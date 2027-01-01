@@ -33,13 +33,33 @@ test('a PDF is placed, drawn, searchable, and can be written on', async ({ app }
 	await app.page.keyboard.press('Control+n');
 	await expect(app.page.getByLabel('PDF page 1', { exact: true })).toHaveCount(0);
 	await app.page.keyboard.press('Control+\\');
-	await app.page.getByRole('treeitem', { name: 'Untitled page' }).first().click();
+	await app.page.getByRole('treeitem', { name: 'Lecture' }).first().click();
 	await expect(app.page.getByLabel('PDF page 1', { exact: true })).toBeVisible();
 	await app.page.keyboard.press('Control+\\');
 	await app.saved();
 	await app.open();
 	await expect.poll(() => painted(app, 1)).toBeGreaterThan(0.03);
 	expect(await app.inkIn(190, 280, 220, 60)).toBeGreaterThan(100);
+});
+
+test('a PDF names the new page it is put on, and the keys are for the page then', async ({ app }) => {
+	const { page } = app;
+	const title = page.getByLabel('Page title');
+	const pdf = makePdf(1, () => 'Cells');
+	await page.keyboard.press('Control+n');
+	await expect(title).toBeFocused();
+	await pick(app, 'Unit_3_worksheet.pdf', 'application/pdf', pdf);
+	await expect(title).toHaveValue('Unit 3 worksheet');
+	await page.keyboard.press('b');
+	await expect(page.getByLabel('Pen 1')).toHaveAttribute('aria-pressed', 'true');
+	await expect(title).toHaveValue('Unit 3 worksheet');
+	// A title that was typed stays, also while it is still being typed.
+	await page.keyboard.press('Control+n');
+	await expect(title).toBeFocused();
+	await page.keyboard.type('Homework');
+	await pick(app, 'Unit_3_worksheet.pdf', 'application/pdf', pdf);
+	await expect(page.getByLabel('PDF page 1', { exact: true })).toBeVisible();
+	await expect(title).toHaveValue('Homework');
 });
 
 test('a zoomed-in PDF is drawn again sharply where it is visible', async ({ app }) => {
