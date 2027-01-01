@@ -2,6 +2,7 @@ import {
 	call,
 	type Notebook,
 	type Page,
+	type Row,
 	type RowOf,
 	type Section,
 	type SectionGroup,
@@ -9,6 +10,7 @@ import {
 } from './ipc.ts';
 import { settings, type Template } from './settings.svelte.ts';
 import { byKey, keyBefore, type Place } from './sort-key.ts';
+import { cards } from './study/cards.svelte.ts';
 
 /** The tree of notebooks, sections, and pages, held in memory and saved on every change. */
 class Library {
@@ -278,18 +280,28 @@ class Library {
 
 	/** Deletes softly, so it can be brought back. Returns how to undo it. */
 	async remove(table: TableName, id: string): Promise<() => Promise<void>> {
-		await call('node_patch', { table, id, fields: { deleted_at: Date.now() } });
 		const wasOpen = this.pageId;
-		await this.reload();
+		await this.setDeleted(table, id, Date.now());
 		return async () => {
 			await this.restore(table, id);
 			if (wasOpen) this.open(wasOpen);
 		};
 	}
 
+	/** Brings something back, along with what it is in: if that is in the trash too, it would show nowhere. */
 	async restore(table: TableName, id: string): Promise<void> {
-		await call('node_patch', { table, id, fields: { deleted_at: null } });
-		await this.reload();
+		const row: Partial<Page & Section> = await this.setDeleted(table, id, null);
+		const around = { section: row.section_id, section_group: row.group_id, notebook: row.notebook_id };
+		for (const [table, id] of Object.entries(around) as [TableName, string | null | undefined][]) {
+			if (id && !this.rows[table].some((r) => r.id === id)) await this.restore(table, id);
+		}
+	}
+
+	private async setDeleted(table: TableName, id: string, deleted_at: number | null): Promise<Row> {
+		const row = await call('node_patch', { table, id, fields: { deleted_at } });
+		// Cards go to the trash with their page, and come back with it.
+		await Promise.all([this.reload(), cards.reload()]);
+		return row;
 	}
 }
 

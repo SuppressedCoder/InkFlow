@@ -103,6 +103,19 @@ test.describe('with the sidebar', () => {
 		await expect(page.getByRole('main')).toContainText(/1 card will be due /);
 	});
 
+	test('flashcards go to the trash with their notebook, and come back with it', async ({ app }) => {
+		const { page } = app;
+		await app.addCard('One', 'Eins');
+		await app.open();
+		const study = page.getByRole('button', { name: /^Study/ });
+		await expect(study).toHaveText(/Study\s*1/);
+		await page.getByRole('treeitem', { name: 'My notebook' }).click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+		await expect(study).toHaveText(/Study\s*$/);
+		await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+		await expect(study).toHaveText(/Study\s*1/);
+	});
+
 	test('the dashboard follows a notebook that gets a new color or name', async ({ app }) => {
 		const { page } = app;
 		await app.addCard('One', 'Eins');

@@ -173,6 +173,10 @@
 	}
 	const leaveStage = () => (stage = null);
 	const claude = $derived(settings.get('ai.on'));
+	$effect(() => {
+		// Without Claude its windows are empty, and they have no tab that would close them.
+		if (!claude && side !== 'cards') closeSide();
+	});
 	const close = () => (dialog = null);
 	let settingsPart = $state<SettingsPart>('general');
 	function openSettings(part: SettingsPart = 'general') {

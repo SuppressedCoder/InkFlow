@@ -116,7 +116,7 @@ test('deleting can be undone, or restored later from the trash', async ({ app })
 	await row(app, 'Keep me').click({ button: 'right' });
 	await app.page.getByRole('menuitem', { name: 'Move to trash' }).click();
 	await expect(row(app, 'Keep me')).toHaveCount(0);
-	await app.page.getByRole('button', { name: 'Undo', exact: true }).last().click();
+	await app.page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
 	await expect(row(app, 'Keep me')).toBeVisible();
 
 	await row(app, 'Keep me').locator('.main').press('Delete');
@@ -124,6 +124,21 @@ test('deleting can be undone, or restored later from the trash', async ({ app })
 	await app.page.getByLabel('Trash').click();
 	await app.page.getByRole('button', { name: 'Restore' }).click();
 	await expect(row(app, 'Keep me')).toBeVisible();
+});
+
+test('what is restored from the trash brings back the section and the notebook it is in', async ({ app }) => {
+	const { page } = app;
+	await newPage(app, 'Keep me');
+	for (const name of ['Keep me', 'Notes', 'My notebook']) {
+		await row(app, name).locator('.main').press('Delete');
+		await expect(row(app, name)).toHaveCount(0);
+	}
+	await page.getByLabel('Trash').click();
+	const trash = page.getByRole('dialog', { name: 'Trash' });
+	await trash.getByRole('listitem').filter({ hasText: 'Keep me' }).getByRole('button', { name: 'Restore' }).click();
+	await expect(trash).toContainText('Nothing here');
+	expect(await names(app)).toEqual(['My notebook', 'Notes', 'Untitled page', 'Keep me']);
+	await expect(page.getByLabel('Page title')).toHaveValue('Keep me');
 });
 
 test('the name of the open page can be seen while it is edited', async ({ app }) => {
