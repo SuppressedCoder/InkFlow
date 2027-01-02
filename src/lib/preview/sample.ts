@@ -103,7 +103,7 @@ const START = `Everything here is the real app: write, draw, search, and move th
 - Press Z and click to zoom in, or Alt+click to zoom out. Ctrl and the mouse wheel zoom too, and Ctrl+1 goes back to 100%.
 - Click any empty spot and type. Math such as y = x^2 - 3 turns into an equation.
 - Press Ctrl+F and search for a word, even one inside your PDF.
-- Open the Biology notebook and press a tab on the right edge, such as Flashcards or Ask Claude.
+- Open the Biology notebook and press an icon in the top right corner, such as Flashcards or Ask Claude.
 - Press Practice for AP-style questions: name a topic, paste a question, or attach a PDF. Then write your work in the box under each part.
 
 ## Only in the desktop app

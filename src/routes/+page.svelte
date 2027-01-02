@@ -48,7 +48,7 @@
 	import { fadeIn, fadeOut, fadeOver } from '#lib/ui/motion.ts';
 	import { attempt } from '#lib/ui/toast.svelte.ts';
 	import { saveBeforeClosing, updates } from '#lib/updates.svelte.ts';
-	import StudyTabs from '#lib/ui/StudyTabs.svelte';
+	import StudyIcons from '#lib/ui/StudyIcons.svelte';
 	import Toasts from '#lib/ui/Toasts.svelte';
 	import Toolbar from '#lib/ui/Toolbar.svelte';
 	import TrashDialog from '#lib/ui/TrashDialog.svelte';
@@ -69,8 +69,8 @@
 	>(null);
 	let windowWidth = $state(innerWidth);
 	let windowHeight = $state(innerHeight);
-	/** Too narrow for the sidebar, the page with its text at full size, and the tabs beside each other. */
-	const narrow = $derived(windowWidth < 264 + 704 + 46 || (settings.touchOnly && windowHeight < 480));
+	/** Too narrow for the sidebar and the page with its text at full size beside each other. */
+	const narrow = $derived(windowWidth < 264 + 704 || (settings.touchOnly && windowHeight < 480));
 	let railOut = $state(false);
 	const rail = $derived(narrow ? railOut : settings.get('ui.rail'));
 	function showRail(show: boolean) {
@@ -92,10 +92,10 @@
 	});
 	const { page, controller } = $derived(front);
 
-	// The page lies in a frame: the sidebar on its left, a row of tools above it, and tabs on its
-	// right edge. Nothing here changes while someone works on the page, so the page keeps its place.
+	// The page lies in a frame: the sidebar on its left, and a row above it with the tools and what
+	// helps to study. Nothing here changes while someone works on the page, so the page keeps its place.
 
-	/** The page, the row above it, and the tabs beside it. */
+	/** The page and the row above it. */
 	let desk = $state({ width: 0, height: 0 });
 	$effect.pre(() => {
 		frame.phone = desk.width > 0 && desk.width < PHONE;
@@ -104,13 +104,8 @@
 	let bar = $state.raw<ComponentProps<typeof Toolbar>['stands']>(null);
 	/** The row is as tall with small buttons as with large ones, which come with the first stroke of a pen. */
 	const ROW = 52;
-	const strip = $derived(!page || frame.phone ? 0 : 46);
-	/** What is above the page. A toolbar that was dragged off leaves that room to the page. */
-	const above = $derived.by(() => {
-		if (!page) return 0;
-		const floats = bar ? bar.place : settings.get('ui.toolbar');
-		return !frame.phone && (floats || controller?.typesOnScreen) ? 0 : ROW;
-	});
+	/** What is above the page. A keyboard on the screen leaves no room for it, except on a phone that stands. */
+	const above = $derived(page && (frame.phone || !controller?.typesOnScreen) ? ROW : 0);
 	let aboveBefore = 0;
 	$effect.pre(() => {
 		const moved = above - aboveBefore;
@@ -119,7 +114,7 @@
 	});
 
 	const drawerRoom = $derived(
-		roomForDrawer(bar ?? null, { width: desk.width - strip, height: desk.height }, settings.get('ui.claudeWidth'))
+		roomForDrawer(bar ?? null, { width: desk.width, height: desk.height - above }, settings.get('ui.claudeWidth'))
 	);
 	$effect(() => {
 		if (controller) controller.behind = side ? settings.get('ui.claudeWidth') : 0;
@@ -448,7 +443,7 @@
 			class={['desk', { framed: page }]}
 			bind:clientWidth={desk.width}
 			bind:clientHeight={desk.height}
-			style="--above:{above}px;--row:{ROW}px;--strip:{strip}px"
+			style="--above:{above}px;--row:{ROW}px"
 		>
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<main
@@ -520,17 +515,12 @@
 					{controller}
 					room={desk.width}
 					row={ROW}
-					{strip}
-					railButton={rail || frame.phone ? undefined : showRailButton}
+					railButton={rail && !narrow ? undefined : showRailButton}
 					oninsert={() => picker?.click()}
 					bind:stands={bar}
-				/>
-				<StudyTabs
-					{side}
-					away={controller?.typesOnScreen}
-					rests={() => controller?.justWrote ?? false}
-					onpress={pressSide}
-				/>
+				>
+					<StudyIcons {side} rests={() => controller?.justWrote ?? false} onpress={pressSide} />
+				</Toolbar>
 			{/if}
 			{#if about}
 				<Drawer side={page && side} room={drawerRoom} onclose={closeSide}>
@@ -541,7 +531,7 @@
 					{/each}
 				</Drawer>
 			{/if}
-			{#if !rail && (!page || frame.phone)}{@render showRailButton()}{/if}
+			{#if !rail && !page}{@render showRailButton()}{/if}
 		</div>
 	</div>
 	{#if controller}
@@ -640,7 +630,7 @@
 		isolation: isolate;
 		display: grid;
 		flex: 1;
-		grid-template: var(--above) minmax(0, 1fr) / minmax(0, 1fr) auto;
+		grid-template: var(--above) minmax(0, 1fr) / minmax(0, 1fr);
 		min-width: 0;
 	}
 	main {
@@ -648,20 +638,8 @@
 		grid-area: 2 / 1;
 		background: var(--paper);
 	}
-	/* The edge of the page, in front of the pens that stand behind it. */
 	.framed {
 		background: var(--frame);
-	}
-	.framed::after {
-		content: '';
-		position: absolute;
-		z-index: 17;
-		top: calc(var(--above) - 1px);
-		left: 0;
-		width: calc(100% - var(--strip));
-		height: 1px;
-		background: var(--line);
-		pointer-events: none;
 	}
 	.window {
 		display: flex;
@@ -749,13 +727,18 @@
 		font-weight: 550;
 		white-space: nowrap;
 	}
+	/* Without a page it has the same place as in the row above one. */
 	.desk > .show-rail {
 		position: absolute;
 		z-index: 16;
-		top: 6px;
+		top: 10px;
 		left: 10px;
 	}
 	:global(:where([data-large])) {
+		.desk > .show-rail {
+			top: 4px;
+			left: 6px;
+		}
 		.icon {
 			width: 44px;
 			height: 44px;
@@ -770,7 +753,7 @@
 			height: 42px;
 		}
 	}
-	@container (max-width: 560px) {
+	@container (width < 640px) {
 		.desk > .show-rail {
 			top: 4px;
 			left: 4px;
