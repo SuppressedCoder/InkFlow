@@ -48,11 +48,23 @@ const moving = (at: (ms: number) => [number, number]) =>
 
 test('a guess goes straight on, and not past a corner or a stop', () => {
 	const on = guessAhead(moving((ms) => [ms, 0])).at(-1)!;
-	expect(on[0]).toBeCloseTo(52);
+	expect(on[0]).toBeCloseTo(68);
 	expect(on[1]).toBeCloseTo(0);
 	expect(guessAhead(moving((ms) => (ms < 24 ? [ms, 0] : [24, ms - 24])))).toEqual([]);
 	expect(guessAhead(moving((ms) => [Math.min(ms, 24), 0]))).toEqual([]);
 	expect(guessAhead([])).toEqual([]);
+});
+
+test('a guess goes less far when the pen changes its speed, and as far as it is told to', () => {
+	const ahead = (at: (ms: number) => number, far?: number) => {
+		const points = moving((ms) => [at(ms), 0]);
+		return (guessAhead(points, far).at(-1)?.[0] ?? points.at(-1)!.at[0]) - points.at(-1)!.at[0];
+	};
+	expect(ahead((ms) => ms)).toBeCloseTo(32);
+	// Twice as fast at the end as 12 ms before.
+	expect(ahead((ms) => 2 ** (ms / 12)) / (2 ** 3 - 2 ** 2)).toBeLessThan(1.5);
+	expect(ahead((ms) => ms, 0.5)).toBeCloseTo(16);
+	expect(ahead((ms) => ms, 0)).toBe(0);
 });
 
 test('a guess in a fast curve bends with it', () => {
