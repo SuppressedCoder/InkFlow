@@ -465,6 +465,10 @@ export const canReadStrokes = () => handwriting<boolean | null>('on');
 export const readStrokes = (strokes: [x: number, y: number][][]) =>
 	handwriting<string>('read', { strokes });
 
+/** Asks the system for the screen's fastest rate, or ends that. Tells whether it can do this. */
+export const fasterScreen = (on: boolean): Promise<boolean> =>
+	desktop ? invoke<boolean>('faster_screen', { on }).catch(() => false) : Promise.resolve(false);
+
 /** Runs a command that only the desktop app has. */
 async function native<T>(name: string): Promise<T> {
 	try {

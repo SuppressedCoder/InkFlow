@@ -68,7 +68,7 @@ export class LiveStroke {
 
 	/**
 	 * Works out what has changed since the last call. Gives the area to paint again, and all
-	 * the ink in it. `ahead` are points that are only guessed.
+	 * the ink in it. `ahead` are points that may still change.
 	 */
 	update(ahead: readonly InkPoint[] = []): { area: Rect; layers: InkLayers } | null {
 		if (!this.tip) return null;
@@ -81,8 +81,15 @@ export class LiveStroke {
 		}
 		// The line goes on to where the pen is, as the smoothing always stays a little behind it.
 		const tail = this.points(Math.max(0, this.loose - SHARED), this.line.length);
-		for (const [x, y, pressure] of [this.tip, ...ahead]) {
+		const rest = [this.tip, ...ahead];
+		const t = STREAMLINE[this.look.tool];
+		for (const [i, [toX, toY, pressure]] of rest.entries()) {
 			const last = tail.at(-1)!;
+			const [lastX, lastY] = last.point as [number, number];
+			// `add` has smoothed the first one already.
+			if (i === 0 && ahead.length > 0) continue;
+			const part = i < rest.length - 1 ? t : 1;
+			const [x, y] = [lastX + (toX - lastX) * part, lastY + (toY - lastY) * part];
 			if (last.point[0] === x && last.point[1] === y) continue;
 			const far = Math.hypot(x - last.point[0]!, y - last.point[1]!);
 			tail.push(this.step(last, [x, y], this.look.sim ? last.pressure : pressure, last.runningLength + far));

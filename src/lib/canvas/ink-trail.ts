@@ -1,6 +1,8 @@
 /**
  * The Ink API of Chromium, which TypeScript doesn't know. Windows 11 itself draws the line on
  * from the last point the app has drawn to where the pen is now, without waiting for the app.
+ * It draws straight lines of one width on top of the ink, which then seem to bend into it, so
+ * this is only used for those who turn it on in the pen test.
  * https://developer.mozilla.org/en-US/docs/Web/API/Ink_API
  */
 interface Presenter {

@@ -35,6 +35,7 @@ import { anchorsOf, asInk, inkBounds, inkLayers, layersOf, packPoints, pencilPre
 import { COAST_MS, coasted, coastTime, Swipe } from './swipe.ts';
 import { TileCache } from './tiles.ts';
 import { fillInk } from './grain.ts';
+import { penIsNear, screenIsFaster } from './faster-screen.ts';
 import { WetInk, type PenStyle } from './wet-ink.ts';
 
 export interface Canvases {
@@ -928,6 +929,7 @@ export class PageController {
 	}
 
 	private down(e: PointerEvent): void {
+		if (e.pointerType === 'pen') penIsNear();
 		if ((e.target as Element).closest('[data-ui]')) return;
 		// The next click with the Zoom tool goes on from where the last one is taking the page.
 		if (this.goal && this.effectiveTool === 'zoom') this.setCamera(this.goal);
@@ -1113,6 +1115,7 @@ export class PageController {
 	}
 
 	private move(e: PointerEvent): void {
+		if (e.pointerType === 'pen') penIsNear();
 		if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
 			this.touchMove(e);
 			return;
@@ -1429,7 +1432,8 @@ export class PageController {
 		this.letGo();
 		this.wet.begin({ ...pen, color }, this.simulated, this.camera, this.dpr);
 		latency.strokeStarted(e.timeStamp);
-		latency.help = this.wet.help;
+		const { trail, direct } = this.wet.help;
+		latency.help = { trail: trail && settings.get('ink.trail'), direct, faster: screenIsFaster() };
 		latency.watchFrames(() => this.gesture === gesture);
 		this.extendInk(e, true);
 	}
@@ -1463,7 +1467,7 @@ export class PageController {
 			this.watchForHold();
 		} else this.wet.paint(true);
 		// This event comes right before each frame.
-		if (e.type === 'pointermove') this.wet.lead(e);
+		if (e.type === 'pointermove' && settings.get('ink.trail')) this.wet.lead(e);
 	}
 
 	private hold: { at: Point; timer: ReturnType<typeof setTimeout> } | null = null;

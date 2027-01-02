@@ -42,3 +42,47 @@ for (const [name, key, pointerType] of [
 		expect((await look(2)).every((a) => a === 0)).toBe(true);
 	});
 }
+
+test('a fast curve is round from the moment it is drawn', async ({ app }) => {
+	const { page } = app;
+	await page.keyboard.press('b');
+	/** How far the line strays from the circle that the pen draws, in pixels, at its worst. */
+	const strays = await page.evaluate(async () => {
+		const root = document.querySelector<HTMLElement>('.page')!;
+		root.setPointerCapture = () => {};
+		const canvas = document.querySelectorAll<HTMLCanvasElement>('.page > canvas')[2]!;
+		const { x: left, y: top } = canvas.getBoundingClientRect();
+		const scale = canvas.width / canvas.getBoundingClientRect().width;
+		const [x, y, r] = [500, 400, 90];
+		const fire = (type: string, ms: number) => {
+			const e = new PointerEvent(type, {
+				bubbles: true, pointerId: 9, pointerType: 'pen', pressure: 0.5, button: type === 'pointerdown' ? 0 : -1,
+				buttons: 1, clientX: x + r * Math.cos(ms / 50), clientY: y + r * Math.sin(ms / 50)
+			});
+			// A pen that reports 133 times a second.
+			Object.defineProperty(e, 'timeStamp', { value: ms });
+			root.dispatchEvent(e);
+		};
+		const worst: number[] = [];
+		fire('pointerdown', 0);
+		for (let i = 1; i < 36; i++) {
+			fire('pointerrawupdate', i * 7.5);
+			fire('pointermove', i * 7.5);
+			if (i < 8) continue;
+			const { data, width } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+			let most = 0;
+			for (let p = 3; p < data.length; p += 4) {
+				if (data[p]! < 128) continue;
+				const at = (p - 3) / 4;
+				const px = (at % width) / scale + left - x;
+				const py = Math.floor(at / width) / scale + top - y;
+				most = Math.max(most, Math.abs(Math.hypot(px, py) - r));
+			}
+			worst.push(most);
+		}
+		return worst;
+	});
+	expect(strays).toHaveLength(28);
+	expect(Math.max(...strays)).toBeGreaterThan(0);
+	expect(Math.max(...strays)).toBeLessThan(2.5);
+});
