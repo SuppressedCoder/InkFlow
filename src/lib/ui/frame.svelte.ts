@@ -7,4 +7,4 @@ export const frame = $state({
 });
 
 /** Below this width, the window is laid out as on a phone. */
-export const PHONE = 560;
+export const PHONE = 640;

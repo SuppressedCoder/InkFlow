@@ -4,8 +4,8 @@
 	import { SIDE_NAMES, type Side } from './SidePanel.svelte';
 
 	/**
-	 * Holds the windows about the page. It slides out from under the tabs on the right edge and
-	 * lies over the page, so that nothing on the page moves.
+	 * Holds the windows about the page. It slides in from the right edge, below the icons that open
+	 * them, and lies over the page, so that nothing on the page moves.
 	 */
 	let {
 		side,
@@ -75,6 +75,8 @@
 		box-shadow:
 			-1px 0 0 var(--line),
 			-10px 0 30px rgb(28 34 48 / 0.08);
+		/* Its shadow falls on the page, and not on the row above. */
+		clip-path: inset(0 0 0 -40px);
 		visibility: hidden;
 		translate: 100% 0;
 		pointer-events: none;
@@ -110,9 +112,8 @@
 		opacity: 1;
 	}
 	/* On a phone it is a sheet that comes up from the bottom, and fills the page. */
-	@container (max-width: 560px) {
+	@container (width < 640px) {
 		.drawer {
-			grid-column: 1 / -1;
 			width: auto !important;
 			max-width: none;
 			margin: 0 !important;

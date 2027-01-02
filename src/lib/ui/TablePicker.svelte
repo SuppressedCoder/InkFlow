@@ -27,13 +27,13 @@
 <style>
 	.picker {
 		position: absolute;
+		top: calc(100% + 8px);
 		right: 0;
-		bottom: calc(100% + 10px);
 		padding: 12px;
 		border-radius: 14px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
-		transform-origin: 100% 100%;
+		transform-origin: 100% 0;
 		animation: pop-in 150ms var(--ease);
 	}
 	.cells {
