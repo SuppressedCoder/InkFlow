@@ -1432,7 +1432,8 @@ export class PageController {
 		this.letGo();
 		this.wet.begin({ ...pen, color }, this.simulated, this.camera, this.dpr);
 		latency.strokeStarted(e.timeStamp);
-		latency.help = { ...this.wet.help, faster: screenIsFaster() };
+		const { trail, direct } = this.wet.help;
+		latency.help = { trail: trail && settings.get('ink.trail'), direct, faster: screenIsFaster() };
 		latency.watchFrames(() => this.gesture === gesture);
 		this.extendInk(e, true);
 	}
@@ -1466,7 +1467,7 @@ export class PageController {
 			this.watchForHold();
 		} else this.wet.paint(true);
 		// This event comes right before each frame.
-		if (e.type === 'pointermove') this.wet.lead(e);
+		if (e.type === 'pointermove' && settings.get('ink.trail')) this.wet.lead(e);
 	}
 
 	private hold: { at: Point; timer: ReturnType<typeof setTimeout> } | null = null;

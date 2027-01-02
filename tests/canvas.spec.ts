@@ -161,6 +161,10 @@ test('the pen test reports how fast ink is drawn', async ({ app }) => {
 	await app.page.getByLabel('Pen 1').click();
 	for (let i = 0; i < 4; i++) await app.pen(line(500, 200 + i * 40, 400, 30, 40));
 	await expect(app.page.getByText('Typical delay')).toBeVisible();
+	// Writing goes on with the other way of drawing the tip.
+	await app.page.getByLabel('Let the system draw the tip of the line').check();
+	await app.pen(line(500, 400, 400, 30, 40));
+	await expect.poll(() => app.inkIn(490, 380, 420, 70)).toBeGreaterThan(50);
 });
 
 test('undo goes on after typing, and an emptied text box comes back', async ({ app }) => {
