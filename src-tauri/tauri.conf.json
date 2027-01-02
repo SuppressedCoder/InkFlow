@@ -17,7 +17,8 @@
         "minWidth": 480,
         "minHeight": 400,
         "dragDropEnabled": false,
-        "backgroundColor": "#FDFCFA"
+        "backgroundColor": "#FDFCFA",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-features=UseCompositorClockVSyncInterval"
       }
     ],
     "security": {

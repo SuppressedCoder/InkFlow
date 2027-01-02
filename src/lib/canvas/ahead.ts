@@ -1,9 +1,15 @@
 import type { InkPoint } from './stroke.ts';
 
 /** How far ahead a line is guessed, in milliseconds: about the time until a drawn point is seen. */
-const LEAD = 10;
+const LEAD = 16;
 /** How much of the line the guess looks at, in milliseconds. */
 const LOOK = 12;
+/** The guess is a curve through points this far apart, in milliseconds. */
+const STEP = 4;
+/** A pen that turns more than this while it is looked at, in radians, is at a corner. */
+const CORNER = 1.4;
+/** A pen whose turn has changed by more than this, in radians, can go anywhere. */
+const CHANGE = 0.8;
 
 export interface TimedPoint {
 	at: InkPoint;
@@ -11,30 +17,50 @@ export interface TimedPoint {
 }
 
 /**
- * Where the pen will be by the time its line is on the screen. In a turn and while slowing down
- * it guesses less far, and at a corner not at all, so the line doesn't shoot past.
+ * Where the pen goes until its line is on the screen. The line goes on in the turn that it is
+ * in, or a fast curve would show a straight end that bends later. While slowing down and in a
+ * sharp turn it guesses less far, and at a corner not at all, so the line doesn't shoot past.
  */
-export function guessAhead(recent: readonly TimedPoint[]): InkPoint | null {
+export function guessAhead(recent: readonly TimedPoint[]): InkPoint[] {
 	const now = recent.at(-1);
-	if (!now) return null;
+	if (!now) return [];
 	const back = (from: number, by: number) => {
 		let i = from;
 		while (i > 0 && recent[from]!.time - recent[i]!.time < by) i--;
 		return i;
 	};
-	const middle = back(recent.length - 1, LOOK);
-	const start = back(middle, LOOK);
+	const middle = recent[back(recent.length - 1, LOOK)]!;
+	const start = recent[back(recent.indexOf(middle), LOOK)]!;
+	const first = recent[back(recent.indexOf(start), LOOK)]!;
 	const pace = (a: TimedPoint, b: TimedPoint) => {
 		const time = b.time - a.time;
-		return time > 0 ? { x: (b.at[0] - a.at[0]) / time, y: (b.at[1] - a.at[1]) / time } : null;
+		const [x, y] = [b.at[0] - a.at[0], b.at[1] - a.at[1]];
+		return { time, speed: time > 0 ? Math.hypot(x, y) / time : 0, heading: Math.atan2(y, x) };
 	};
-	const v = pace(recent[middle]!, now);
-	const before = pace(recent[start]!, recent[middle]!);
-	if (!v || !before) return null;
-	const [speed, earlier] = [Math.hypot(v.x, v.y), Math.hypot(before.x, before.y)];
-	if (speed === 0 || earlier === 0) return null;
-	const straight = Math.max(0, (v.x * before.x + v.y * before.y) / (speed * earlier));
-	const lead = LEAD * straight * straight * Math.min(1, speed / earlier);
-	if (lead < 1) return null;
-	return [now.at[0] + v.x * lead, now.at[1] + v.y * lead, now.at[2]];
+	const v = pace(middle, now);
+	const before = pace(start, middle);
+	if (v.speed === 0 || before.speed === 0) return [];
+	const turned = angle(v.heading - before.heading);
+	const earlier = pace(first, start);
+	const change = earlier.speed > 0 ? Math.abs(turned - angle(before.heading - earlier.heading)) : 0;
+	const calm = Math.min(1, 1.5 * Math.max(0, 1 - Math.abs(turned) / CORNER)) * Math.max(0, 1 - change / CHANGE);
+	const lead = LEAD * calm * Math.min(1, v.speed / before.speed) ** 2;
+	if (lead < 1) return [];
+	// The headings are those in the middle of what was looked at.
+	const turn = turned / ((v.time + before.time) / 2);
+	const heading = v.heading + (turn * v.time) / 2;
+	const count = Math.ceil(lead / STEP);
+	const step = lead / count;
+	const points: InkPoint[] = [];
+	let [x, y] = now.at;
+	for (let i = 0; i < count; i++) {
+		const to = heading + turn * step * (i + 0.5);
+		x += Math.cos(to) * v.speed * step;
+		y += Math.sin(to) * v.speed * step;
+		points.push([x, y, now.at[2]]);
+	}
+	return points;
 }
+
+/** The same angle, from -π to π. */
+const angle = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));

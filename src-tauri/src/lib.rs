@@ -1,6 +1,7 @@
 mod ai;
 mod claude_app;
 mod handwriting;
+mod refresh;
 mod sync;
 mod update;
 
@@ -209,6 +210,7 @@ pub fn run() {
             claude_app::connect_claude_app,
             handwriting::handwriting_on,
             handwriting::handwriting_read,
+            refresh::faster_screen,
             sync::sync_status,
             sync::sync_watch,
             sync::sync_send_mail,
