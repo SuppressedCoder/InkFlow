@@ -808,6 +808,8 @@
 	}
 	footer {
 		display: flex;
+		/* What doesn't fit beside the icons goes above them, so they stay in place. */
+		flex-wrap: wrap-reverse;
 		gap: 2px;
 		padding: 6px 8px 8px;
 	}
