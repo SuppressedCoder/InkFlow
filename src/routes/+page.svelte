@@ -738,14 +738,16 @@
 		opacity: 0.4;
 	}
 	.update {
-		height: 28px;
-		margin: 2px 4px 2px auto;
+		flex: 1 0 auto;
+		height: 32px;
+		margin: 0 4px;
 		padding: 0 11px;
 		border-radius: 8px;
 		background: var(--accent);
 		color: var(--on-accent);
 		font-size: 13px;
 		font-weight: 550;
+		white-space: nowrap;
 	}
 	.desk > .show-rail {
 		position: absolute;
@@ -756,6 +758,9 @@
 	:global(:where([data-large])) {
 		.icon {
 			width: 44px;
+			height: 44px;
+		}
+		.update {
 			height: 44px;
 		}
 		.search {
