@@ -62,12 +62,12 @@ test('a page that nobody moved shows all of its text when the window gets narrow
 		await page.keyboard.type(text);
 		await page.keyboard.press('Escape');
 	};
-	await write(200, 'Osmosis is the movement of water through a membrane, from where there is more of it to less.');
+	await write(260, 'Osmosis is the movement of water through a membrane, from where there is more of it to less.');
 	await write(1000, 'This is beside it.');
 	const zoom = async () => +(await page.getByRole('button', { name: /^Zoom:/ }).innerText()).replace('%', '');
 	expect(await zoom()).toBe(100);
 
-	await page.setViewportSize({ width: 640, height: 800 });
+	await page.setViewportSize({ width: 750, height: 800 });
 	await expect.poll(zoom).toBeLessThan(100);
 	expect(await zoom()).toBeGreaterThan(70);
 	const text = (await page.getByText('Osmosis').boundingBox())!;
@@ -79,7 +79,7 @@ test('a page that nobody moved shows all of its text when the window gets narrow
 
 	await page.mouse.move(600, 500);
 	await page.mouse.wheel(0, 150);
-	await page.setViewportSize({ width: 640, height: 800 });
+	await page.setViewportSize({ width: 750, height: 800 });
 	await page.waitForTimeout(150);
 	expect(await zoom()).toBe(100);
 });

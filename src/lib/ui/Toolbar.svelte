@@ -31,23 +31,23 @@
 		controller,
 		room,
 		row,
-		strip,
 		railButton,
 		oninsert,
-		stands = $bindable()
+		stands = $bindable(),
+		children
 	}: {
 		controller: PageController | null;
-		/** The width of the page and the tabs beside it. */
+		/** The width of the row above the page. */
 		room: number;
-		/** The height of the row above the page. */
+		/** Its height. */
 		row: number;
-		/** The width of the tabs. */
-		strip: number;
 		/** Brings back a hidden sidebar. */
 		railButton?: Snippet;
 		oninsert: () => void;
 		/** Where the toolbar is, for what has to stay clear of it. Null on a phone. Its place is null above the page. */
 		stands?: { place: BarPlace | null; width: number; height: number } | null;
+		/** What is in the corner on the right. */
+		children: Snippet;
 	} = $props();
 
 	let pickingTable = $state(false);
@@ -79,8 +79,8 @@
 		tools.current = 'pan';
 	}
 
-	// The toolbar stands above the page, in one row, until it is dragged off. On a phone it stays at
-	// the bottom, where thumbs reach it.
+	// The tools stand in the row above the page until they are dragged off. On a phone they stay at the
+	// bottom, where thumbs reach them. The rest of the row always keeps its place, and so does the page.
 
 	let bar = $state<HTMLElement>();
 	/** Where on the toolbar it is held, while it is dragged. */
@@ -89,16 +89,30 @@
 	let dragged = $state<BarPlace | null>();
 	const place = $derived(small ? AT_BOTTOM : dragged === undefined ? settings.get('ui.toolbar') : dragged);
 
-	/** What doesn't fit in the row is in a list, so that the row never wraps and the page never moves. */
-	const fits = $derived.by((): 'all' | 'most' | 'least' => {
-		const tool = large ? 45 : 37;
-		const pens = (each: number) => Math.min(8, tools.pens.length) * each + 13;
-		// The seven buttons that always stay, the handle, the zoom, and the edges.
-		const least = (railButton ? 8 : 7) * tool + (large ? 28 : 20) + 82;
-		const free = room - strip - least - (place ? 42 : 0);
-		if (free >= pens(large ? 38 : 30) + 3 * tool + 48) return 'all';
-		return free >= pens(30) + tool ? 'most' : 'least';
+	/**
+	 * What gives way where the row is too narrow, so that it never wraps and the page never moves. Each
+	 * step also has the ones before it: the buttons move together and the hand goes to the zoom, then
+	 * what adds things, the line tool, and the zoom go behind the dots. After that, the pens scroll.
+	 */
+	const tucked = $derived.by((): 0 | 1 | 2 | 3 | 4 => {
+		const pens = Math.min(8, tools.pens.length);
+		const studies = settings.get('ai.on') ? 4 : 1;
+		const fits = (step: number) => {
+			const [tool, grip, pen, add] = !large ? [37, 21, 30, 27] : step ? [41, 29, 30, 33] : [45, 29, 38, 33];
+			const others = step < 2 ? 3 * tool + add + (step ? 0 : 13) : step < 3 ? 2 * tool : tool;
+			const tray = grip + 4 * tool + pens * pen + 12 + others;
+			if (place) return tray + 28 <= room;
+			// The hand, the zoom with the line beside it, and what helps to study. The rest is space.
+			const corner = (step ? 0 : tool) + 75 + studies * tool;
+			return (railButton ? 3 : 2) * tool + tray + corner + 40 <= room;
+		};
+		return ([0, 1, 2, 3] as const).find(fits) ?? 4;
 	});
+	const addersAway = $derived(small || tucked > 1);
+	const lineAway = $derived(small || tucked > 2);
+	// Without the tools in it, the row has room to spare.
+	const handAway = $derived(!place && tucked > 0);
+	const zoomAway = $derived(!place && tucked > 3);
 
 	let pens = $state<HTMLElement>();
 	const docked = $derived(!small && !place);
@@ -118,20 +132,20 @@
 		stands = small ? null : { place, width, height };
 	});
 
-	/** The box that a toolbar which was dragged off moves in. */
+	/** The page, over which a toolbar moves once it was dragged off. */
 	function view(): DOMRect {
 		const { x, y, width, height } = bar!.offsetParent!.getBoundingClientRect();
-		return new DOMRect(x, y, width - strip, height);
+		return new DOMRect(x, y + row, width, height - row);
 	}
 	/** The place that puts the toolbar's corner at a point of the window. */
 	function placeFor(x: number, y: number): BarPlace {
 		const box = view();
 		return placeAt(x - box.x, y - box.y, bar!.getBoundingClientRect(), box);
 	}
-	/** Takes the toolbar off its row, so that it has a size of its own. */
+	/** Takes the toolbar off its row, so that it has the size that it has on the page. */
 	function lift() {
 		if (place) return;
-		dragged = { x: 0, y: 0 };
+		dragged = { x: 0.5, y: 0 };
 		flushSync();
 	}
 	function hold(e: PointerEvent & { currentTarget: HTMLElement }) {
@@ -143,8 +157,8 @@
 	}
 	function drag(e: PointerEvent) {
 		if (!held) return;
-		if (e.clientY - view().y < row) {
-			// Near the top it goes back there. Until it has left, it was not moved at all.
+		if (e.clientY < view().y) {
+			// Over the row it goes back into it. Until it has left, it was not moved at all.
 			if (place) dragged = null;
 			return;
 		}
@@ -190,30 +204,40 @@
 	}}
 />
 
-<div
-	bind:this={bar}
-	bind:offsetWidth={width}
-	bind:offsetHeight={height}
-	class={[
-		'toolbar',
-		small ? 'small' : place ? 'floating' : 'docked',
-		{ large, tight: fits === 'least', below: !place || place.y < 0.5, away: controller?.typesOnScreen }
-	]}
-	style="--at:{optionsAt}px;{place ? `--x:${place.x};--y:${place.y}` : ''}"
-	role="toolbar"
-	aria-label="Tools"
->
-	{#if edited && editingPen !== null}
-		{@render penOptions(editingPen, edited)}
-	{/if}
-	{#if !small}
-		<div class="history">
-			{@render railButton?.()}
-			<span class="rule between"></span>
-			{@render history()}
-		</div>
-	{/if}
-	<div class="tray">
+<div class={['row', { large, tight: !small && tucked, phone: small, away: controller?.typesOnScreen }]}>
+	<div class="history" role="group" aria-label="History">
+		{@render railButton?.()}
+		<button
+			class="tool"
+			title="Undo (Ctrl+Z)"
+			aria-label="Undo"
+			disabled={!controller?.canUndo}
+			onclick={() => controller?.undo()}
+		>
+			<Undo size={20} />
+		</button>
+		<button
+			class="tool"
+			title="Redo (Ctrl+Y)"
+			aria-label="Redo"
+			disabled={!controller?.canRedo}
+			onclick={() => controller?.redo()}
+		>
+			<Redo size={20} />
+		</button>
+	</div>
+	<div
+		bind:this={bar}
+		bind:offsetWidth={width}
+		bind:offsetHeight={height}
+		class={['toolbar', small ? 'small' : place ? 'floating' : 'docked', { up: place && place.y >= 0.5 }]}
+		style="--at:{optionsAt}px;{place ? `--x:${place.x};--y:${place.y}` : ''}"
+		role="toolbar"
+		aria-label="Tools"
+	>
+		{#if edited && editingPen !== null}
+			{@render penOptions(editingPen, edited)}
+		{/if}
 		{#if !small}
 			<button
 				class={['mover', { held: dragged }]}
@@ -297,7 +321,7 @@
 				</button>
 			{/each}
 		</div>
-		{#if !small && fits === 'all'}
+		{#if !addersAway}
 			<button class="tool add" title="Add a pen" aria-label="Add a pen" onclick={() => tools.addPen()}>
 				<Plus size={16} />
 			</button>
@@ -311,18 +335,17 @@
 		>
 			<Eraser size={20} />
 		</button>
-		{#if !small && fits === 'all'}
-			{@render lineTool()}
-			<span class="rule"></span>
-			{@render adders()}
-		{:else}
+		{#if !lineAway}{@render lineTool()}{/if}
+		{#if addersAway}
 			{@render others()}
+		{:else}
+			{#if !tucked}<span class="rule"></span>{/if}
+			{@render adders()}
 		{/if}
 	</div>
-	{#if !small}
-		<div class="view">
-			<span class="rule between"></span>
-			{#if fits !== 'least'}
+	<div class="corner">
+		{#if !small}
+			{#if !handAway}
 				<button
 					class="tool"
 					title="Hand, to move the page (H, or hold Space)"
@@ -333,18 +356,19 @@
 					<Hand size={20} />
 				</button>
 			{/if}
-			{@render zoom()}
-		</div>
-	{/if}
+			{#if !zoomAway}
+				{@render zoom()}
+				<span class="rule"></span>
+			{/if}
+		{/if}
+		{@render children()}
+	</div>
 </div>
-{#if small}
-	<div class="top-history" role="group" aria-label="History">{@render history()}</div>
-{/if}
 
 {#snippet item(Icon: typeof Lasso, name: string, run: () => void)}
 	<button
 		onclick={() => {
-			more = false;
+			more = zooming = false;
 			run();
 		}}><Icon size={19} /> {name}</button
 	>
@@ -396,32 +420,41 @@
 {/snippet}
 
 {#snippet others()}
+	{const here = $derived(
+		(small && tools.current === 'lasso') ||
+			(lineAway && tools.current === tools.line) ||
+			(zoomAway && tools.current === 'pan')
+	)}
 	<div class="more">
 		<button
 			class="tool"
 			title="More tools"
 			aria-label="More tools"
 			aria-expanded={more}
-			aria-pressed={tools.current === 'curve' || tools.current === 'path' || (small && tools.current === 'lasso')}
+			aria-pressed={here}
 			onclick={() => {
 				more = !more;
+				zooming = false;
 				editingPen = null;
 			}}
 		>
-			{#if tools.current === 'lasso' && small}<Lasso size={21} />
+			{#if !here}<Dots size={21} />
+			{:else if tools.current === 'lasso'}<Lasso size={21} />
+			{:else if tools.current === 'pan'}<Hand size={21} />
 			{:else if tools.current === 'curve'}<Spline size={21} />
-			{:else if tools.current === 'path'}<PenTool size={21} />
-			{:else}<Dots size={21} />{/if}
+			{:else}<PenTool size={21} />{/if}
 		</button>
 		{#if more}
 			<div class="list" role="group" aria-label="More tools">
 				{#if small}{@render item(Lasso, 'Lasso', () => (tools.current = 'lasso'))}{/if}
-				{#if !small && fits === 'least'}{@render item(Hand, 'Move the page', () => (tools.current = 'pan'))}{/if}
-				{@render item(Spline, 'Curve', () => tools.pickLine('curve'))}
-				{@render item(PenTool, 'Pen tool', () => tools.pickLine('path'))}
+				{#if lineAway}
+					{@render item(Spline, 'Curve', () => tools.pickLine('curve'))}
+					{@render item(PenTool, 'Pen tool', () => tools.pickLine('path'))}
+				{/if}
 				{@render item(Table, 'Table', () => controller?.insertTable(3, 3))}
 				{@render item(ImagePlus, 'Image or PDF', oninsert)}
 				{@render item(Plus, 'Add a pen', () => tools.addPen())}
+				{#if zoomAway}{@render zooms()}{/if}
 			</div>
 		{/if}
 	</div>
@@ -430,51 +463,45 @@
 {#snippet zoom()}
 	{const percent = $derived(Math.round((controller?.camera.z ?? 1) * 100))}
 	<div class="more">
-		<button
-			class="tool percent"
-			title="Zoom (Z, or Ctrl and scroll)"
-			aria-label="Zoom: {percent}%"
-			aria-expanded={zooming}
-			aria-pressed={tools.current === 'zoom'}
-			disabled={!controller}
-			onclick={() => {
-				zooming = !zooming;
-				editingPen = null;
-			}}
-		>
-			{percent}%
-		</button>
-		{#if zooming && controller}
-			<!-- It stays open, as these are often pressed more than once. -->
-			<div class="list" role="group" aria-label="Zoom">
-				<button onclick={() => controller.zoomBy(1.25)}><ZoomIn size={19} /> Zoom in</button>
-				<button onclick={() => controller.zoomBy(1 / 1.25)}><ZoomOut size={19} /> Zoom out</button>
-				<button onclick={() => controller.zoomTo(1)}><b aria-hidden="true">1:1</b> Actual size</button>
-				<button onclick={() => controller.fitAll()}><Maximize size={19} /> Show whole page</button>
-			</div>
+		{#if handAway && tools.current === 'pan'}
+			<!-- It stands here while it is in use, so that it can be put down. -->
+			<button
+				class="tool percent"
+				title="Put the hand down (H)"
+				aria-label="Move the page"
+				aria-pressed="true"
+				onclick={pressHand}
+			>
+				<Hand size={20} />
+			</button>
+		{:else}
+			<button
+				class="tool percent"
+				title="Zoom (Z, or Ctrl and scroll)"
+				aria-label="Zoom: {percent}%"
+				aria-expanded={zooming}
+				aria-pressed={tools.current === 'zoom'}
+				disabled={!controller}
+				onclick={() => {
+					zooming = !zooming;
+					more = false;
+					editingPen = null;
+				}}
+			>
+				{percent}%
+			</button>
 		{/if}
+		{#if zooming}<div class="list" role="group" aria-label="Zoom">{@render zooms()}</div>{/if}
 	</div>
 {/snippet}
 
-{#snippet history()}
-	<button
-		class="tool"
-		title="Undo (Ctrl+Z)"
-		aria-label="Undo"
-		disabled={!controller?.canUndo}
-		onclick={() => controller?.undo()}
-	>
-		<Undo size={20} />
-	</button>
-	<button
-		class="tool"
-		title="Redo (Ctrl+Y)"
-		aria-label="Redo"
-		disabled={!controller?.canRedo}
-		onclick={() => controller?.redo()}
-	>
-		<Redo size={20} />
-	</button>
+{#snippet zooms()}
+	{#if handAway}{@render item(Hand, 'Move the page', pressHand)}{/if}
+	<!-- The list stays open, as these are often pressed more than once. -->
+	<button onclick={() => controller?.zoomBy(1.25)}><ZoomIn size={19} /> Zoom in</button>
+	<button onclick={() => controller?.zoomBy(1 / 1.25)}><ZoomOut size={19} /> Zoom out</button>
+	<button onclick={() => controller?.zoomTo(1)}><b aria-hidden="true">1:1</b> Actual size</button>
+	<button onclick={() => controller?.fitAll()}><Maximize size={19} /> Show whole page</button>
 {/snippet}
 
 {#snippet penOptions(index: number, pen: PenPreset)}
@@ -539,60 +566,73 @@
 {/snippet}
 
 <style>
-	.toolbar {
+	/* Above the page: what was done on the left, the tools, and on the right the view and what helps to study. */
+	.row {
 		--tool: 36px;
+		--wide: 36px;
 		--grip: 20px;
 		--pen: 30px;
-		position: absolute;
 		/* Its menus open over the drawer. */
 		z-index: 16;
+		display: flex;
+		grid-area: 1 / 1;
+		justify-content: space-between;
+		/* The three groups are at least this far from each other, so that they can be told apart. */
+		gap: 12px;
+		min-width: 0;
+		padding: 0 8px;
 		/* A pen that slips a little while it taps still presses the button. */
 		touch-action: none;
 	}
 	.large {
 		--tool: 44px;
+		--wide: 44px;
 		--grip: 28px;
 		--pen: 38px;
 	}
-	.away {
-		display: none;
+	.large.tight {
+		--wide: 40px;
+		--pen: 34px;
 	}
-
-	/* Above the page: what was done on the left, the tools in the middle of the page, the view on the right. */
-	.docked {
-		inset: 0 0 auto;
-		display: grid;
-		grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
-		height: var(--row);
-		/* The corner above the tabs stays empty, unless there is no room to spare. */
-		padding: 0 calc(8px + var(--strip)) 0 8px;
-	}
-	.docked.tight {
-		padding-right: 8px;
+	/* The edge of the page, in front of the pens that stand behind it. */
+	.row::after {
+		content: '';
+		position: absolute;
+		z-index: 1;
+		top: calc(var(--row) - 1px);
+		right: 0;
+		left: 0;
+		height: 1px;
+		background: var(--line);
+		pointer-events: none;
 	}
 	.history,
-	.tray,
-	.view {
+	.toolbar,
+	.corner {
 		display: flex;
+		flex: none;
 		align-items: center;
 		gap: 1px;
+	}
+	.history > :global(.show-rail) {
+		width: var(--wide);
+		height: var(--tool);
+	}
+	.docked {
+		position: relative;
+		/* The pens in it give way. */
+		flex: 0 1 auto;
 		min-width: 0;
 	}
-	.view {
-		justify-content: flex-end;
-	}
 
-	/* Anywhere on the page: all of it in one piece. */
+	/* The tools anywhere on the page. */
 	.floating {
-		/* The room around it is `BAR_ROOM`. */
-		--across: calc(100% - var(--strip) - 16px);
-		top: calc(8px + var(--y) * (100% - 24px));
-		left: calc(8px + var(--x) * var(--across));
-		display: flex;
-		align-items: center;
-		gap: 1px;
+		position: absolute;
+		/* The room around them is `BAR_ROOM`. */
+		top: calc(var(--row) + 8px + var(--y) * (100% - var(--row) - 24px));
+		left: calc(8px + var(--x) * (100% - 16px));
 		width: max-content;
-		max-width: var(--across);
+		max-width: calc(100% - 16px);
 		height: calc(var(--tool) + 10px);
 		padding: 0 6px;
 		border-radius: 14px;
@@ -600,32 +640,20 @@
 		box-shadow: var(--shadow);
 		transform: translate(calc(var(--x) * -100%), calc(var(--y) * -100%));
 	}
-	.floating :is(.history, .tray, .view) {
-		display: contents;
-	}
-	.floating .mover {
-		order: -2;
-	}
-	.floating .history > :global(.show-rail) {
-		order: -1;
-	}
-	.floating .history > :is(.tool, .rule) {
-		order: 1;
-	}
-	.floating .view > * {
-		order: 2;
-	}
-	:not(.floating) > * > .between {
-		display: none;
-	}
 
-	/* On a phone, below the page. */
-	.small {
+	/* On a phone the tools are below the page, under a sheet that comes up from there. */
+	.phone {
 		--tool: 44px;
+		--wide: 44px;
 		--pen: 38px;
 		z-index: auto;
+		padding: 0 4px;
+	}
+	.small {
+		position: absolute;
 		bottom: 10px;
 		left: 50%;
+		justify-content: space-between;
 		width: calc(100% - 16px);
 		height: 58px;
 		padding: 0 6px;
@@ -634,16 +662,8 @@
 		box-shadow: var(--shadow);
 		transform: translateX(-50%);
 	}
-	.small .tray {
-		justify-content: space-between;
-		height: 100%;
-	}
-	.top-history {
-		--tool: 44px;
-		position: absolute;
-		top: 4px;
-		left: 52px;
-		display: flex;
+	:is(.away:not(.phone), .away .small) {
+		display: none;
 	}
 
 	.mover {
@@ -668,7 +688,7 @@
 		display: grid;
 		flex: none;
 		place-items: center;
-		width: var(--tool);
+		width: var(--wide);
 		height: var(--tool);
 		border-radius: 10px;
 		color: var(--ink-soft);
@@ -679,25 +699,27 @@
 	.large .tool.add {
 		width: 32px;
 	}
-	.tool:hover:not(:disabled) {
+	.tool:hover:not(:disabled, [aria-pressed='true']) {
 		background: var(--hover);
 		color: var(--ink);
 	}
+	/* What is in hand is as white as the page. */
 	.tool[aria-pressed='true'] {
-		background: var(--accent-soft);
+		background: var(--raised);
+		box-shadow: 0 0 0 1px var(--line);
 		color: var(--accent);
+	}
+	:is(.floating, .small) .tool[aria-pressed='true'] {
+		background: var(--accent-soft);
+		box-shadow: none;
 	}
 	.tool:disabled {
 		opacity: 0.35;
 	}
-	/* What is in hand is as white as the page. */
-	.docked .tool[aria-pressed='true'] {
-		background: var(--raised);
-		box-shadow: 0 0 0 1px var(--line);
-	}
 	.percent {
 		width: auto;
-		min-width: 58px;
+		/* The hand takes its place. */
+		min-width: 60px;
 		padding: 0 9px;
 		font-weight: 500;
 		font-variant-numeric: tabular-nums;
@@ -716,14 +738,17 @@
 
 	.list {
 		position: absolute;
+		top: calc(100% + 8px);
 		right: -2px;
-		bottom: calc(100% + 14px);
 		width: 200px;
+		max-height: calc(100vh - 72px);
 		padding: 6px;
+		overflow: hidden auto;
+		touch-action: pan-y;
 		border-radius: 14px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
-		transform-origin: 100% 100%;
+		transform-origin: 100% 0;
 		animation: pop-in 150ms var(--ease);
 	}
 	.list button {
@@ -741,16 +766,17 @@
 		font-weight: 650;
 		text-align: center;
 	}
-	.below .list {
-		top: calc(100% + 8px);
-		bottom: auto;
-		transform-origin: 100% 0;
-	}
 	.list button:hover {
 		background: var(--hover);
 	}
 	.list button:active {
 		background: var(--pressed);
+	}
+	/* Low on the page there is no room below the toolbar. */
+	.up :is(.list, :global(.picker)) {
+		top: auto;
+		bottom: calc(100% + 14px);
+		transform-origin: 100% 100%;
 	}
 
 	/* Pens stand behind the edge of the page like pens in a cup. The one in hand is raised. */
@@ -830,7 +856,7 @@
 
 	.options {
 		position: absolute;
-		bottom: calc(100% + 18px);
+		top: calc(100% + 8px);
 		left: clamp(190px, var(--at), 100% - 190px);
 		display: grid;
 		gap: 10px;
@@ -838,20 +864,14 @@
 		border-radius: 14px;
 		background: var(--raised);
 		box-shadow: var(--shadow);
-		transform-origin: 50% 100%;
+		transform-origin: 50% 0;
 		animation: pop-in 150ms var(--ease);
 		transform: translateX(-50%);
 	}
-	/* Near the top of the page there is no room above the toolbar. */
-	.below .options {
-		top: calc(100% + 8px);
-		bottom: auto;
-		transform-origin: 50% 0;
-	}
-	.below :global(.picker) {
-		top: calc(100% + 8px);
-		bottom: auto;
-		transform-origin: 100% 0;
+	.up .options {
+		top: auto;
+		bottom: calc(100% + 18px);
+		transform-origin: 50% 100%;
 	}
 	.small .options {
 		left: 50%;

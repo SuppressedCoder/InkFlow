@@ -128,7 +128,7 @@ export class App {
 		return texts;
 	}
 
-	/** Where the page is in the window: below the tools, and left of the tabs. */
+	/** Where the page is in the window: below the row with the tools. */
 	async view(): Promise<{ x: number; y: number; width: number; height: number }> {
 		return (await this.page.getByRole('application').boundingBox())!;
 	}

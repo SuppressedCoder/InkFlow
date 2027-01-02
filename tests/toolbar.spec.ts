@@ -17,19 +17,14 @@ const whole = (app: App, name: string) =>
 test('the toolbar is dragged anywhere, stays on the page, and is there next time', async ({ app }) => {
 	const { page } = app;
 	const home = await boxOf(app);
-	expect(home).toMatchObject({ x: 0, y: 0, width: 1280 });
-	const page1 = await app.view();
-	expect(page1.y).toBe(home.height);
+	expect([home.y, home.height]).toEqual([0, (await app.view()).y]);
 	const [x, y] = await grip(app);
 	await app.drag([[x, y], [x - 100, y + 300]]);
-	// The handle stays under the pointer, on a toolbar that is no wider than its tools.
+	// The handle stays under the pointer.
 	const [nowX, nowY] = await grip(app);
 	expect(nowX).toBeCloseTo(x - 100, 0);
 	expect(nowY).toBeCloseTo(y + 300, 0);
 	const moved = await boxOf(app);
-	expect(moved.width).toBeLessThan(900);
-	// The page has the room it left.
-	expect(await app.view()).toMatchObject({ y: 0, height: 800 });
 
 	await app.saved();
 	await app.open();
@@ -62,6 +57,8 @@ test('above the page, every button is free and menus open downwards', async ({ a
 	await page.getByLabel('Pen 1').click();
 	await page.getByLabel('Pen 1').click();
 	expect(await whole(app, 'Pen options')).toBe(true);
+	await page.getByRole('button', { name: /^Zoom/ }).click();
+	expect(await whole(app, 'Zoom')).toBe(true);
 	await page.getByLabel('Add a table').click();
 	expect(await whole(app, 'Table size')).toBe(true);
 	await page.getByRole('button', { name: '2 by 2' }).click();
@@ -203,67 +200,100 @@ test('no bar moves when a window opens, and the window covers neither', async ({
 	await lookAt(912, 1368, 0.5, 0);
 });
 
-test('the tools stay in one row above the page, whatever the width, and what does not fit is in a list', async ({ app }) => {
+test('the row above the page never wraps, its icons stay in the corner, and what does not fit is in a list', async ({ app }) => {
 	const { page } = app;
 	await app.call('setting_set', { key: 'ink.penSeen', value: true });
 	await app.open();
 	await page.getByLabel('Show the sidebar').click();
-	for (const width of [1440, 1280, 1100, 960, 912, 860]) {
+	for (const width of [1440, 1280, 1100, 960, 912, 860, 720]) {
 		await page.setViewportSize({ width, height: 800 });
-		const { y, height } = await boxOf(app);
-		expect([y, height], `${width}`).toEqual([0, 52]);
-		const inside = await bar(app).evaluate((bar) => {
-			const { left, right } = bar.getBoundingClientRect();
-			const edges = [...bar.querySelectorAll('button')].filter((b) => !b.closest('.pens')).map((b) => b.getBoundingClientRect());
-			edges.sort((a, b) => a.left - b.left);
-			return (
-				edges[0]!.left >= left && edges.at(-1)!.right <= right &&
-				edges.every((edge, i) => i === 0 || edge.left >= edges[i - 1]!.right - 0.5)
-			);
+		// The app hears of it in the next frame, before that is drawn.
+		await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+		expect((await boxOf(app)).height, `${width}`).toBe(52);
+		const edges = await page.locator('.desk > .row').evaluate((row) => {
+			const buttons = [...row.querySelectorAll('button')].filter((button) => !button.closest('.pens'));
+			return buttons.map((button) => button.getBoundingClientRect()).map(({ left, right }) => [left, right] as const);
 		});
-		expect(inside, `${width}`).toBe(true);
+		expect(edges[0]![0], `${width}`).toBeGreaterThanOrEqual(8);
+		expect(edges.at(-1)![1], `${width}`).toBeCloseTo(width - 8, 0);
+		for (const [i, [left]] of edges.entries()) {
+			if (i) expect(left, `${width}, button ${i}`).toBeGreaterThan(edges[i - 1]![1]);
+		}
+		for (const name of ['Ask Claude', 'Flashcards', 'Quizzes', 'Practice']) {
+			const icon = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+			expect(icon.x, `${name} at ${width}`).toBeGreaterThan(width - 200);
+			expect(icon.y + icon.height).toBe((await app.view()).y);
+		}
 		for (const pen of ['Pen 1', 'Highlighter 5']) {
 			await expect(page.getByLabel(pen), `${width}`).toBeInViewport({ ratio: 0.6 });
 		}
 	}
 	// With little room, the tools used least are behind the dots.
 	await expect(page.getByLabel('Add a table')).toHaveCount(0);
-	await page.getByRole('button', { name: 'More tools' }).click();
+	const dots = page.getByRole('button', { name: 'More tools' });
+	await dots.click();
 	await page.getByRole('button', { name: 'Curve' }).click();
-	await expect(page.getByRole('button', { name: 'More tools' })).toHaveAttribute('aria-pressed', 'true');
+	await expect(dots).toHaveAttribute('aria-pressed', 'true');
+	await dots.click();
+	expect(await whole(app, 'More tools')).toBe(true);
+	await page.getByRole('button', { name: 'Zoom in' }).click();
+	await page.getByRole('button', { name: 'Move the page' }).click();
+	await expect(dots).toHaveAttribute('aria-pressed', 'true');
+	await app.drag([[300, 400], [300, 500]]);
+	await expect(page.getByLabel('Undo')).toBeDisabled();
 });
 
-test('the tools are in the middle of the page', async ({ app }) => {
+test('the hand is with the zoom where the row is full, and is put down in the same place', async ({ app }) => {
 	const { page } = app;
-	const middle = async () => {
-		const tools = (await page.getByLabel('Move the toolbar').boundingBox())!;
-		const last = (await page.getByLabel('Add images or PDFs').boundingBox())!;
-		const view = await app.view();
-		return (tools.x + last.x + last.width) / 2 - (view.x + view.width / 2);
-	};
-	expect(Math.abs(await middle())).toBeLessThan(4);
-	await page.getByLabel('Show the sidebar').click();
-	expect(Math.abs(await middle())).toBeLessThan(4);
+	await app.call('setting_set', { key: 'ink.penSeen', value: true });
+	await page.setViewportSize({ width: 960, height: 800 });
+	await app.open();
+	const hand = page.getByRole('button', { name: 'Move the page' });
+	await expect(hand).toHaveCount(0);
+	const zoom = page.getByRole('button', { name: /^Zoom: / });
+	const place = await zoom.boundingBox();
+	await zoom.click();
+	await hand.click();
+	await expect(hand).toHaveAttribute('aria-pressed', 'true');
+	expect(await hand.boundingBox()).toEqual(place);
+	await hand.click();
+	await expect(page.getByRole('button', { name: 'Type', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(zoom).toBeVisible();
 });
 
-test('the page keeps its place on the screen when the toolbar is dragged off and put back', async ({ app }) => {
+test('the tools are midway between the two ends of the row', async ({ app }) => {
+	const { page } = app;
+	const gaps = async () => {
+		const [redo, hand] = [await page.getByLabel('Redo').boundingBox(), await page.getByLabel('Move the page').boundingBox()];
+		const tools = await boxOf(app);
+		return [tools.x - redo!.x - redo!.width, hand!.x - tools.x - tools.width] as const;
+	};
+	const even = async () => {
+		const [left, right] = await gaps();
+		expect(left).toBeGreaterThan(40);
+		expect(right).toBeCloseTo(left, 0);
+	};
+	await even();
+	await page.getByLabel('Show the sidebar').click();
+	await even();
+});
+
+test('the page keeps its place when the toolbar is dragged off and put back, and when a window opens', async ({ app }) => {
 	const { page } = app;
 	await page.mouse.move(600, 500);
 	await page.mouse.wheel(0, 300);
-	const title = async () => (await page.getByLabel('Page title').boundingBox())!.y;
-	const before = await title();
+	const places = async () => [await app.view(), await page.getByLabel('Page title').boundingBox()];
+	const before = await places();
 	const [x, y] = await grip(app);
 	await app.drag([[x, y], [x - 100, 600]]);
-	expect((await app.view()).y).toBe(0);
-	expect(await title()).toBeCloseTo(before, 0);
+	expect(await places()).toEqual(before);
 	await page.getByLabel('Move the toolbar').dblclick();
-	expect((await app.view()).y).toBe(52);
-	expect(await title()).toBeCloseTo(before, 0);
-	// At the top of a page, the title is not left behind the tools.
-	await app.drag([await grip(app), [x - 100, 600]]);
-	await page.keyboard.press('Home');
-	await page.getByLabel('Move the toolbar').dblclick();
-	expect(await title()).toBeGreaterThan(70);
+	expect(await places()).toEqual(before);
+	for (const name of ['Ask Claude', 'Flashcards', 'Quizzes', 'Practice']) {
+		await page.getByRole('button', { name, exact: true }).click();
+		await expect(page.getByRole('complementary', { name })).toBeVisible();
+		expect(await places()).toEqual(before);
+	}
 });
 
 test('what was typed in a window is still there after a look at another one, and Escape closes it', async ({ app }) => {

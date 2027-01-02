@@ -49,7 +49,9 @@ test('the window of Claude closes when Claude is turned off', async ({ app }) =>
 	await page.getByRole('checkbox', { name: 'Use Claude' }).click();
 	await page.keyboard.press('Escape');
 	await expect(window).toHaveCount(0);
-	await expect(page.getByRole('toolbar', { name: 'Study this page' }).getByRole('button')).toHaveText(['Flashcards']);
+	const icons = page.getByRole('toolbar', { name: 'Study this page' }).getByRole('button');
+	await expect(icons).toHaveCount(1);
+	await expect(icons).toHaveAccessibleName('Flashcards');
 });
 
 test('InkFlow starts in the theme that was chosen, without a flash of the other one', async ({ app }) => {
