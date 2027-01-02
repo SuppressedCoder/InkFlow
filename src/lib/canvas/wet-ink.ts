@@ -1,4 +1,5 @@
 import { guessAhead, type TimedPoint } from './ahead.ts';
+import { between } from './between.ts';
 import type { Camera } from './camera.ts';
 import type { Rect } from './geometry.ts';
 import { fillInk } from './grain.ts';
@@ -23,6 +24,8 @@ const APART = 6;
 const RECENT = 40;
 /** After this long without an event the pen rests, and the line ends where it is. */
 const RESTS = 30;
+/** Points of a pen that are further apart than this on the screen get a curve between them. */
+const GAP = 5;
 
 /**
  * Draws the stroke being written, straight from the pen event and on its own canvas.
@@ -32,7 +35,11 @@ const RESTS = 30;
 export class WetInk {
 	private context: CanvasRenderingContext2D;
 	private points: InkPoint[] = [];
+	/** The newest point. After the first one, it waits for the one after it, which tells how the line bends here. */
+	private tip: InkPoint | null = null;
+	/** The points as the pen reported them. */
 	private recent: TimedPoint[] = [];
+	private gap = Infinity;
 	private stroke: LiveStroke | null = null;
 	/** Everything that has been painted. */
 	private dirty: Pixels | null = null;
@@ -63,7 +70,10 @@ export class WetInk {
 		this.camera = camera;
 		this.dpr = dpr;
 		this.points = [];
+		this.tip = null;
 		this.recent = [];
+		// Without pressure the distance between the points makes the width, so they stay as they are.
+		this.gap = simulated ? Infinity : GAP / camera.z;
 		this.paintedAt = 0;
 		const { tool, width, grain } = style;
 		this.stroke = new LiveStroke({ tool, size: width, sim: simulated, grain });
@@ -71,23 +81,40 @@ export class WetInk {
 
 	add(points: readonly TimedPoint[]): void {
 		for (const { at, time } of points) {
-			const last = this.points[this.points.length - 1];
+			const last = this.recent.at(-1)?.at;
 			if (last && last[0] === at[0] && last[1] === at[1]) continue;
-			this.points.push(at);
+			this.keep(last ? this.newest(at) : [at]);
+			this.tip = at;
 			this.recent.push({ at, time });
-			this.stroke?.add(at);
 			this.waiting = true;
 		}
 		if (this.recent.length > 2 * RECENT) this.recent.splice(0, this.recent.length - RECENT);
 	}
 
+	private keep(points: InkPoint[]): void {
+		for (const point of points) {
+			this.points.push(point);
+			this.stroke?.add(point);
+		}
+	}
+
+	/** The line to the newest point, as it goes on to `next`. */
+	private newest(next?: InkPoint): InkPoint[] {
+		const { tip, recent } = this;
+		const from = recent.at(-2)?.at;
+		// The first point of a stroke waits for nothing.
+		if (!tip || !from) return [];
+		return [...between(recent.at(-3)?.at, from, tip, next, this.gap), tip];
+	}
+
 	get path(): readonly InkPoint[] {
-		return this.points;
+		return [...this.points, ...this.newest()];
 	}
 
 	/** Shows clean points in place of the ones that were drawn. */
 	replace(points: InkPoint[]): void {
 		this.points = points;
+		this.tip = null;
 		this.stroke = null;
 		this.wipe();
 		const { tool, width, grain } = this.style;
@@ -114,19 +141,19 @@ export class WetInk {
 		this.paintedAt = time;
 		this.waiting = false;
 		const ahead = guessAhead(this.recent);
-		this.show(ahead ? [ahead] : []);
+		this.show(ahead);
 		clearTimeout(this.rest);
-		if (ahead) this.rest = setTimeout(() => this.show([]), RESTS);
+		if (ahead.length > 0) this.rest = setTimeout(() => this.show([]), RESTS);
 	}
 
 	private show(ahead: InkPoint[]): void {
-		const change = this.stroke?.update(ahead);
+		const change = this.stroke?.update([...this.newest(ahead[0]), ...ahead]);
 		if (change) this.fill(change.area, change.layers);
 	}
 
 	/** Lets the system draw the line on from this event to the tip of the pen. */
 	lead(event: PointerEvent): void {
-		const tip = this.points.at(-1);
+		const { tip } = this;
 		const { tool, color, width } = this.style;
 		// The system fills each bit for itself, which would show in a wide line that lets light through.
 		if (!this.stroke || !tip || tool === 'highlighter') return;
@@ -164,8 +191,10 @@ export class WetInk {
 
 	/** Ends the stroke and hands back its points. The picture stays until `wipe`. */
 	finish(): InkPoint[] {
+		this.keep(this.newest());
 		const points = this.points;
 		this.points = [];
+		this.tip = null;
 		this.stroke = null;
 		return points;
 	}

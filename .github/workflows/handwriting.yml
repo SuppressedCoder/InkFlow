@@ -29,4 +29,4 @@ jobs:
       - run: cargo test -p inkflow-handwriting --locked -- --nocapture
       # The app looks for the built interface, which this check has no use for.
       - run: mkdir build
-      - run: cargo check -p inkflow --locked
+      - run: cargo test -p inkflow --lib --locked
