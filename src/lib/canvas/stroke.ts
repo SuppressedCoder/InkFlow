@@ -103,9 +103,6 @@ export function anchorsOf(ink: Ink): Point[] {
 	return points.length > MOST_CORNERS ? [] : points;
 }
 
-/** How wide a pen line is at this pressure, in widths of the pen. */
-export const penWidth = (pressure: number): number => 1 - 2 * FEEL.pen.thinning * (0.5 - pressure);
-
 /** The widest a stroke can get, so nothing outside `inkBounds` needs repainting. */
 export function reach(ink: Pick<Ink, 'width' | 's' | 'grain'>): number {
 	return ink.width * ink.s * (ink.grain ? Math.max(1, WIDEST / 2) : 1) + 1;

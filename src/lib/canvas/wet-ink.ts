@@ -1,11 +1,11 @@
+import { settings } from '#lib/settings.svelte.ts';
 import { guessAhead, type TimedPoint } from './ahead.ts';
 import { between } from './between.ts';
 import type { Camera } from './camera.ts';
 import type { Rect } from './geometry.ts';
 import { fillInk } from './grain.ts';
-import { InkTrail } from './ink-trail.ts';
 import { LiveStroke } from './live-stroke.ts';
-import { layersOf, penWidth, pencilWidth, reach, type InkLayers, type InkPoint, type InkTool } from './stroke.ts';
+import { layersOf, reach, type InkLayers, type InkPoint, type InkTool } from './stroke.ts';
 
 export interface PenStyle {
 	tool: InkTool;
@@ -50,17 +50,14 @@ export class WetInk {
 	private paintedAt = 0;
 	private waiting = false;
 	private rest: ReturnType<typeof setTimeout> | undefined;
-	private trail: InkTrail;
 
-	/** `area` is what gets the events of the pen. */
-	constructor(private canvas: HTMLCanvasElement, area: Element) {
+	constructor(canvas: HTMLCanvasElement) {
 		this.context = canvas.getContext('2d', { desynchronized: true })!;
-		this.trail = new InkTrail(area);
 	}
 
-	/** What the system does to show the line sooner, for the pen test. */
-	get help(): { trail: boolean; direct: boolean } {
-		return { trail: this.trail.works, direct: !!this.context.getContextAttributes?.().desynchronized };
+	/** Whether the system shows the line without waiting for the rest of the page, for the pen test. */
+	get direct(): boolean {
+		return !!this.context.getContextAttributes?.().desynchronized;
 	}
 
 	begin(style: PenStyle, simulated: boolean, camera: Camera, dpr: number): void {
@@ -140,7 +137,7 @@ export class WetInk {
 		if (!now && time - this.paintedAt < APART) return;
 		this.paintedAt = time;
 		this.waiting = false;
-		const ahead = guessAhead(this.recent);
+		const ahead = guessAhead(this.recent, settings.get('ink.ahead'));
 		this.show(ahead);
 		clearTimeout(this.rest);
 		if (ahead.length > 0) this.rest = setTimeout(() => this.show([]), RESTS);
@@ -149,17 +146,6 @@ export class WetInk {
 	private show(ahead: InkPoint[]): void {
 		const change = this.stroke?.update([...this.newest(ahead[0]), ...ahead]);
 		if (change) this.fill(change.area, change.layers);
-	}
-
-	/** Lets the system draw the line on from this event to the tip of the pen. */
-	lead(event: PointerEvent): void {
-		const { tip } = this;
-		const { tool, color, width } = this.style;
-		// The system fills each bit for itself, which would show in a wide line that lets light through.
-		if (!this.stroke || !tip || tool === 'highlighter') return;
-		const wide = tool === 'pencil' ? pencilWidth(tip[2]) : penWidth(tip[2]);
-		if (this.simulated || wide > 1.5) return;
-		this.trail.from(event, tool === 'pencil' ? `${color}b0` : color, wide * width * this.camera.z);
 	}
 
 	private fill(area: Rect, layers: InkLayers): void {

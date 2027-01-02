@@ -15,8 +15,8 @@ interface Values {
 	'ink.penSeen': boolean;
 	/** Turns a rough shape into a clean one when the pen rests at its end. */
 	'ink.snap': boolean;
-	/** Whether the system draws the line on to the tip of the pen, see `InkTrail`. */
-	'ink.trail': boolean;
+	/** How far ahead of the pen the line is drawn: 0 for not at all, 1 for as far as usual. See `guessAhead`. */
+	'ink.ahead': number;
 	/** Lets points snap to the anchors of other drawings. */
 	'ink.anchors': boolean;
 	'ink.pens': PenPreset[] | null;
@@ -56,7 +56,7 @@ const DEFAULTS: Values = {
 	'ink.touch': 'auto',
 	'ink.penSeen': false,
 	'ink.snap': true,
-	'ink.trail': false,
+	'ink.ahead': 1,
 	'ink.anchors': true,
 	'ink.pens': null,
 	'ui.rail': true,

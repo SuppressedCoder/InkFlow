@@ -16,7 +16,7 @@ export interface LatencyReport {
 	frames: number;
 	slowest: number;
 	/** What the system does to show the line sooner. */
-	help: { trail: boolean; direct: boolean; faster: boolean };
+	help: { direct: boolean; faster: boolean };
 }
 
 const LIMIT = 4000;
@@ -28,7 +28,7 @@ export class LatencyMeter {
 	private drawingTime = 0;
 	private lastEvent = 0;
 	private waits: number[] = [];
-	help = { trail: false, direct: false, faster: false };
+	help = { direct: false, faster: false };
 
 	strokeStarted(time: number): void {
 		this.lastEvent = time;
