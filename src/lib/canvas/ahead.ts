@@ -1,7 +1,14 @@
 import type { InkPoint } from './stroke.ts';
 
-/** How far ahead a line is guessed, in milliseconds: about the time until a drawn point is seen. */
+/** How far ahead a line is guessed, in milliseconds. */
 const LEAD = 16;
+/**
+ * How much further while the pen keeps its speed and its turn, as in a long line or a big loop.
+ * There the line is seen to lag the most. In small letters it would only miss by more.
+ */
+const STEADY = 16;
+/** A pen whose speed or turn changes by more than this isn't steady. */
+const SHAKE = 0.25;
 /** How much of the line the guess looks at, in milliseconds. */
 const LOOK = 12;
 /** The guess is a curve through points this far apart, in milliseconds. */
@@ -20,8 +27,9 @@ export interface TimedPoint {
  * Where the pen goes until its line is on the screen. The line goes on in the turn that it is
  * in, or a fast curve would show a straight end that bends later. While slowing down and in a
  * sharp turn it guesses less far, and at a corner not at all, so the line doesn't shoot past.
+ * `far` stretches or shortens all of it.
  */
-export function guessAhead(recent: readonly TimedPoint[]): InkPoint[] {
+export function guessAhead(recent: readonly TimedPoint[], far = 1): InkPoint[] {
 	const now = recent.at(-1);
 	if (!now) return [];
 	const back = (from: number, by: number) => {
@@ -44,7 +52,10 @@ export function guessAhead(recent: readonly TimedPoint[]): InkPoint[] {
 	const earlier = pace(first, start);
 	const change = earlier.speed > 0 ? Math.abs(turned - angle(before.heading - earlier.heading)) : 0;
 	const calm = Math.min(1, 1.5 * Math.max(0, 1 - Math.abs(turned) / CORNER)) * Math.max(0, 1 - change / CHANGE);
-	const lead = LEAD * calm * Math.min(1, v.speed / before.speed) ** 2;
+	const same = (a: number, b: number) => Math.max(0, 1 - Math.abs(a / b - 1) / SHAKE);
+	const steady =
+		earlier.speed > 0 ? Math.max(0, 1 - change / SHAKE) * same(v.speed, before.speed) * same(before.speed, earlier.speed) : 0;
+	const lead = far * calm * (LEAD * Math.min(1, v.speed / before.speed) ** 2 + STEADY * steady);
 	if (lead < 1) return [];
 	// The headings are those in the middle of what was looked at.
 	const turn = turned / ((v.time + before.time) / 2);

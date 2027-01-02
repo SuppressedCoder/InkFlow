@@ -335,7 +335,7 @@
 	</div>
 	<canvas bind:this={ink}></canvas>
 	<canvas bind:this={active}></canvas>
-	<canvas bind:this={wet}></canvas>
+	<canvas class="wet" bind:this={wet}></canvas>
 	{#if controller.cropping}
 		<CropFrame {controller} cropping={controller.cropping} />
 	{:else}
@@ -462,6 +462,13 @@
 		width: 100%;
 		height: 100%;
 		pointer-events: none;
+	}
+	/*
+	 * Windows shows what is written without waiting for the rest of the page, but only while
+	 * nothing lies on top of it, not even the scrollbar.
+	 */
+	.wet {
+		z-index: 5;
 	}
 	.world {
 		position: absolute;
