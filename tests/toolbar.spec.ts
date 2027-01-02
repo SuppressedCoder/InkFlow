@@ -207,7 +207,9 @@ test('the row above the page never wraps, its icons stay in the corner, and what
 	await page.getByLabel('Show the sidebar').click();
 	for (const width of [1440, 1280, 1100, 960, 912, 860, 720]) {
 		await page.setViewportSize({ width, height: 800 });
-		await expect.poll(async () => (await boxOf(app)).height, `${width}`).toBe(52);
+		// The app hears of it in the next frame, before that is drawn.
+		await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+		expect((await boxOf(app)).height, `${width}`).toBe(52);
 		const edges = await page.locator('.desk > .row').evaluate((row) => {
 			const buttons = [...row.querySelectorAll('button')].filter((button) => !button.closest('.pens'));
 			return buttons.map((button) => button.getBoundingClientRect()).map(({ left, right }) => [left, right] as const);
